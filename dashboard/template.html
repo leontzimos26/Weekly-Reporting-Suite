@@ -1,0 +1,574 @@
+<title>Weekly Trading Dashboard</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: sticky masthead with page tabs, filter bar, KPI strip, then one wide scrollable trading table per page. */
+:root {
+  --bg: #f3f5f6; --surface: #ffffff; --surface-2: #eef2f3; --ink: #17222b; --muted: #5a6975;
+  --line: #d9e0e4; --accent: #0b6e69; --accent-soft: #dcefed; --good: #1b7a3d; --bad: #b4342b;
+  --total: #e7f0ef; --shadow: 0 1px 2px rgba(20,40,50,.06), 0 4px 14px rgba(20,40,50,.05);
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-data: "IBM Plex Sans Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1418; --surface: #151d22; --surface-2: #1b252b; --ink: #e4eaee; --muted: #93a2ad;
+  --line: #27333a; --accent: #4cbdb4; --accent-soft: #173533; --good: #5cc785; --bad: #ff8277;
+  --total: #18302e; --shadow: none; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0e1418; --surface: #151d22; --surface-2: #1b252b; --ink: #e4eaee; --muted: #93a2ad;
+  --line: #27333a; --accent: #4cbdb4; --accent-soft: #173533; --good: #5cc785; --bad: #ff8277;
+  --total: #18302e; --shadow: none; color-scheme: dark }
+* { box-sizing: border-box }
+html, body { margin: 0 }
+body { background: var(--bg); color: var(--ink); font: 14px/1.4 var(--font); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--surface) }
+.wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header.mast { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--surface); border-bottom: 1px solid var(--line); }
+.mast-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-block: 12px 6px; }
+.mast h1 { font-size: 18px; margin: 0; letter-spacing: -.01em; text-wrap: balance }
+.mast .sub { color: var(--muted); font-size: 12.5px }
+nav.tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+nav.tabs a { flex: none; padding: 8px 12px 9px; color: var(--muted); text-decoration: none; font-weight: 500; border-bottom: 2px solid transparent; white-space: nowrap }
+nav.tabs a:hover { color: var(--ink) }
+nav.tabs a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent) }
+nav.tabs a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+
+.filters { display: flex; flex-wrap: wrap; gap: 10px 18px; padding-block: 12px; align-items: flex-start }
+.fgroup { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0 }
+.fgroup > .glabel { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; margin-right: 2px }
+.fbtn { font: inherit; font-size: 13px; display: inline-flex; gap: 6px; align-items: center; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; cursor: pointer; max-width: 260px }
+.fbtn .v { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.fbtn.on { border-color: var(--accent); background: var(--accent-soft) }
+.fbtn.on .v { color: var(--accent); font-weight: 600 }
+.fbtn:disabled { opacity: .45; cursor: not-allowed }
+.fbtn .caret { width: 0; height: 0; border: 4px solid transparent; border-top-color: currentColor; margin-top: 4px; opacity: .6 }
+.reset { font: inherit; font-size: 13px; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 5px 4px; text-decoration: underline; text-underline-offset: 2px }
+.pop { position: fixed; z-index: 50; width: min(320px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.18); display: flex; flex-direction: column; max-height: min(420px, 70vh) }
+.pop .ph { padding: 10px; border-bottom: 1px solid var(--line); display: grid; gap: 8px }
+.pop input[type=search] { font: inherit; width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--bg); color: var(--ink) }
+.pop .acts { display: flex; gap: 12px; font-size: 12.5px }
+.pop .acts button { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer }
+.pop ul { list-style: none; margin: 0; padding: 4px 0; overflow: auto }
+.pop li label { display: flex; gap: 8px; align-items: center; padding: 4px 12px; cursor: pointer; font-size: 13px }
+.pop li label:hover { background: var(--surface-2) }
+.pop .count { color: var(--muted); font-size: 12px }
+
+main { padding-block: 4px 40px; display: grid; gap: 14px }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0 }
+.kpi .k { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600 }
+.kpi .val { font: 600 22px/1.2 var(--font-data); font-variant-numeric: tabular-nums }
+.kpi .cmp { font: 13px var(--font-data); color: var(--muted); font-variant-numeric: tabular-nums }
+.pos { color: var(--good) } .neg { color: var(--bad) }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); min-width: 0 }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line) }
+.toolbar h2 { font-size: 15px; margin: 0 8px 0 0 }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden }
+.seg button { font: inherit; font-size: 12.5px; background: var(--surface); color: var(--muted); border: 0; padding: 5px 9px; cursor: pointer }
+.seg button + button { border-left: 1px solid var(--line) }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--surface) }
+.toolbar input[type=search] { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); width: 180px; max-width: 100% }
+.toolbar select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink) }
+.toolbar .spacer { flex: 1 }
+.btn { font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer }
+.btn:hover { border-color: var(--accent) }
+.note { color: var(--muted); font-size: 12px }
+
+.tscroll { overflow: auto; max-height: calc(100vh - 150px); min-height: 240px }
+table.t { border-collapse: separate; border-spacing: 0; font: 13px/1.25 var(--font-data); font-variant-numeric: tabular-nums; width: max-content; min-width: 100% }
+table.t th, table.t td { padding: 0 8px; white-space: nowrap; border-bottom: 1px solid var(--line); text-align: right; height: 27px }
+table.t thead th { position: sticky; background: var(--surface-2); color: var(--muted); font-weight: 600; z-index: 2 }
+table.t thead tr.g th { top: 0; height: 26px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink); text-align: center; border-left: 1px solid var(--line) }
+table.t thead tr.c th { top: 26px; height: 30px; cursor: pointer; user-select: none }
+table.t thead tr.c th:hover { color: var(--ink) }
+table.t thead tr.c th.sorted { color: var(--accent) }
+table.t thead tr.c th.sorted::after { content: attr(data-dir); margin-left: 3px }
+table.t th.first, table.t td.first { position: sticky; left: 0; text-align: left; background: var(--surface); z-index: 1; max-width: 260px; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--line) }
+table.t thead th.first { z-index: 3; background: var(--surface-2) }
+table.t td.gs, table.t th.gs { border-left: 1px solid var(--line) }
+table.t tr.total td { position: sticky; top: 56px; background: var(--total); font-weight: 600; z-index: 1 }
+table.t tr.total td.first { z-index: 2; background: var(--total) }
+table.t tbody tr:not(.total):hover td { background: var(--surface-2) }
+table.t td.txt { text-align: left; max-width: 320px; overflow: hidden; text-overflow: ellipsis }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 1px solid var(--line) }
+.empty { padding: 40px 16px; text-align: center; color: var(--muted) }
+.loading { padding: 60px 16px; text-align: center; color: var(--muted) }
+details.defs { font-size: 12.5px; color: var(--muted); padding: 10px 12px }
+details.defs summary { cursor: pointer; color: var(--ink); font-weight: 500 }
+details.defs ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; max-width: 90ch }
+.toast { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 6px; font-size: 13px; z-index: 60 }
+@media (max-width: 640px) { .tscroll { max-height: 70vh } .kpi .val { font-size: 19px } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+
+<header class="mast">
+  <div class="wrap">
+    <div class="mast-top">
+      <h1>Weekly Trading Dashboard</h1>
+      <span class="sub" id="sub">Loading data…</span>
+    </div>
+    <nav class="tabs" id="tabs" aria-label="Dashboard pages"></nav>
+  </div>
+</header>
+<div class="wrap"><div class="filters" id="filters"></div></div>
+<main class="wrap" id="main"><div class="loading" id="loading">Loading data…</div></main>
+<div id="popHost"></div>
+
+<script>
+const META = /*__META__*/null;
+const FACT_B64 = "__FACT_B64__";
+const STYLE_B64 = "__STYLE_B64__";
+</script>
+<script>
+(() => {
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------- decode ----------
+async function gunzip(b64) {
+  const bin = atob(b64); const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  const stream = new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+const M = META.metrics; const NM = M.length; const MI = Object.fromEntries(M.map((k, i) => [k, i]));
+const MONEY = new Set(["s","s_ly","sh","sh_ly","md","mdh","gp","gp_ly","wac","wac_ly","sohr","sohr_ly"]);
+let F = null, S = null;
+const LOCS = META.locs, CGS = META.cgs, BRANDS = META.brands, PTS = META.pts, NCVS = META.ncvs, COLOURS = META.colours;
+
+// ---------- filters ----------
+const FILTERS = [
+  { key: "tpc", label: "TPC", group: "Merchandise", ent: "cg", get: i => CGS[i].tpc },
+  { key: "mcat", label: "Major category", group: "Merchandise", ent: "cg", get: i => CGS[i].mcat },
+  { key: "cat", label: "Category", group: "Merchandise", ent: "cg", get: i => CGS[i].cat },
+  { key: "cg", label: "Class group", group: "Merchandise", ent: "cg", get: i => CGS[i].id + " " + CGS[i].desc },
+  { key: "mix", label: "Merchandise mix", group: "Merchandise", ent: "cg", get: i => CGS[i].mix },
+  { key: "region", label: "Region", group: "Store", ent: "loc", get: i => LOCS[i].region },
+  { key: "type", label: "Store type", group: "Store", ent: "loc", get: i => LOCS[i].type },
+  { key: "cluster", label: "Store cluster", group: "Store", ent: "loc", get: i => LOCS[i].cluster },
+  { key: "fulfil", label: "Fulfilment type", group: "Store", ent: "loc", get: i => LOCS[i].fulfil },
+  { key: "dj", label: "David Jones index", group: "Store", ent: "loc", get: i => LOCS[i].dj },
+  { key: "loc", label: "Location", group: "Store", ent: "loc", get: i => LOCS[i].id + " " + LOCS[i].name },
+  { key: "brand", label: "Brand", group: "Product", ent: "brand", get: i => BRANDS[i] },
+  { key: "pt", label: "Product type", group: "Product", ent: "pt", get: i => PTS[i] },
+  { key: "colour", label: "NCV colour", group: "Product", ent: "colour", get: i => COLOURS[i] },
+  { key: "ncv", label: "NCV cycle", group: "Product", ent: "ncv", get: i => NCVS[i].name },
+];
+const ENT_SIZE = { cg: CGS.length, loc: LOCS.length, brand: BRANDS.length, pt: PTS.length, colour: COLOURS.length, ncv: NCVS.length };
+const sel = {}; // key -> Set of values, absent = all
+let masks = {};
+
+function entityMask(ent, skipKey) {
+  const n = ENT_SIZE[ent]; const m = new Uint8Array(n).fill(1);
+  for (const f of FILTERS) {
+    if (f.ent !== ent || f.key === skipKey || !sel[f.key]) continue;
+    const set = sel[f.key];
+    for (let i = 0; i < n; i++) if (m[i] && !set.has(f.get(i))) m[i] = 0;
+  }
+  return m;
+}
+function rebuildMasks() {
+  masks = { cg: entityMask("cg"), loc: entityMask("loc"), brand: entityMask("brand"), pt: entityMask("pt"), colour: entityMask("colour"), ncvOnly: entityMask("ncv") };
+  const nm = new Uint8Array(NCVS.length);
+  for (let i = 0; i < NCVS.length; i++) nm[i] = masks.ncvOnly[i] && masks.colour[NCVS[i].colour] ? 1 : 0;
+  masks.ncv = nm;
+}
+function optionsFor(f) {
+  const m = entityMask(f.ent, f.key); const seen = new Map();
+  for (let i = 0; i < ENT_SIZE[f.ent]; i++) if (m[i]) { const v = f.get(i); seen.set(v, true); }
+  const vals = [...seen.keys()];
+  if (f.ent === "colour") return vals;
+  return vals.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+}
+
+// ---------- pages ----------
+const PAGES = [
+  { id: "product-type", label: "Product type", dim: "pt", views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS }] },
+  { id: "brand", label: "Brand", dim: "brand", views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS }] },
+  { id: "ncv", label: "NCV cycle colour", dim: "ncv", views: [
+      { id: "colour", label: "Colour", lookup: () => Int32Array.from(NCVS, n => n.colour), names: () => COLOURS, swatch: true },
+      { id: "cycle", label: "Cycle", lookup: () => null, names: () => NCVS.map(n => n.name), swatch: true }] },
+  { id: "location", label: "Location", dim: "loc", views: ["loc:Location", "region:Region", "cluster:Store cluster", "type:Store type", "dj:David Jones index", "fulfil:Fulfilment type"].map(s => {
+      const [id, label] = s.split(":");
+      if (id === "loc") return { id, label, lookup: () => null, names: () => LOCS.map(l => l.name + " (" + l.id + ")") };
+      return groupView(id, label, LOCS, l => l[id]); }) },
+  { id: "merchandise", label: "Merchandise", dim: "cg", views: ["tpc:TPC", "mcat:Major category", "cat:Category", "cg:Class group", "mix:Merchandise mix"].map(s => {
+      const [id, label] = s.split(":");
+      if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")") };
+      return groupView(id, label, CGS, c => c[id]); }) },
+  { id: "top-styles", label: "Top 100 styles", styles: true },
+];
+function groupView(id, label, arr, fn) {
+  let cache = null;
+  const build = () => { if (cache) return cache; const names = [...new Set(arr.map(fn))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); const ix = new Map(names.map((n, i) => [n, i])); cache = { names, lookup: Int32Array.from(arr, x => ix.get(fn(x))) }; return cache; };
+  return { id, label, lookup: () => build().lookup, names: () => build().names };
+}
+const pageState = Object.fromEntries(PAGES.map(p => [p.id, { view: p.views ? p.views[0].id : null, sort: "s", dir: -1, q: "" }]));
+pageState["top-styles"].sort = "s"; pageState["top-styles"].rank = "s"; pageState["top-styles"].topN = 100;
+let unit = "$"; // "$" or "$000"
+let current = PAGES[0];
+
+// ---------- aggregation ----------
+function aggregate(page, view) {
+  const lookup = view.lookup(); const names = view.names(); const G = names.length;
+  const acc = new Float64Array((G + 1) * NM);
+  const { loc, cg, brand, pt, ncv, n } = F; const mets = F.mets;
+  const mc = masks.cg, ml = masks.loc, mb = masks.brand, mp = masks.pt, mn = masks.ncv;
+  const dimArr = F[page.dim];
+  const keep = new Int32Array(n); let k = 0;
+  for (let i = 0; i < n; i++) if (mc[cg[i]] && ml[loc[i]] && mb[brand[i]] && mp[pt[i]] && mn[ncv[i]]) keep[k++] = i;
+  for (let j = 0; j < NM; j++) {
+    const col = mets[j];
+    for (let r = 0; r < k; r++) { const i = keep[r]; const d = dimArr[i]; const g = lookup ? lookup[d] : d; acc[g * NM + j] += col[i]; }
+  }
+  const rows = [];
+  const tot = new Float64Array(NM);
+  for (let g = 0; g < G; g++) {
+    const v = acc.subarray(g * NM, g * NM + NM); let nz = false;
+    for (let j = 0; j < NM; j++) { if (v[j] !== 0) nz = true; tot[j] += v[j]; }
+    if (nz) rows.push({ label: names[g], g, a: toObj(v) });
+  }
+  return { rows, total: toObj(tot) };
+}
+const SCALE = META.scale;
+function toObj(v) { const o = {}; for (let j = 0; j < NM; j++) o[M[j]] = v[j] / SCALE[j]; return o; }
+
+const div = (a, b) => (b === 0 || !isFinite(b)) ? null : a / b;
+const varp = (ty, ly) => (ly === 0) ? null : (ty - ly) / Math.abs(ly);
+const COLS = [
+  { grp: "Sales units", id: "su_ly", label: "LY", f: a => a.su_ly, t: "int" },
+  { grp: "Sales units", id: "st_ly", label: "Sell-thru LY", f: a => div(a.su_ly, a.su_ly + a.sohu_ly), t: "pct" },
+  { grp: "Sales units", id: "su", label: "TY", f: a => a.su, t: "int" },
+  { grp: "Sales units", id: "st", label: "Sell-thru TY", f: a => div(a.su, a.su + a.sohu), t: "pct" },
+  { grp: "Sales units", id: "su_v", label: "Var", f: a => a.su - a.su_ly, t: "int", c: 1 },
+  { grp: "Sales units", id: "su_vp", label: "Var %", f: a => varp(a.su, a.su_ly), t: "pct", c: 1 },
+  { grp: "Sales $ (week)", id: "s_ly", label: "LY", f: a => a.s_ly, t: "$" },
+  { grp: "Sales $ (week)", id: "s", label: "TY", f: a => a.s, t: "$" },
+  { grp: "Sales $ (week)", id: "s_v", label: "Var", f: a => a.s - a.s_ly, t: "$", c: 1 },
+  { grp: "Sales $ (week)", id: "s_vp", label: "Var %", f: a => varp(a.s, a.s_ly), t: "pct", c: 1 },
+  { grp: "Sales $ HTD", id: "sh_ly", label: "LY", f: a => a.sh_ly, t: "$" },
+  { grp: "Sales $ HTD", id: "sh", label: "TY", f: a => a.sh, t: "$" },
+  { grp: "Sales $ HTD", id: "sh_v", label: "Var", f: a => a.sh - a.sh_ly, t: "$", c: 1 },
+  { grp: "Sales $ HTD", id: "sh_vp", label: "Var %", f: a => varp(a.sh, a.sh_ly), t: "pct", c: 1 },
+  { grp: "Markdown", id: "md", label: "MD $ wk", f: a => a.md, t: "$" },
+  { grp: "Markdown", id: "mdp", label: "MD % wk", f: a => div(a.md, a.s), t: "pct" },
+  { grp: "Markdown", id: "mdh", label: "MD $ HTD", f: a => a.mdh, t: "$" },
+  { grp: "Markdown", id: "mdhp", label: "MD % HTD", f: a => div(a.mdh, a.sh), t: "pct" },
+  { grp: "2nd GP $ (week)", id: "gp_ly", label: "LY", f: a => a.gp_ly, t: "$" },
+  { grp: "2nd GP $ (week)", id: "gp", label: "TY", f: a => a.gp, t: "$" },
+  { grp: "2nd GP $ (week)", id: "gp_v", label: "Var", f: a => a.gp - a.gp_ly, t: "$", c: 1 },
+  { grp: "2nd GP $ (week)", id: "gp_vp", label: "Var %", f: a => varp(a.gp, a.gp_ly), t: "pct", c: 1 },
+  { grp: "2nd GP $ (week)", id: "gpp", label: "GP % TY", f: a => div(a.gp, a.s), t: "pct" },
+  { grp: "2nd GP $ (week)", id: "gpp_ly", label: "GP % LY", f: a => div(a.gp_ly, a.s_ly), t: "pct" },
+  { grp: "SOH at cost", id: "wac_ly", label: "LY", f: a => a.wac_ly, t: "$" },
+  { grp: "SOH at cost", id: "wac", label: "TY", f: a => a.wac, t: "$" },
+  { grp: "SOH at cost", id: "wac_v", label: "Var", f: a => a.wac - a.wac_ly, t: "$" },
+  { grp: "SOH $ (retail)", id: "sohr_ly", label: "LY", f: a => a.sohr_ly, t: "$" },
+  { grp: "SOH $ (retail)", id: "sohr", label: "TY", f: a => a.sohr, t: "$" },
+  { grp: "SOH $ (retail)", id: "sohr_v", label: "Var", f: a => a.sohr - a.sohr_ly, t: "$" },
+  { grp: "SOH units", id: "sohu_ly", label: "LY", f: a => a.sohu_ly, t: "int" },
+  { grp: "SOH units", id: "sohu", label: "TY", f: a => a.sohu, t: "int" },
+  { grp: "SOH units", id: "sohu_v", label: "Var", f: a => a.sohu - a.sohu_ly, t: "int" },
+];
+const STYLE_COLS = [
+  { grp: "Style", id: "style", label: "Style", f: r => r.style, t: "id", txt: 1 },
+  { grp: "Style", id: "desc", label: "Description", f: r => r.desc, t: "txt", txt: 1 },
+  { grp: "Style", id: "brand", label: "Brand", f: r => BRANDS[r.brand], t: "txt", txt: 1 },
+  { grp: "Style", id: "pt", label: "Product type", f: r => PTS[r.pt], t: "txt", txt: 1 },
+  { grp: "Style", id: "cg", label: "Class group", f: r => CGS[r.cg].desc, t: "txt", txt: 1 },
+  { grp: "Style", id: "colour", label: "NCV colour", f: r => COLOURS[r.colour], t: "sw", txt: 1 },
+  { grp: "Style", id: "pcol", label: "Colour", f: r => S.pcols[r.pcol], t: "txt", txt: 1 },
+  { grp: "Sales units", id: "su", label: "TY", f: r => r.a.su, t: "int" },
+  { grp: "Sales units", id: "st", label: "Sell-thru", f: r => div(r.a.su, r.a.su + r.a.sohu), t: "pct" },
+  { grp: "Sales units", id: "suh", label: "HTD", f: r => r.a.suh, t: "int" },
+  { grp: "Sales $", id: "s", label: "Week", f: r => r.a.s, t: "$" },
+  { grp: "Sales $", id: "sh", label: "HTD", f: r => r.a.sh, t: "$" },
+  { grp: "Markdown", id: "md", label: "MD $ wk", f: r => r.a.md, t: "$" },
+  { grp: "Markdown", id: "mdp", label: "MD % wk", f: r => div(r.a.md, r.a.s), t: "pct" },
+  { grp: "Markdown", id: "mdh", label: "MD $ HTD", f: r => r.a.mdh, t: "$" },
+  { grp: "Markdown", id: "mdhp", label: "MD % HTD", f: r => div(r.a.mdh, r.a.sh), t: "pct" },
+  { grp: "2nd GP (week)", id: "gp", label: "GP $", f: r => r.a.gp, t: "$" },
+  { grp: "2nd GP (week)", id: "gpp", label: "GP %", f: r => div(r.a.gp, r.a.s), t: "pct" },
+  { grp: "Stock on hand", id: "wac", label: "SOH cost", f: r => r.a.wac, t: "$" },
+  { grp: "Stock on hand", id: "sohr", label: "SOH $", f: r => r.a.sohr, t: "$" },
+  { grp: "Stock on hand", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
+];
+const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","wac","sohr"];
+const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","wac","sohr"]);
+const RANK_BY = [["s","Sales $ (week)"],["sh","Sales $ HTD"],["su","Sales units (week)"],["suh","Sales units HTD"],["gp","2nd GP $ (week)"]];
+
+function topStyles(st) {
+  const mc = masks.cg, mb = masks.brand, mp = masks.pt, mco = masks.colour;
+  const byStyle = new Map();
+  for (let i = 0; i < S.n; i++) {
+    if (!(mc[S.cg[i]] && mb[S.brand[i]] && mp[S.pt[i]] && mco[S.colour[i]])) continue;
+    const id = S.style[i]; let r = byStyle.get(id);
+    if (!r) { r = { style: id, desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], a: Object.fromEntries(STYLE_MET.map(k => [k, 0])) }; byStyle.set(id, r); }
+    for (const k of STYLE_MET) r.a[k] += STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i];
+  }
+  const all = [...byStyle.values()];
+  const rk = st.rank;
+  all.sort((x, y) => y.a[rk] - x.a[rk]);
+  const top = all.slice(0, st.topN);
+  top.forEach((r, i) => r.rank = i + 1);
+  const tot = Object.fromEntries(STYLE_MET.map(k => [k, 0]));
+  for (const r of top) for (const k of STYLE_MET) tot[k] += r.a[k];
+  return { rows: top, total: { a: tot }, universe: all.length };
+}
+
+// ---------- formatting ----------
+const nf0 = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+function fmt(v, t) {
+  if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return "–";
+  if (t === "int") return nf0.format(v);
+  if (t === "pct") return nf1.format(v * 100) + "%";
+  if (t === "$") { if (unit === "$000") return "$" + nf1.format(v / 1000) + "k"; return (v < 0 ? "-$" : "$") + nf0.format(Math.abs(v)); }
+  return String(v);
+}
+function fmtBig(v, t) {
+  if (v === null || !isFinite(v)) return "–";
+  const a = Math.abs(v); const sign = v < 0 ? "-" : "";
+  const pre = t === "$" ? "$" : "";
+  if (a >= 1e6) return sign + pre + nf1.format(a / 1e6) + "m";
+  if (a >= 1e4) return sign + pre + nf1.format(a / 1e3) + "k";
+  return sign + pre + nf0.format(a);
+}
+const cls = v => v === null || !isFinite(v) || v === 0 ? "" : v > 0 ? "pos" : "neg";
+const pctTxt = v => v === null ? "–" : (v > 0 ? "+" : "") + nf1.format(v * 100) + "%";
+const SWATCH = { Orange: "#f08a24", Blue: "#2f6fd6", Pink: "#e7609b", Yellow: "#f2c62c", White: "#ffffff", Black: "#111111", Purple: "#7d4bc2" };
+function swatchFor(name) { const c = String(name).split("-").pop().trim(); const k = c.charAt(0).toUpperCase() + c.slice(1).toLowerCase(); return SWATCH[k] ? `<span class="sw" style="background:${SWATCH[k]}"></span>` : ""; }
+
+// ---------- rendering ----------
+function renderTabs() {
+  $("#tabs").innerHTML = PAGES.map(p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`).join("");
+}
+function renderFilters() {
+  const groups = ["Merchandise", "Store", "Product"];
+  const anyOn = FILTERS.some(f => sel[f.key]);
+  $("#filters").innerHTML = groups.map(g => `<div class="fgroup"><span class="glabel">${g}</span>${FILTERS.filter(f => f.group === g).map(f => {
+    const s = sel[f.key]; const disabled = current.styles && (f.ent === "loc" || f.key === "ncv");
+    const v = !s ? "All" : s.size === 1 ? [...s][0] : s.size + " selected";
+    return `<button class="fbtn ${s ? "on" : ""}" data-f="${f.key}" ${disabled ? `disabled title="Style data has no location or NCV month detail"` : ""}>${esc(f.label)}: <span class="v">${esc(v)}</span><span class="caret"></span></button>`;
+  }).join("")}</div>`).join("") + (anyOn ? `<button class="reset" id="resetAll">Reset filters</button>` : "");
+}
+let popKey = null;
+function openPop(key, btn) {
+  closePop(); popKey = key;
+  const f = FILTERS.find(x => x.key === key); const opts = optionsFor(f);
+  let holder = sel[key] ? new Set(sel[key]) : null; // null = all
+  const swatches = f.key === "colour" || f.key === "ncv";
+  const host = $("#popHost");
+  host.innerHTML = `<div class="pop" role="dialog" aria-label="${esc(f.label)} filter"><div class="ph"><input type="search" id="popq" placeholder="Search ${esc(f.label.toLowerCase())}" autocomplete="off"><div class="acts"><button id="popAll">Select all</button><button id="popNone">Clear</button><button id="popShown">Only shown</button><span class="count" id="popCount"></span></div></div><ul id="popList"></ul></div>`;
+  const pop = $(".pop", host); const r = btn.getBoundingClientRect();
+  pop.style.top = Math.max(8, Math.min(r.bottom + 4, window.innerHeight - 220)) + "px";
+  pop.style.left = Math.max(16, Math.min(r.left, window.innerWidth - pop.offsetWidth - 16)) + "px";
+  let shown = opts;
+  const count = () => { $("#popCount").textContent = (holder ? holder.size : opts.length) + " of " + opts.length; };
+  const draw = () => {
+    const q = $("#popq").value.trim().toLowerCase();
+    shown = opts.filter(o => !q || o.toLowerCase().includes(q));
+    $("#popList").innerHTML = shown.slice(0, 800).map(o => `<li><label><input type="checkbox" data-v="${esc(o)}" ${!holder || holder.has(o) ? "checked" : ""}>${swatches ? swatchFor(o) : ""}${esc(o)}</label></li>`).join("")
+      + (shown.length > 800 ? `<li class="count" style="padding:4px 12px">Search to see ${shown.length - 800} more</li>` : "");
+    count();
+  };
+  const apply = () => {
+    if (holder && holder.size === opts.length) holder = null;
+    if (holder === null) delete sel[key]; else sel[key] = new Set(holder);
+    count(); scheduleUpdate();
+  };
+  draw();
+  $("#popq").addEventListener("input", draw);
+  $("#popList").addEventListener("change", e => {
+    const v = e.target.dataset.v; if (v === undefined) return;
+    if (holder === null) holder = new Set(opts);
+    if (e.target.checked) holder.add(v); else holder.delete(v);
+    apply();
+  });
+  $("#popAll").onclick = () => { holder = null; apply(); draw(); };
+  $("#popNone").onclick = () => { holder = new Set(); apply(); draw(); };
+  $("#popShown").onclick = () => { holder = new Set(shown); apply(); draw(); };
+  $("#popq").focus();
+}
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+function closePop() { if (popKey) { popKey = null; $("#popHost").innerHTML = ""; renderFilters(); } }
+document.addEventListener("mousedown", e => { if (popKey && !e.target.closest(".pop") && !e.target.closest(".fbtn")) closePop(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closePop(); });
+
+let updTimer = 0;
+function scheduleUpdate() { clearTimeout(updTimer); updTimer = setTimeout(() => { rebuildMasks(); renderPage(); }, 120); }
+
+function kpiHtml(t) {
+  const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
+  const vp = (ty, ly) => { const v = varp(ty, ly); return `<span class="${cls(v)}">${pctTxt(v)}</span> vs LY`; };
+  return `<section class="kpis" aria-label="Totals for the current filters">${[
+    tile("Sales $ week", fmtBig(t.s, "$"), vp(t.s, t.s_ly)),
+    tile("Sales $ HTD", fmtBig(t.sh, "$"), vp(t.sh, t.sh_ly)),
+    tile("Sales units week", fmtBig(t.su), `${vp(t.su, t.su_ly)} · ST ${fmt(div(t.su, t.su + t.sohu), "pct")}`),
+    tile("2nd GP $ week", fmtBig(t.gp, "$"), `GP ${fmt(div(t.gp, t.s), "pct")} vs ${fmt(div(t.gp_ly, t.s_ly), "pct")} LY`),
+    tile("Markdown $ week", fmtBig(t.md, "$"), `MD ${fmt(div(t.md, t.s), "pct")} wk · ${fmt(div(t.mdh, t.sh), "pct")} HTD`),
+    tile("SOH $ retail", fmtBig(t.sohr, "$"), `${vp(t.sohr, t.sohr_ly)} · cost ${fmtBig(t.wac, "$")}`),
+  ].join("")}</section>`;
+}
+
+function headerHtml(cols, firstLabel, st) {
+  const groups = []; for (const c of cols) { const last = groups[groups.length - 1]; if (last && last.g === c.grp) last.n++; else groups.push({ g: c.grp, n: 1 }); }
+  const g = `<tr class="g"><th class="first"></th>${groups.map(x => `<th colspan="${x.n}" class="gs">${esc(x.g)}</th>`).join("")}</tr>`;
+  let prev = null;
+  const c = `<tr class="c"><th class="first ${st.sort === "label" ? "sorted" : ""}" data-sort="label" data-dir="${st.dir > 0 ? "▲" : "▼"}">${esc(firstLabel)}</th>${cols.map(col => { const gs = col.grp !== prev; prev = col.grp; return `<th class="${gs ? "gs " : ""}${st.sort === col.id ? "sorted" : ""}" data-sort="${col.id}" data-dir="${st.dir > 0 ? "▲" : "▼"}" ${col.txt ? 'style="text-align:left"' : ""}>${esc(col.label)}</th>`; }).join("")}</tr>`;
+  return `<thead>${g}${c}</thead>`;
+}
+function cellsHtml(cols, obj) {
+  let prev = null;
+  return cols.map(col => {
+    const v = col.f(obj); const gs = col.grp !== prev; prev = col.grp;
+    if (col.t === "txt" || col.t === "id") return `<td class="txt${gs ? " gs" : ""}" title="${esc(v)}">${esc(v)}</td>`;
+    if (col.t === "sw") return `<td class="txt${gs ? " gs" : ""}">${swatchFor(v)}${esc(v)}</td>`;
+    return `<td class="${gs ? "gs " : ""}${col.c ? cls(v) : ""}">${fmt(v, col.t)}</td>`;
+  }).join("");
+}
+
+let lastTable = null; // for copy
+function renderPage() {
+  renderTabs(); renderFilters();
+  const page = current; const st = pageState[page.id];
+  const main = $("#main");
+  if (page.styles) return renderStyles(page, st, main);
+  const view = page.views.find(v => v.id === st.view) || page.views[0];
+  const { rows, total } = aggregate(page, view);
+  const col = COLS.find(c => c.id === st.sort);
+  const keyOf = st.sort === "label" ? r => r.label : r => { const v = col.f(r.a); return v === null ? -Infinity : v; };
+  rows.sort((x, y) => { const a = keyOf(x), b = keyOf(y); return (typeof a === "string" ? a.localeCompare(b, undefined, { numeric: true }) : a - b) * st.dir; });
+  const q = st.q.trim().toLowerCase();
+  const shown = q ? rows.filter(r => r.label.toLowerCase().includes(q)) : rows;
+  const viewSeg = page.views.length > 1 ? `<label class="note" for="viewSel">Rows by</label><span class="seg" role="group" aria-label="Rows by">${page.views.map(v => `<button data-view="${v.id}" aria-pressed="${v.id === view.id}">${esc(v.label)}</button>`).join("")}</span>` : "";
+  const sw = view.swatch;
+  lastTable = { cols: COLS, first: view.label, rows: shown.map(r => [r.label, ...COLS.map(c => c.f(r.a))]), total: ["Total", ...COLS.map(c => c.f(total))] };
+  main.innerHTML = kpiHtml(total) + `<section class="card">
+    <div class="toolbar"><h2>By ${esc(view.label.toLowerCase())}</h2>${viewSeg}
+      <input type="search" id="q" placeholder="Find ${esc(view.label.toLowerCase())}" value="${esc(st.q)}" aria-label="Find a row">
+      <span class="spacer"></span>
+      <span class="seg" role="group" aria-label="Dollar units"><button data-unit="$" aria-pressed="${unit === "$"}">$</button><button data-unit="$000" aria-pressed="${unit === "$000"}">$000</button></span>
+      <button class="btn" id="copy">Copy table</button>
+      <span class="note">${shown.length} of ${rows.length} rows</span></div>
+    <div class="tscroll"><table class="t">${headerHtml(COLS, view.label, st)}<tbody>
+      <tr class="total"><td class="first">Total</td>${cellsHtml(COLS, total)}</tr>
+      ${shown.map(r => `<tr><td class="first" title="${esc(r.label)}">${sw ? swatchFor(r.label) : ""}${esc(r.label)}</td>${cellsHtml(COLS, r.a)}</tr>`).join("")}
+    </tbody></table>${shown.length ? "" : `<div class="empty">No rows match these filters.</div>`}</div>
+    ${defsHtml()}
+  </section>`;
+  wireTable(st);
+}
+
+function renderStyles(page, st, main) {
+  const { rows, total, universe } = topStyles(st);
+  const col = STYLE_COLS.find(c => c.id === st.sort) || STYLE_COLS.find(c => c.id === "s");
+  const sorted = st.sort === "label" ? rows.slice().sort((a, b) => (a.rank - b.rank) * st.dir) : rows.slice().sort((x, y) => { const a = col.f(x), b = col.f(y); if (typeof a === "string" || typeof b === "string") return String(a).localeCompare(String(b)) * st.dir; return ((a ?? -Infinity) - (b ?? -Infinity)) * st.dir; });
+  const q = st.q.trim().toLowerCase();
+  const shown = q ? sorted.filter(r => (r.desc + " " + r.style + " " + BRANDS[r.brand]).toLowerCase().includes(q)) : sorted;
+  const t = total.a;
+  lastTable = { cols: STYLE_COLS, first: "Rank", rows: shown.map(r => [r.rank, ...STYLE_COLS.map(c => c.f(r))]), total: ["Top " + rows.length, ...STYLE_COLS.map(c => c.id === "style" ? "" : c.t === "txt" || c.t === "sw" ? "" : c.f(total))] };
+  const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
+  main.innerHTML = `<section class="kpis" aria-label="Top styles totals">${[
+      tile(`Top ${rows.length} sales $ week`, fmtBig(t.s, "$"), `of ${nf0.format(universe)} selling styles`),
+      tile("Sales $ HTD", fmtBig(t.sh, "$"), `MD ${fmt(div(t.mdh, t.sh), "pct")} HTD`),
+      tile("Sales units week", fmtBig(t.su), `ST ${fmt(div(t.su, t.su + t.sohu), "pct")}`),
+      tile("2nd GP $ week", fmtBig(t.gp, "$"), `GP ${fmt(div(t.gp, t.s), "pct")}`),
+      tile("SOH $ retail", fmtBig(t.sohr, "$"), `${fmtBig(t.sohu)} units · cost ${fmtBig(t.wac, "$")}`),
+    ].join("")}</section>
+  <section class="card">
+    <div class="toolbar"><h2>Top ${st.topN} styles</h2>
+      <label class="note" for="rankBy">Ranked by</label>
+      <select id="rankBy">${RANK_BY.map(([k, l]) => `<option value="${k}" ${st.rank === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <select id="topN" aria-label="Number of styles">${[50, 100, 200, 500].map(n => `<option value="${n}" ${st.topN === n ? "selected" : ""}>Top ${n}</option>`).join("")}</select>
+      <input type="search" id="q" placeholder="Find style or brand" value="${esc(st.q)}" aria-label="Find a style">
+      <span class="spacer"></span>
+      <span class="seg" role="group" aria-label="Dollar units"><button data-unit="$" aria-pressed="${unit === "$"}">$</button><button data-unit="$000" aria-pressed="${unit === "$000"}">$000</button></span>
+      <button class="btn" id="copy">Copy table</button>
+      <span class="note">This year only. Store filters don't apply: style data is national.</span></div>
+    <div class="tscroll"><table class="t">${headerHtml(STYLE_COLS, "Rank", st)}<tbody>
+      <tr class="total"><td class="first">Top ${rows.length}</td>${cellsHtml(STYLE_COLS.map(c => c.txt ? { ...c, f: () => "" } : { ...c, f: () => c.f(total) }), total)}</tr>
+      ${shown.map(r => `<tr><td class="first">${r.rank}</td>${cellsHtml(STYLE_COLS, r)}</tr>`).join("")}
+    </tbody></table>${shown.length ? "" : `<div class="empty">No styles match these filters.</div>`}</div>
+    ${defsHtml()}
+  </section>`;
+  wireTable(st);
+  $("#rankBy").onchange = e => { st.rank = e.target.value; st.sort = st.rank; st.dir = -1; renderPage(); };
+  $("#topN").onchange = e => { st.topN = +e.target.value; renderPage(); };
+}
+
+function defsHtml() {
+  return `<details class="defs"><summary>How the numbers are worked out</summary><ul>
+    <li>Week metrics are the week just finished. HTD (half to date) is season to date. LY is the same period last year (Comp LY).</li>
+    <li>Sell-thru = sales units ÷ (sales units + closing SOH units), for the week. LY uses the LY sales and LY SOH.</li>
+    <li>Var = TY − LY. Var % = (TY − LY) ÷ |LY|; shown as – when LY is zero.</li>
+    <li>MD % wk = markdown $ for the week ÷ sales $ for the week. MD % HTD = markdown $ HTD ÷ sales $ HTD.</li>
+    <li>GP % = 2nd GP $ ÷ sales $ (week), for TY and LY.</li>
+    <li>SOH at cost is weighted average cost (SOH WAC $). SOH $ (retail) comes from the style extract. Totals match it exactly by class group, brand, product type and NCV colour; the split by location and by NCV month is estimated from each row's share of SOH cost.</li>
+    <li>Merchandise hierarchy (TPC › major category › category › class group, merchandise mix) comes from the Class Group Index; regions, clusters and store types from the Store Index.</li>
+  </ul></details>`;
+}
+
+function wireTable(st) {
+  $$("thead tr.c th").forEach(th => th.onclick = () => { const k = th.dataset.sort; if (st.sort === k) st.dir = -st.dir; else { st.sort = k; st.dir = k === "label" ? 1 : -1; } renderPage(); });
+  $$("[data-view]").forEach(b => b.onclick = () => { st.view = b.dataset.view; st.q = ""; renderPage(); });
+  $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
+  const q = $("#q"); let qt = 0;
+  q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { st.q = q.value; const pos = q.selectionStart; renderPage(); const nq = $("#q"); nq.focus(); nq.setSelectionRange(pos, pos); }, 200); };
+  $("#copy").onclick = copyTable;
+}
+function copyTable() {
+  if (!lastTable) return;
+  const head = [lastTable.first, ...lastTable.cols.map(c => c.grp + " " + c.label)];
+  const val = v => v === null || v === undefined || (typeof v === "number" && !isFinite(v)) ? "" : typeof v === "number" ? String(Math.round(v * 10000) / 10000) : String(v).replace(/\t|\n/g, " ");
+  const lines = [head, lastTable.total, ...lastTable.rows].map(r => r.map(val).join("\t")).join("\n");
+  const done = () => toast("Copied " + lastTable.rows.length + " rows. Paste into Excel.");
+  try { navigator.clipboard.writeText(lines).then(done, () => fallbackCopy(lines, done)); } catch { fallbackCopy(lines, done); }
+}
+function fallbackCopy(text, done) {
+  const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select();
+  let ok = false; try { ok = document.execCommand("copy"); } catch {} ta.remove();
+  ok ? done() : toast("Copy was blocked by the browser.");
+}
+function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2500); }
+
+document.addEventListener("click", e => {
+  const b = e.target.closest(".fbtn"); if (b && !b.disabled) { if (popKey === b.dataset.f) closePop(); else openPop(b.dataset.f, b); return; }
+  if (e.target.id === "resetAll") { for (const k in sel) delete sel[k]; closePop(); scheduleUpdate(); }
+});
+
+function route() {
+  const id = location.hash.slice(1); current = PAGES.find(p => p.id === id) || PAGES[0];
+  closePop(); if (F) renderPage(); else renderTabs();
+}
+window.addEventListener("hashchange", route);
+
+async function boot() {
+  route();
+  try {
+    const raw = await gunzip(FACT_B64); const n = META.n; let off = 0;
+    const u16 = () => { const a = new Uint16Array(raw.buffer.slice(off, off + 2 * n)); off += 2 * n; return a; };
+    F = { n, loc: u16(), cg: u16(), brand: u16(), pt: u16(), ncv: u16(), mets: [] };
+    for (let j = 0; j < NM; j++) { // un-shuffle byte planes back into int32
+      const a = new Int32Array(n), p0 = off, p1 = off + n, p2 = off + 2 * n, p3 = off + 3 * n;
+      for (let i = 0; i < n; i++) a[i] = raw[p0 + i] | (raw[p1 + i] << 8) | (raw[p2 + i] << 16) | (raw[p3 + i] << 24);
+      F.mets.push(a); off += 4 * n;
+    }
+    S = JSON.parse(new TextDecoder().decode(await gunzip(STYLE_B64)));
+    const wk = META.weekLabel ? META.weekLabel + " · " : "";
+    $("#sub").textContent = `${wk}Data built ${new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · ${nf0.format(n)} location rows · ${nf0.format(S.n)} selling styles`;
+    rebuildMasks(); renderPage();
+  } catch (err) {
+    $("#main").innerHTML = `<div class="empty">The data could not be loaded (${esc(err.message)}). Open this file in a current version of Chrome, Edge, Safari or Firefox.</div>`;
+  }
+}
+boot();
+})();
+</script>

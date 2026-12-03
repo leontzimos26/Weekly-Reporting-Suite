@@ -246,6 +246,16 @@ def build(args):
     for key, col, money in STYLE_METRICS:
         styles[key] = to_int32(sty[col], money).tolist()
 
+    # ---- Top 10 images (optional; needs SERPAPI_KEY) ------------------------
+    from images import find_images
+    tpc_of = {c["id"]: c["tpc"] for c in cgs}.get
+    scol_of = dict(zip(sty["Style"].astype("int64"), sty["Supplier Colour"].map(clean_str)))
+    def query_of(st_):
+        c = scol_of.get(st_, "")
+        c = "" if c.lower() in ("", "(blank)", "no supplier colour") else c
+        return f"Myer {st_} {c}".strip()
+    styles["imgs"] = find_images(sty, tpc_of, query_of, args.image_cache, args.image_limit)
+
     meta = {
         "built": dt.date.today().isoformat(),
         "season": args.season or "",
@@ -292,5 +302,7 @@ if __name__ == "__main__":
     ap.add_argument("--week", default="", help='e.g. "Week 6"; shown in the header')
     ap.add_argument("--week-label", default="", help=argparse.SUPPRESS)
     ap.add_argument("--password", default="", help="encrypt the data behind a password (or set DASHBOARD_PASSWORD); never commit it")
+    ap.add_argument("--image-cache", default="", help="JSON cache of Top 10 image look-ups (SerpApi)")
+    ap.add_argument("--image-limit", type=int, default=30, help="max new SerpApi look-ups per build")
     ap.add_argument("--artifact", action="store_true", help="omit the doctype wrapper (for claude.ai Artifact publishing)")
     build(ap.parse_args())

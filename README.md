@@ -39,7 +39,7 @@ and this repository is public.
 | NCV cycle colour | Full price (No NCV) vs clearance (NCV colours), by colour or full cycle. This year only, with aged stock |
 | Location | Location subtotalled by store type (B&M etc.) then region; by region; or stores listed under cluster, store type, DJ index or fulfilment type. Fulfilment type adds fulfilment units (demand − sales) and % of demand, ranked by fulfilment units |
 | Merchandise | Class group subtotalled by TPC, merchandise mix and category; or TPC, major category, category, merchandise mix |
-| Top 10 styles | Cards for the top 10 styles with a "Find on Myer" search link (style code + supplier colour) |
+| Top 10 styles | Cards for the top 10 styles with a "Find on Myer" link (myer.com.au search on the style code) and, when a SerpApi key is set, the first Google Images result for Myer + style code + supplier colour |
 | Top 100 styles | Style (this year only), ranked by sales $, units or 2nd GP $ for the chosen period |
 
 Filters across the top of every page: TPC, major category, category, class group and

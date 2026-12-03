@@ -15,7 +15,9 @@ export const onPreBuild = async ({ utils }) => {
   const store = getStore({ name: "refresh-data", consistency: "strong" });
   const m = await store.get("manifest.json", { type: "json" });
   if (!m || !m.files || !m.files.location) {
-    return utils.build.failBuild("No data has been uploaded yet. Upload the files on the dashboard's Data refresh page.");
+    // nothing uploaded yet: dashboard/netlify_build.py republishes the live dashboard instead
+    console.log("refresh-data: no uploaded data yet; the build will keep the live dashboard");
+    return;
   }
   const dir = join(process.cwd(), ".refresh-data");
   await mkdir(dir, { recursive: true });

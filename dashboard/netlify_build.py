@@ -9,6 +9,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = ROOT / ".refresh-data"
@@ -16,9 +17,33 @@ SITE = ROOT / "site"
 OUT_BLOBS = ROOT / ".netlify" / "blobs" / "deploy" / "refresh-out"
 
 
+def keep_live():
+    """No data uploaded yet: republish the live (already encrypted) dashboard so code and settings
+    changes still deploy. Fails if the live page can't be fetched or isn't password-protected."""
+    base = (os.environ.get("URL") or "").rstrip("/")
+    if not base:
+        sys.exit("No data uploaded and no live site URL to fall back to. Upload the files on the Data refresh page.")
+    SITE.mkdir(exist_ok=True)
+    get = lambda path: urllib.request.urlopen(urllib.request.Request(base + path, headers={"User-Agent": "netlify-build"}), timeout=60).read()
+    try:
+        html = get("/index.html")
+    except Exception as e:
+        sys.exit(f"No data uploaded, and the live dashboard couldn't be fetched to keep it ({e}). Upload the files on the Data refresh page.")
+    if b'const ENC = {"salt"' not in html:
+        sys.exit("No data uploaded, and the live page isn't an encrypted dashboard, so it won't be republished.")
+    (SITE / "index.html").write_bytes(html)
+    try:
+        (SITE / "build.json").write_bytes(get("/build.json"))
+    except Exception:
+        (SITE / "build.json").write_text(json.dumps({"batch": "", "kept": True}))
+    print("netlify build: no uploaded data yet; republished the live dashboard unchanged")
+
+
 def main():
     if not os.environ.get("DASHBOARD_PASSWORD"):
         sys.exit("DASHBOARD_PASSWORD is not set in the Netlify environment, so the dashboard can't be encrypted. Not publishing.")
+    if not (DATA / "config.json").exists():
+        return keep_live()
     cfg = json.loads((DATA / "config.json").read_text())
     f = lambda n: str(DATA / n)
     have = lambda n: (DATA / n).exists()

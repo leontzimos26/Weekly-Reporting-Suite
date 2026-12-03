@@ -595,6 +595,168 @@ function renderAged(page, st, main) {
   renderMfpTable(page, st, main, { title: "Aged health", cols, rows, total, extraBar: lySeg, note, mfpBars: false, top });
 }
 
+// ---------- Promotions ----------
+// Offers from the promotional activity sheet (apparel TPCs only). TY = latest season in the file, LY = the one before.
+// A business is "on offer" on a day when any of its offers runs that day (start and end inclusive).
+const PR = META.promo || null;
+let prWk = null, prBy = "bus";
+const PR_LIVE = new Set(["Approved", "Closed"]);
+const prTpcName = code => code === "XC" ? "Cross company" : ((CGS.find(c => c.tpc.startsWith(code)) || {}).tpc || code);
+function prScope() { // TPC codes in view under the TPC filter
+  const s = new Set(); CGS.forEach((c, i) => { if (masks.cg[i]) s.add(c.tpc.slice(0, 3)); });
+  const all = !sel.tpc; if (all) s.add("XC");
+  return s;
+}
+const prWeekDays = (season, wk) => { const a = PR.s0[season] + (wk - 1) * 7; return [a, a + 6]; };
+// rows of one season that overlap a week, in scope
+function prLive(season, wk, scope) {
+  const R = PR.rows, [a, b] = prWeekDays(season, wk), out = [];
+  if (PR.s0[season] == null) return out;
+  for (let i = 0; i < R.s.length; i++) if (R.s[i] === season && scope.has(R.tpc[i]) && R.a[i] <= b && R.b[i] >= a) out.push(i);
+  return out;
+}
+// days on offer per key (business or TPC) within the week
+function prDays(rows, season, wk, keyOf) {
+  const [a, b] = prWeekDays(season, wk), R = PR.rows, m = new Map();
+  for (const i of rows) { const k = keyOf(i); let s = m.get(k); if (!s) m.set(k, s = new Set()); for (let d = Math.max(a, R.a[i]); d <= Math.min(b, R.b[i]); d++) s.add(d); }
+  return new Map([...m].map(([k, s]) => [k, s.size]));
+}
+const prDepth = rows => { const v = rows.map(i => PR.rows.dep[i]).filter(x => x > 0); return v.length ? v.reduce((x, y) => x + y, 0) / v.length / 100 : null; };
+const prDate = d => new Date(d * 864e5).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "UTC" });
+// MFP sales TY vs LY per TPC code for a TY week number (null when MFP isn't loaded or the week isn't in it)
+function prSales(wk, codes) {
+  if (!MFD) return null;
+  const code = `${PR.ty} Wk${String(wk).padStart(2, "0")}`, wi = MF.weeks.findIndex(w => w.code === code);
+  if (wi < 0) return null;
+  const G = mfGroups(MF_VIEWS.find(v => v.id === "tpc")), cube = mfCube(G.groupOf, G.names.length, "all");
+  const o = { ty: 0, ly: 0 };
+  G.names.forEach((n, g) => { if (codes.has(n.slice(0, 3))) { const v = mfVal(cube, g, [wi]); o.ty += v.s_ty; o.ly += v.s_ly; } });
+  return o;
+}
+function renderPromo(page, st, main) {
+  if (!PR) { main.innerHTML = `<div class="empty">The promotional data isn't in this build.</div>`; return; }
+  const R = PR.rows, maxWk = Math.max(...R.wk), asat = MF && MF_A !== null && MF.weeks[MF_A].code.startsWith(PR.ty) ? MF.weeks[MF_A].wk : maxWk;
+  if (prWk === null) prWk = asat;
+  const scope = prScope(), wk = prWk;
+  const ty = prLive(1, wk, scope), ly = prLive(0, wk, scope);
+  const keyOf = prBy === "bus" ? (i => PR.bus[R.bus[i]] + "\u0001" + R.tpc[i]) : (i => R.tpc[i]);
+  const dTy = prDays(ty, 1, wk, keyOf), dLy = prDays(ly, 0, wk, keyOf);
+  const keys = new Set([...dTy.keys(), ...dLy.keys()]);
+  const pend = ty.filter(i => !PR_LIVE.has(PR.stats[R.st[i]]));
+  const sum = m => [...m.values()].reduce((a, b) => a + b, 0);
+  const groupRows = new Map(); for (const i of ty) { const k = keyOf(i); (groupRows.get(k) || groupRows.set(k, { ty: [], ly: [] }).get(k)).ty.push(i); }
+  for (const i of ly) { const k = keyOf(i); (groupRows.get(k) || groupRows.set(k, { ty: [], ly: [] }).get(k)).ly.push(i); }
+  const rows = [...keys].map(k => {
+    const [bus, code] = prBy === "bus" ? k.split("\u0001") : [null, k];
+    const g = groupRows.get(k), dt = dTy.get(k) || 0, dl = dLy.get(k) || 0;
+    const camps = [...new Set(g.ty.map(i => PR.camps[R.camp[i]]))];
+    const flags = [];
+    if (dl > 0 && dt === 0) flags.push(["high", "Off offer vs LY"]);
+    else if (dl - dt >= 2) flags.push(["high", `${dl - dt} fewer days than LY`]);
+    if (dt > 0 && dl === 0) flags.push(["med", "New activity vs LY"]);
+    else if (dt - dl >= 2) flags.push(["med", `${dt - dl} more days than LY`]);
+    const dTyD = prDepth(g.ty), dLyD = prDepth(g.ly);
+    if (dTyD !== null && dLyD !== null && dTyD - dLyD >= 0.1) flags.push(["med", "Deeper than LY"]);
+    const np = g.ty.filter(i => !PR_LIVE.has(PR.stats[R.st[i]])).length; if (np) flags.push(["high", `${np} not approved`]);
+    return { label: bus || prTpcName(code), tpc: prTpcName(code), oT: g.ty.length, oL: g.ly.length, dt, dl, gap: dt - dl, depT: dTyD, depL: dLyD, camps, flags };
+  }).sort((a, b) => a.tpc.localeCompare(b.tpc) || a.gap - b.gap || b.oT - a.oT);
+  const risks = rows.filter(r => r.flags.some(f => f[0] === "high"));
+  const tile = (k, v, c) => `<div class="kpi"><span class="k">${k}</span><span class="val">${v}</span><span class="cmp">${c}</span></div>`;
+  const dd = (a, b) => `<span class="${cls(a - b)}">${a - b > 0 ? "+" : ""}${nf0.format(a - b)}</span>`;
+  const [wa, wb] = prWeekDays(1, wk);
+  const kp = `<section class="kpis" aria-label="Promotion totals">${[
+    tile("Offers live", nf0.format(ty.length), `${dd(ty.length, ly.length)} vs LY (${nf0.format(ly.length)})`),
+    tile(prBy === "bus" ? "Business days on offer" : "TPC days on offer", nf0.format(sum(dTy)), `${dd(sum(dTy), sum(dLy))} vs LY (${nf0.format(sum(dLy))})`),
+    tile("Average depth", prDepth(ty) === null ? "–" : fmt(prDepth(ty), "pct"), `LY ${prDepth(ly) === null ? "–" : fmt(prDepth(ly), "pct")} · where the offer names a % off`),
+    tile("At risk", nf0.format(risks.length), `${prBy === "bus" ? "businesses" : "TPCs"} off offer, behind LY days or not approved`),
+    tile("Not yet approved", nf0.format(pend.length), pend.length ? "offers live this week still in worksheet or submitted" : "all offers approved"),
+  ].join("")}</section>`;
+  const flagHtml = r => r.flags.map(([s, t]) => `<span class="chip ${s}">${esc(t)}</span>`).join(" ");
+  const sumTable = `<div class="tscroll" style="max-height:560px"><table class="t sm asr"><thead><tr class="c"><th class="first">${prBy === "bus" ? "Business" : "TPC"}</th>${prBy === "bus" ? `<th style="text-align:left">TPC</th>` : ""}<th>Offers TY</th><th>Offers LY</th><th>Days on offer TY</th><th>Days LY</th><th>Gap</th><th>Depth TY</th><th>Depth LY</th><th style="text-align:left">Campaigns TY</th><th style="text-align:left">Flags</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td>${prBy === "bus" ? `<td class="txt">${esc(r.tpc)}</td>` : ""}<td>${r.oT}</td><td>${r.oL}</td><td>${r.dt} / 7</td><td>${r.dl} / 7</td><td class="${cls(r.gap)}">${r.gap > 0 ? "+" : ""}${r.gap}</td><td>${r.depT === null ? "–" : fmt(r.depT, "pct")}</td><td>${r.depL === null ? "–" : fmt(r.depL, "pct")}</td><td class="txt">${esc(r.camps.join(", "))}</td><td class="txt">${flagHtml(r)}</td></tr>`).join("")}</tbody></table></div>`;
+  // offers live this week (TY)
+  const offers = ty.slice().sort((a, b) => R.tpc[a].localeCompare(R.tpc[b]) || PR.bus[R.bus[a]].localeCompare(PR.bus[R.bus[b]]) || R.a[a] - R.a[b]);
+  const offTable = `<div class="tscroll" style="max-height:520px"><table class="t sm asr"><thead><tr class="c"><th class="first">Offer</th><th style="text-align:left">Business</th><th style="text-align:left">Campaign</th><th>Starts</th><th>Ends</th><th>Days</th><th>Depth</th><th style="text-align:left">Stores</th><th style="text-align:left">Status</th></tr></thead><tbody>
+    ${offers.map(i => { const s = PR.stats[R.st[i]]; return `<tr><td class="first" title="${esc(R.name[i])}">${esc(R.name[i])}</td><td class="txt">${esc(PR.bus[R.bus[i]])}</td><td class="txt">${esc(PR.camps[R.camp[i]])}</td><td>${prDate(R.a[i])}</td><td>${prDate(R.b[i])}</td><td>${R.b[i] - R.a[i] + 1}</td><td>${R.dep[i] > 0 ? R.dep[i] + "%" : "–"}</td><td class="txt">${esc(PR.avails[R.av[i]])}${R.on[i] ? " + online" : ""}</td><td class="txt">${PR_LIVE.has(s) ? esc(s) : `<span class="chip high">${esc(s)}</span>`}</td></tr>`; }).join("")}</tbody></table></div>`;
+  // summary bullets for the week
+  const H = [];
+  H.push(`${PR.ty} week ${wk} (${prDate(wa)} to ${prDate(wb)}): ${ty.length} apparel offers live vs ${ly.length} in the same week LY, across ${new Set(ty.map(i => R.bus[i])).size} businesses.`);
+  const campCount = new Map(); ty.forEach(i => campCount.set(PR.camps[R.camp[i]], (campCount.get(PR.camps[R.camp[i]]) || 0) + 1));
+  const topC = [...campCount].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  if (topC.length) H.push(`Main campaigns: ${topC.map(([c, n]) => `${c} (${n} offers)`).join(", ")}.`);
+  const off = rows.filter(r => r.dl > 0 && r.dt === 0), less = rows.filter(r => r.dt > 0 && r.dl - r.dt >= 2);
+  if (off.length) H.push(`Off offer vs LY: ${off.slice(0, 6).map(r => `${r.label} (LY ${r.dl} days)`).join(", ")}${off.length > 6 ? ` and ${off.length - 6} more` : ""}. These carry the biggest risk to the LY comparison.`);
+  if (less.length) H.push(`Fewer days on offer than LY: ${less.slice(0, 6).map(r => `${r.label} (${r.dt} vs ${r.dl})`).join(", ")}.`);
+  const more = rows.filter(r => r.dt - r.dl >= 2 || (r.dt > 0 && r.dl === 0));
+  if (more.length) H.push(`More promotional days than LY in ${more.length} ${prBy === "bus" ? "businesses" : "TPCs"}, led by ${more.sort((a, b) => b.gap - a.gap).slice(0, 4).map(r => `${r.label} (+${r.gap})`).join(", ")}. Watch the margin cost.`);
+  if (pend.length) H.push(`${pend.length} offers live this week are not approved yet (worksheet or submitted).`);
+
+  // effectiveness: completed weeks, TY vs LY promo days and sales vs LY
+  const eff = [];
+  const lastDone = Math.min(asat, maxWk);
+  const codes = [...scope].filter(c => c !== "XC");
+  for (let w = 1; w <= lastDone; w++) {
+    const t = prLive(1, w, scope), l = prLive(0, w, scope);
+    const byT = new Map(codes.map(c => [c, { dt: 0, dl: 0, s: null }]));
+    const bk = i => PR.bus[R.bus[i]] + "\u0001" + R.tpc[i];
+    const dT = prDays(t, 1, w, bk), dL = prDays(l, 0, w, bk);
+    for (const [k, v] of dT) { const c = k.split("\u0001")[1]; if (byT.has(c)) byT.get(c).dt += v; }
+    for (const [k, v] of dL) { const c = k.split("\u0001")[1]; if (byT.has(c)) byT.get(c).dl += v; }
+    for (const c of codes) { const s = prSales(w, new Set([c])); byT.get(c).s = s; }
+    const s = prSales(w, new Set(codes));
+    eff.push({ w, oT: t.length, oL: l.length, dT: sum(dT), dL: sum(dL), depT: prDepth(t), depL: prDepth(l), s, vp: s ? varp(s.ty, s.ly) : null, byT, camps: [...new Set(t.map(i => PR.camps[R.camp[i]]))] });
+  }
+  const effTable = `<div class="tscroll" style="max-height:none"><table class="t sm asr"><thead><tr class="c"><th class="first">Week</th><th>Offers TY</th><th>Offers LY</th><th>Business days TY</th><th>Business days LY</th><th>Days vs LY</th><th>Depth TY</th><th>Depth LY</th><th>Sales vs LY</th><th style="text-align:left">Campaigns TY</th></tr></thead><tbody>
+    ${eff.map(e => `<tr${e.w === lastDone ? ' class="cur"' : ""}><td class="first">Wk ${e.w}</td><td>${e.oT}</td><td>${e.oL}</td><td>${e.dT}</td><td>${e.dL}</td><td class="${cls(e.dT - e.dL)}">${e.dT - e.dL > 0 ? "+" : ""}${e.dT - e.dL}</td><td>${e.depT === null ? "–" : fmt(e.depT, "pct")}</td><td>${e.depL === null ? "–" : fmt(e.depL, "pct")}</td><td class="${cls(e.vp)}">${pctTxt(e.vp)}</td><td class="txt">${esc(e.camps.slice(0, 4).join(", "))}${e.camps.length > 4 ? "…" : ""}</td></tr>`).join("")}</tbody></table></div>`;
+  const chart = eff.some(e => e.vp !== null) ? `<div class="charts">${divSvg("Sales vs LY by week (MFP, TPCs in view)", eff.map(e => ({ label: String(e.w), v: e.vp, tip: `Wk ${e.w}: ${pctTxt(e.vp)} vs LY · ${e.dT} vs ${e.dL} business days on offer` })), pctTxt)}
+    ${barSvg("Business days on offer vs LY by week", eff.map(e => ({ label: String(e.w), v: e.dL ? e.dT / e.dL * 100 : null, tip: `Wk ${e.w}: ${e.dT} TY vs ${e.dL} LY` })), v => v === null ? "–" : nf0.format(v) + "%", { w: 640, h: 200, ref: 100, refLabel: "LY = 100%" })}</div>` : "";
+  // effectiveness by TPC: average sales vs LY in weeks with more vs fewer promo days than LY
+  const E = [];
+  const tpcEff = codes.map(c => {
+    const up = [], dn = [], pts_ = [];
+    for (const e of eff) { const x = e.byT.get(c); if (!x || !x.s || !x.s.ly) continue; pts_.push({ v: varp(x.s.ty, x.s.ly), d: x.dt - x.dl, w: e.w }); }
+    // split the weeks at the TPC's median promo-day gap to LY: heavier vs lighter promotional weeks
+    const ds = pts_.map(x => x.d).sort((a, b) => a - b), med = ds.length ? ds[Math.floor((ds.length - 1) / 2)] : 0;
+    for (const x of pts_) (x.d > med ? up : dn).push(x);
+    const avg = l => l.length ? l.reduce((a, b) => a + b.v, 0) / l.length : null;
+    return { c, name: prTpcName(c), up, dn, au: avg(up), ad: avg(dn) };
+  }).filter(r => r.up.length + r.dn.length);
+  for (const r of tpcEff) {
+    if (r.au !== null && r.ad !== null) E.push(`${r.name}: ${pctTxt(r.au)} vs LY on average in its ${r.up.length} heavier promotional weeks (most extra promo days vs LY), against ${pctTxt(r.ad)} in its ${r.dn.length} lighter weeks (${pts(r.au - r.ad)}). ${r.au - r.ad > 0.02 ? "Extra promotional days are lifting sales here." : r.au - r.ad < -0.02 ? "Extra promotional days have not lifted sales vs LY, so look at offer quality and depth." : "Little difference, so the promotions are holding share rather than driving growth."}`);
+    else E.push(`${r.name}: ${pctTxt(r.au ?? r.ad)} vs LY on average; its promo-day gap to LY barely changed week to week, so there's no contrast to measure.`);
+  }
+  const effTpc = `<div class="tscroll" style="max-height:none"><table class="t sm asr"><thead><tr class="c"><th class="first">TPC</th><th>Heavier promo weeks</th><th>Sales vs LY in those weeks</th><th>Lighter promo weeks</th><th>Sales vs LY in those weeks</th><th>Difference</th></tr></thead><tbody>
+    ${tpcEff.map(r => `<tr><td class="first">${esc(r.name)}</td><td>${r.up.length}</td><td class="${cls(r.au)}">${pctTxt(r.au)}</td><td>${r.dn.length}</td><td class="${cls(r.ad)}">${pctTxt(r.ad)}</td><td class="${r.au !== null && r.ad !== null ? cls(r.au - r.ad) : ""}">${r.au !== null && r.ad !== null ? pts(r.au - r.ad) : "–"}</td></tr>`).join("")}</tbody></table></div>`;
+  // campaigns that ran in completed weeks
+  const cm = new Map();
+  for (const e of eff) for (const c of e.camps) { const o = cm.get(c) || { weeks: [], vps: [] }; o.weeks.push(e.w); if (e.vp !== null) o.vps.push(e.vp); cm.set(c, o); }
+  const lyCamp = new Map(); for (let i = 0; i < R.s.length; i++) if (R.s[i] === 0 && scope.has(R.tpc[i])) lyCamp.set(PR.camps[R.camp[i]], (lyCamp.get(PR.camps[R.camp[i]]) || 0) + 1);
+  const tyCamp = new Map(); for (let i = 0; i < R.s.length; i++) if (R.s[i] === 1 && R.wk[i] <= lastDone && scope.has(R.tpc[i])) tyCamp.set(PR.camps[R.camp[i]], (tyCamp.get(PR.camps[R.camp[i]]) || 0) + 1);
+  const camps = [...cm].map(([c, o]) => ({ c, weeks: o.weeks, vp: o.vps.length ? o.vps.reduce((a, b) => a + b, 0) / o.vps.length : null, oT: tyCamp.get(c) || 0, oL: lyCamp.get(c) || 0 })).sort((a, b) => (b.vp ?? -9) - (a.vp ?? -9));
+  const campTable = `<div class="tscroll" style="max-height:420px"><table class="t sm asr"><thead><tr class="c"><th class="first">Campaign</th><th>Weeks live</th><th>Offers TY (to date)</th><th>Offers LY (season)</th><th>Avg sales vs LY in those weeks</th></tr></thead><tbody>
+    ${camps.map(r => `<tr><td class="first">${esc(r.c)}</td><td>${r.weeks.length} (wk ${r.weeks[0]}${r.weeks.length > 1 ? "–" + r.weeks[r.weeks.length - 1] : ""})</td><td>${r.oT}</td><td>${r.oL}</td><td class="${cls(r.vp)}">${pctTxt(r.vp)}</td></tr>`).join("")}</tbody></table></div>`;
+  if (camps.length > 1) { const b = camps.find(x => x.vp !== null), w = [...camps].reverse().find(x => x.vp !== null); if (b && w && b !== w) E.unshift(`Across completed weeks, sales vs LY were strongest in weeks running ${b.c} (${pctTxt(b.vp)}) and weakest in weeks running ${w.c} (${pctTxt(w.vp)}). Campaigns overlap, so treat these as indicators rather than a measured uplift.`); }
+
+  const wkOpts = Array.from({ length: maxWk }, (_, i) => i + 1).map(w => `<option value="${w}"${w === wk ? " selected" : ""}>Week ${w}${w === asat ? " (this week)" : ""}</option>`).join("");
+  const bySeg = mfSeg("prby", prBy, [["bus", "Business"], ["tpc", "TPC"]], "Group by");
+  lastTable = { cols: [{ label: "TPC", t: "txt" }, { label: "Offers TY", t: "int" }, { label: "Offers LY", t: "int" }, { label: "Days on offer TY", t: "int" }, { label: "Days on offer LY", t: "int" }, { label: "Gap (days)", t: "int" }, { label: "Depth TY", t: "pct" }, { label: "Depth LY", t: "pct" }, { label: "Campaigns TY", t: "txt" }, { label: "Flags", t: "txt" }],
+    first: prBy === "bus" ? "Business" : "TPC", rows: rows.map(r => [r.label, r.tpc, r.oT, r.oL, r.dt, r.dl, r.gap, r.depT, r.depL, r.camps.join(", "), r.flags.map(f => f[1]).join(", ")]),
+    total: ["Total", "", ty.length, ly.length, sum(dTy), sum(dLy), sum(dTy) - sum(dLy), prDepth(ty), prDepth(ly), "", ""] };
+  main.innerHTML = `<section class="card"><div class="toolbar"><h2>Promotions</h2><label class="note" for="prwk">${esc(PR.ty)} vs ${esc(PR.ly || "LY")}</label><select id="prwk">${wkOpts}</select><label class="note">Group by</label>${bySeg}<span class="spacer"></span><span class="note">Apparel offers only. Follows the TPC filter.</span>${exportBtns()}</div></section>`
+    + kp + `<section class="card"><div class="toolbar"><h2>Offer summary · week ${wk}</h2><span class="note">${prDate(wa)} to ${prDate(wb)}, compared with the same week of ${esc(PR.ly || "LY")}.</span></div>
+    <div class="hl" style="padding:4px 16px"><ul>${H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div>
+    <h3 class="sec">Days on offer vs LY</h3>${sumTable}
+    <p class="note" style="padding:4px 12px 12px">Days on offer = days in the week with at least one offer running (start and end dates inclusive), out of 7. Off offer vs LY and 2+ fewer days than LY are risks to the LY comparison. Depth is the average % off where the offer name states one. Offers still in worksheet or submitted are flagged.</p></section>
+  <section class="card"><div class="toolbar"><h2>Offers live in week ${wk}</h2><span class="note">${offers.length} offers</span></div>${offTable}</section>
+  <section class="card"><div class="toolbar"><h2>Promotional effectiveness · weeks 1–${lastDone}</h2><span class="note">Promotional intensity vs LY against sales vs LY (MFP), by completed week.</span></div>
+    <div class="hl" style="padding:4px 16px"><ul>${E.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div>${chart}
+    <h3 class="sec">By week</h3>${effTable}<h3 class="sec">By TPC: sales vs LY in heavier vs lighter promotional weeks</h3>${effTpc}<h3 class="sec">By campaign</h3>${campTable}
+    <p class="note" style="padding:4px 12px 12px">Sales are MFP sales $ (total regular + clearance) for the TPCs in view. Business days = the sum, across businesses, of days on offer in the week. Heavier weeks are those where the TPC's extra promo days vs LY were above its own median across completed weeks. Many offers overlap, so these are associations, not measured uplift. LY counts only offers in the ${esc(PR.ly || "LY")} sheet, so offers carried over from the season before are not included in early LY weeks.</p></section>`;
+  const sw = $("#prwk"); if (sw) sw.onchange = () => { prWk = +sw.value; renderPage(); };
+  $$("[data-prby]").forEach(b => b.onclick = () => { prBy = b.dataset.prby; renderPage(); });
+  wireExport();
+}
+
 // ---------- ASR (automatic replenishment) ----------
 let ASR = null; let asrQ = "all"; let asrView = "overview";
 const asrSup = i => ASR.suppliers && ASR.styles.sup ? ASR.suppliers[ASR.styles.sup[i]] : "";
@@ -665,6 +827,16 @@ function barSvg(title, items, fmtV, { w = 420, h = 190, max = null, ref = null, 
   const refLine = ref !== null ? `<g><line x1="${pad.l}" x2="${w - pad.r}" y1="${y(ref)}" y2="${y(ref)}" class="cref"></line><title>${esc(refLabel)}</title></g>` : "";
   return `<figure class="chart"><figcaption>${esc(title)}${ref !== null && refLabel ? ` <span class="note">· dashed line = ${esc(refLabel)}</span>` : ""}</figcaption><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(title)}">
     <line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" class="cax"></line>${refLine}${bars}</svg></figure>`;
+}
+// diverging bars around zero (variance %), single accent colour; sign shown by direction and label
+function divSvg(title, items, fmtV, { w = 640, h = 200 } = {}) {
+  const pad = { l: 8, r: 8, t: 26, b: 26 }, iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
+  const vals = items.map(d => d.v ?? 0), mx = Math.max(0, ...vals), mn = Math.min(0, ...vals), span = (mx - mn) * 1.15 || 1;
+  const y = v => pad.t + (mx * 1.075 - v) / span * ih, step = iw / items.length, bw = Math.min(40, step - 8);
+  const bars = items.map((d, i) => { const v = d.v ?? 0, x = pad.l + step * i + (step - bw) / 2, y0 = y(0), y1 = y(v);
+    return `<g><title>${esc(d.tip || d.label + ": " + fmtV(d.v))}</title><rect x="${x}" y="${Math.min(y0, y1)}" width="${bw}" height="${Math.max(1, Math.abs(y1 - y0))}" rx="2" fill="var(--accent)"></rect>
+      <text x="${x + bw / 2}" y="${v >= 0 ? y1 - 5 : y1 + 12}" text-anchor="middle" class="cv">${esc(fmtV(d.v))}</text><text x="${x + bw / 2}" y="${h - 8}" text-anchor="middle" class="cl">${esc(d.label)}</text></g>`; }).join("");
+  return `<figure class="chart"><figcaption>${esc(title)}</figcaption><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(title)}"><line x1="${pad.l}" x2="${w - pad.r}" y1="${y(0)}" y2="${y(0)}" class="cax"></line>${bars}</svg></figure>`;
 }
 const wcTxt = v => v === null || !isFinite(v) ? "–" : nf1.format(v) + " wks";
 function asrTable(title, rows, firstLabel, extra = []) {
@@ -824,6 +996,7 @@ const PAGES = [
   { id: "category", label: "Category report", mfp: "cat", views: MF_VIEWS, hidden: !MF },
   { id: "wssi", label: "WSSI", mfp: "wssi", hidden: !MF },
   { id: "swing", label: "Swing report", mfp: "swing", views: MF_VIEWS, hidden: !MF },
+  { id: "promotions", label: "Promotions", promo: true, hidden: !META.promo },
   { id: "top-styles", label: "Top 100 styles", styles: true },
   { id: "top-10", label: "Top 10 styles", styles: true, top10: true, hidden: true }, // hidden: not ready yet; set hidden: false to switch back on
 ];
@@ -1018,7 +1191,7 @@ function topStyles(st) {
 const SUMMARY_KEYS = new Set(["tpc", "mix", "cat"]);
 function filterApplies(f) {
   if (current && current.summary) return SUMMARY_KEYS.has(f.key);
-  if (current && (current.mfp || current.id === "aged-health" || current.asr)) return f.ent === "cg";
+  if (current && (current.mfp || current.id === "aged-health" || current.asr || current.promo)) return f.ent === "cg";
   if (current && current.styles) return !(f.ent === "loc" || f.key === "ncv");
   return true;
 }
@@ -1703,6 +1876,7 @@ function renderPage() {
   if (page.summary) return renderSummary(page, st, main);
   if (page.agedHealth) return renderAged(page, st, main);
   if (page.asr) return renderAsr(page, st, main);
+  if (page.promo) return renderPromo(page, st, main);
   if (page.mfp === "cat") return renderCategory(page, st, main);
   if (page.mfp === "wssi") return renderWssi(page, st, main);
   if (page.mfp === "swing") return renderSwing(page, st, main);

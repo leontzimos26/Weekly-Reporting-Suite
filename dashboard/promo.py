@@ -1,0 +1,96 @@
+"""Promotional activity sheet -> compact JSON for the Promotions page.
+
+Keeps apparel offers only: TPCs B20, B25, B30, B40, B45, the apparel concession
+businesses under B70 (mapped to their apparel TPC) and cross-company offers.
+The latest season in the file is this year (TY); the one before it is LY.
+"""
+import re
+
+import numpy as np
+import pandas as pd
+
+APPAREL = {"B20", "B25", "B30", "B40", "B45"}
+# B70 concession businesses that belong to an apparel TPC
+CONC = [("intimate", "B25"), ("children", "B30"), ("men's footwear", "B20"), ("women's footwear", "B20"),
+        ("accessori", "B20"), ("men's", "B40"), ("women's", "B45"), ("apparel", "B45")]
+DEPTH = re.compile(r"(\d{1,2})\s*%\s*off|save\s*(\d{1,2})\s*%|(\d{1,2})\s*%", re.I)
+
+
+def _tpc(tpc_name, business):
+    code = str(tpc_name)[:3]
+    if code in APPAREL:
+        return code
+    if str(tpc_name).startswith("Cross Company"):
+        return "XC"
+    if code == "B70":
+        b = str(business).lower()
+        for k, c in CONC:
+            if k in b:
+                return c
+    return None
+
+
+def _depth(name):
+    m = DEPTH.search(str(name))
+    if not m:
+        return None
+    v = next(g for g in m.groups() if g)
+    v = int(v)
+    return v if 5 <= v <= 90 else None
+
+
+def read_promo(path):
+    d = pd.read_excel(path, engine="calamine")
+    d.columns = [str(c).strip() for c in d.columns]
+    d["code"] = [_tpc(t, b) for t, b in zip(d["tpc_name"], d["business_name"])]
+    d = d[d["code"].notna()].copy()
+    # business names drift between seasons ("Accessorie" / "Accessories", "Childrens's" / "Children's", double spaces)
+    def canon(s):
+        s = re.sub(r"\s+", " ", str(s).strip())
+        s = re.sub(r"(?i)\baccessorie\b", "Accessories", s)
+        s = re.sub(r"(?i)childrens's", "Children's", s)
+        return s
+    d["business_name"] = d["business_name"].map(canon)
+    seasons = sorted(d["Season"].astype(str).str.strip().unique())
+    ty, ly = seasons[-1], (seasons[-2] if len(seasons) > 1 else None)
+    d["Season"] = d["Season"].astype(str).str.strip()
+    d = d[d["Season"].isin([s for s in (ty, ly) if s])]
+    d["wk"] = d["Week"].astype(str).str.extract(r"(\d+)")[0].astype(int)
+    d["start_date"] = pd.to_datetime(d["start_date"]).dt.normalize()
+    d["end_date"] = pd.to_datetime(d["end_date"]).dt.normalize()
+    epoch = pd.Timestamp("1970-01-01")
+    day = lambda s: ((s - epoch).dt.days).astype(int)
+    # season start = Sunday on or before the earliest week-1 start date
+    s0 = {}
+    for s in (ty, ly):
+        if not s:
+            continue
+        w1 = d[(d["Season"] == s) & (d["wk"] == 1)]["start_date"].min()
+        if pd.isna(w1):
+            w1 = d[d["Season"] == s]["start_date"].min()
+        w1 = w1 - pd.Timedelta(days=(w1.weekday() + 1) % 7)
+        s0[s] = int((w1 - epoch).days)
+    cat = lambda col: sorted(d[col].fillna("").astype(str).str.strip().unique())
+    camps, buses, stats, avails = cat("Campaign"), cat("business_name"), cat("Offer status"), cat("store_availability")
+    ix = lambda vals, col: d[col].fillna("").astype(str).str.strip().map({v: i for i, v in enumerate(vals)}).astype(int).tolist()
+    mix = pd.to_numeric(d.get("perc_est_sales_mix_offer_to_event"), errors="coerce").fillna(0)
+    out = {
+        "ty": ty, "ly": ly, "s0": [s0.get(ly), s0[ty]],
+        "camps": camps, "bus": buses, "stats": stats, "avails": avails,
+        "rows": {
+            "s": (d["Season"] == ty).astype(int).tolist(),  # 1 = TY, 0 = LY
+            "wk": d["wk"].tolist(),
+            "tpc": d["code"].tolist(),
+            "bus": ix(buses, "business_name"),
+            "camp": ix(camps, "Campaign"),
+            "st": ix(stats, "Offer status"),
+            "av": ix(avails, "store_availability"),
+            "on": (d["online"].astype(str).str.upper() == "Y").astype(int).tolist(),
+            "a": day(d["start_date"]).tolist(),
+            "b": day(d["end_date"]).tolist(),
+            "dep": [(-1 if v is None else v) for v in map(_depth, d["OFFER name"])],
+            "mix": mix.round(4).tolist(),
+            "name": d["OFFER name"].fillna("").astype(str).str.strip().str.slice(0, 220).tolist(),
+        },
+    }
+    return out, len(d)

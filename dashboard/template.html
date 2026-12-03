@@ -314,7 +314,7 @@ const PAGES = [
         levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
       return groupView(id, label, CGS, c => c[id]); }) },
   { id: "top-styles", label: "Top 100 styles", styles: true },
-  { id: "top-10", label: "Top 10 styles", styles: true, top10: true },
+  { id: "top-10", label: "Top 10 styles", styles: true, top10: true, hidden: true }, // hidden: not ready yet; set hidden: false to switch back on
 ];
 function groupView(id, label, arr, fn) {
   let cache = null;
@@ -866,7 +866,7 @@ function swatchFor(name) { const c = String(name).split("-").pop().trim(); const
 
 // ---------- rendering ----------
 function renderTabs() {
-  $("#tabs").innerHTML = PAGES.map(p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`).join("");
+  $("#tabs").innerHTML = PAGES.filter(p => !p.hidden).map(p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`).join("");
 }
 function renderFilters() {
   const groups = ["Merchandise", "Store", "Product"];
@@ -1123,7 +1123,7 @@ document.addEventListener("click", e => {
 });
 
 function route() {
-  const id = location.hash.slice(1); current = PAGES.find(p => p.id === id) || PAGES[0];
+  const id = location.hash.slice(1); current = PAGES.find(p => p.id === id && !p.hidden) || PAGES[0];
   closePop(); if (F) { rebuildMasks(); renderPage(); } else renderTabs();
 }
 window.addEventListener("hashchange", route);

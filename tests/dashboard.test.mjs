@@ -56,6 +56,7 @@ test("filter 'only' selects just the hovered item", async () => {
   await page.click(".fbtn:not(:disabled)"); await page.waitForSelector("#popList li");
   await page.hover("#popList li:nth-child(2)");
   assert.ok(await page.$eval("#popList li:nth-child(2) .only", b => getComputedStyle(b).visibility === "visible"), "only shows on hover");
+  assert.deepEqual(await page.$$eval("#popList li:not(:nth-child(2)) .only", bs => [...new Set(bs.map(b => getComputedStyle(b).visibility))]), ["hidden"], "only is hidden on the other rows");
   const want = await page.$eval("#popList li:nth-child(2) .only", b => b.dataset.only);
   await page.click("#popList li:nth-child(2) .only"); await page.waitForTimeout(300);
   const checked = await page.$$eval("#popList input:checked", is => is.map(i => i.dataset.v));

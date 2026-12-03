@@ -95,10 +95,9 @@ nav.tabs a:focus-visible, button:focus-visible, input:focus-visible, select:focu
 .pop li { display: flex; align-items: center }
 .pop li:hover { background: var(--surface-2) }
 .pop li label { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; padding: 4px 12px; cursor: pointer; font-size: 13px }
-/* "only": select just this item; shows on the row under the cursor (always on touch screens) */
+/* "only": select just this item; shows only on the row under the cursor */
 .pop li .only { visibility: hidden; font: inherit; font-size: 12px; background: none; border: 0; padding: 4px 12px; color: var(--accent); cursor: pointer }
 .pop li:hover .only, .pop li .only:focus-visible { visibility: visible }
-@media (hover: none) { .pop li .only { visibility: visible } }
 .pop .count { color: var(--muted); font-size: 12px }
 
 main { padding-block: 4px 40px; display: grid; gap: 14px }

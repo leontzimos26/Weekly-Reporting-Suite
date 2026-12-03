@@ -43,6 +43,16 @@ table.wssi tr.act td { background: var(--surface-2); color: var(--muted) }
 table.wssi tr.act td.first { color: var(--muted) }
 table.wssi tr.cur td { border-bottom: 2px solid var(--accent) }
 table.t.fc td, table.t.fc th { white-space: nowrap }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 16px; padding: 8px 16px }
+.chart { margin: 0; min-width: 0 } .chart figcaption { font-size: 12.5px; font-weight: 600; margin-bottom: 4px }
+.chart svg { width: 100%; height: auto; display: block }
+.chart .cv { font: 600 11.5px var(--font-data); fill: var(--ink) } .chart .cl { font: 11.5px var(--font); fill: var(--muted) }
+.chart .cax { stroke: var(--line) } .chart .cref { stroke: var(--muted); stroke-dasharray: 3 3 }
+.chart g:hover path { opacity: .8 }
+h3.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 14px 16px 6px }
+table.t.asr td.flag { font-weight: 700 }
+table.t.asr tr.total td:not(.first) { position: static }
+table.t.asr tr.total td.first { top: auto }
 .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff }
 .modal { position: fixed; inset: 0; z-index: 50; background: rgba(10,20,25,.45); display: grid; place-items: start center; padding: 24px 12px; overflow: auto }
 .mbox { background: var(--surface); color: var(--ink); border-radius: 10px; width: min(980px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,.25) }
@@ -200,6 +210,7 @@ let META = /*__META__*/null;
 let FACT_B64 = "__FACT_B64__";
 let STYLE_B64 = "__STYLE_B64__";
 let MFP_B64 = "__MFP_B64__";
+let ASR_B64 = "__ASR_B64__";
 const ENC = /*__ENC__*/null;
 // Password gate: the data is AES-GCM encrypted with a key derived from the password,
 // so it cannot be read from the file without the password.
@@ -213,7 +224,7 @@ async function unlockData() {
     const dv = new DataView(plain.buffer); let off = 0; const parts = [];
     while (off < plain.length) { const len = dv.getUint32(off); off += 4; parts.push(plain.subarray(off, off + len)); off += len; }
     const b64 = u => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
-    META = JSON.parse(new TextDecoder().decode(parts[0])); FACT_B64 = b64(parts[1]); STYLE_B64 = b64(parts[2]); MFP_B64 = parts[3] && parts[3].length ? b64(parts[3]) : "";
+    META = JSON.parse(new TextDecoder().decode(parts[0])); FACT_B64 = b64(parts[1]); STYLE_B64 = b64(parts[2]); MFP_B64 = parts[3] && parts[3].length ? b64(parts[3]) : ""; ASR_B64 = parts[4] && parts[4].length ? b64(parts[4]) : "";
   };
   const main = document.getElementById("main");
   main.innerHTML = `<form class="gate" id="gate"><h2>Enter password</h2><p>This dashboard is password protected.</p>
@@ -541,6 +552,148 @@ function renderAged(page, st, main) {
   renderMfpTable(page, st, main, { title: "Aged health", cols, rows, total, extraBar: lySeg, note, mfpBars: false, top });
 }
 
+// ---------- ASR (automatic replenishment) ----------
+let ASR = null; let asrQ = "all";
+const ASR_K = ["sohr", "sohu", "sit", "soa", "soo", "s13", "f13", "skuloc", "oos"];
+const asrZero = () => Object.fromEntries(ASR_K.map(k => [k, 0]));
+const asrOos = a => div(a.oos, a.skuloc);
+const asrWc = a => div(a.sohu, a.f13 / 13);
+const asrPipe = a => a.sit + a.soa + a.soo;
+// per style: weekly STD run rate from the style data (HTD units / weeks elapsed)
+function asrStdRate(code) {
+  if (!ASR.weeks) return null;
+  const st = ASR.styles; if (!st.m || !st.m[code]) return null;
+  return { rate: st.htd[code] / ASR.weeks, htd: st.htd[code], l4: st.l4[code], styleSoh: st.ssoh[code] };
+}
+function asrStyles() {
+  const st = ASR.styles, sq = ASR.sq, n = st.code.length, acc = Array.from({ length: n }, () => null);
+  for (let k = 0; k < sq.s.length; k++) {
+    const s = sq.s[k]; if (!masks.cg[st.cg[s]]) continue;
+    if (asrQ !== "all" && ASR.q[sq.q[k]] !== asrQ) continue;
+    const o = acc[s] || (acc[s] = { ...asrZero(), qs: new Set() });
+    for (const x of ASR_K) o[x] += sq[x][k]; o.qs.add(ASR.q[sq.q[k]]);
+  }
+  const out = [];
+  acc.forEach((a, s) => { if (a) out.push({ i: s, code: st.code[s], desc: st.desc[s], cg: st.cg[s], a, std: asrStdRate(s) }); });
+  return out;
+}
+function asrByQuintile() {
+  const st = ASR.styles, sq = ASR.sq, rows = ASR.q.map(q => ({ label: q, a: asrZero(), styles: new Set() }));
+  for (let k = 0; k < sq.s.length; k++) {
+    if (!masks.cg[st.cg[sq.s[k]]]) continue;
+    const r = rows[sq.q[k]]; for (const x of ASR_K) r.a[x] += sq[x][k]; r.styles.add(sq.s[k]);
+  }
+  return rows.filter(r => r.a.skuloc || r.a.sohu || r.a.s13);
+}
+function asrByLoc() {
+  const lq = ASR.lq, tpcSel = sel.tpc, rows = ASR.locs.name.map((n, i) => ({ label: n + " (" + ASR.locs.id[i] + ")", a: asrZero() }));
+  for (let k = 0; k < lq.l.length; k++) {
+    if (tpcSel && !tpcSel.has(ASR.tpcs[lq.t[k]])) continue;
+    if (asrQ !== "all" && ASR.q[lq.q[k]] !== asrQ) continue;
+    const r = rows[lq.l[k]]; for (const x of ASR_K) r.a[x] += lq[x][k];
+  }
+  return rows.filter(r => r.a.skuloc);
+}
+function asrByCat(styles) {
+  const m = new Map();
+  for (const s of styles) { const k = CGS[s.cg].cat; const r = m.get(k) || { label: k, tpc: CGS[s.cg].tpc, a: asrZero() }; for (const x of ASR_K) r.a[x] += s.a[x]; m.set(k, r); }
+  return [...m.values()];
+}
+// small single-series bar chart (SVG), value labels on bars, native tooltips
+function barSvg(title, items, fmtV, { w = 420, h = 190, max = null, ref = null, refLabel = "" } = {}) {
+  const pad = { l: 8, r: 8, t: 22, b: 26 }, iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
+  const mx = max ?? (Math.max(...items.map(d => d.v ?? 0), ref ?? 0) * 1.12 || 1);
+  const bw = Math.min(56, iw / items.length - 14), step = iw / items.length;
+  const y = v => pad.t + ih - (Math.max(0, v) / mx) * ih;
+  const bars = items.map((d, i) => {
+    const x = pad.l + step * i + (step - bw) / 2, yy = y(d.v ?? 0), hh = pad.t + ih - yy;
+    return `<g><title>${esc(d.label)}: ${esc(fmtV(d.v))}${d.tip ? " · " + esc(d.tip) : ""}</title>
+      <path d="M${x},${pad.t + ih} V${yy + Math.min(4, hh)} q0,-4 4,-4 h${bw - 8} q4,0 4,4 V${pad.t + ih} Z" fill="var(--accent)"></path>
+      <rect x="${x - 6}" y="${pad.t}" width="${bw + 12}" height="${ih}" fill="transparent"></rect>
+      <text x="${x + bw / 2}" y="${yy - 6}" text-anchor="middle" class="cv">${esc(fmtV(d.v))}</text>
+      <text x="${x + bw / 2}" y="${h - 8}" text-anchor="middle" class="cl">${esc(d.label)}</text></g>`;
+  }).join("");
+  const refLine = ref !== null ? `<g><line x1="${pad.l}" x2="${w - pad.r}" y1="${y(ref)}" y2="${y(ref)}" class="cref"></line><title>${esc(refLabel)}</title></g>` : "";
+  return `<figure class="chart"><figcaption>${esc(title)}${ref !== null && refLabel ? ` <span class="note">· dashed line = ${esc(refLabel)}</span>` : ""}</figcaption><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(title)}">
+    <line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" class="cax"></line>${refLine}${bars}</svg></figure>`;
+}
+const wcTxt = v => v === null || !isFinite(v) ? "–" : nf1.format(v) + " wks";
+function asrTable(title, rows, firstLabel, extra = []) {
+  const cols = [
+    ...extra,
+    { label: "Sales 13 wks", f: a => a.s13, t: "int" }, { label: "Fcst next 13", f: a => a.f13, t: "int" },
+    { label: "Fcst vs sales", f: a => varp(a.f13, a.s13), t: "pct", c: 1 },
+    { label: "Sku/loc", f: a => a.skuloc, t: "int" }, { label: "OOS", f: a => a.oos, t: "int" }, { label: "OOS %", f: asrOos, t: "pct", c: -1, flag: v => v >= 0.1 },
+    { label: "SOH units", f: a => a.sohu, t: "int" }, { label: "SOH $", f: a => a.sohr, t: "$" }, { label: "Weeks cover", f: asrWc, t: "wc" },
+    { label: "SIT", f: a => a.sit, t: "int" }, { label: "SOA", f: a => a.soa, t: "int" }, { label: "SOO", f: a => a.soo, t: "int" },
+    { label: "Cover incl. pipeline", f: a => div(a.sohu + asrPipe(a), a.f13 / 13), t: "wc" },
+  ];
+  const cell = (c, r) => { const v = c.f(r.a, r); const txt = c.t === "wc" ? wcTxt(v) : c.t === "txt" ? esc(v) : fmt(v, c.t);
+    const k = c.c && v !== null ? cls(c.c < 0 ? -v : v) : ""; return `<td class="${c.t === "txt" ? "txt " : ""}${k}${c.flag && v !== null && c.flag(v) ? " flag" : ""}">${txt}</td>`; };
+  const tot = { a: asrZero() }; rows.forEach(r => ASR_K.forEach(x => tot.a[x] += r.a[x]));
+  return { cols, html: `<div class="tscroll" style="max-height:520px"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(firstLabel)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>
+      <tr class="total"><td class="first">Total</td>${cols.map(c => c.t === "txt" ? "<td></td>" : cell(c, tot)).join("")}</tr>
+      ${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td>${cols.map(c => cell(c, r)).join("")}</tr>`).join("")}</tbody></table></div>`, title };
+}
+function renderAsr(page, st, main) {
+  if (!ASR) { main.innerHTML = `<div class="empty">The ASR data isn't in this build.</div>`; return; }
+  const styles = asrStyles();
+  const T = asrZero(); styles.forEach(s => ASR_K.forEach(x => T[x] += s.a[x]));
+  const Q = asrByQuintile();
+  const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
+  const oos = asrOos(T), wc = asrWc(T);
+  const kp = `<section class="kpis" aria-label="ASR totals">${[
+    tile("Sales last 13 wks", fmtBig(T.s13), `units · ${nf0.format(styles.length)} styles`),
+    tile("Forecast next 13 wks", fmtBig(T.f13), `<span class="${cls(varp(T.f13, T.s13))}">${pctTxt(varp(T.f13, T.s13))}</span> vs last 13 wks`),
+    tile("Out of stock", fmt(oos, "pct"), `${nf0.format(T.oos)} of ${nf0.format(T.skuloc)} sku/locs`),
+    tile("Weeks cover", wcTxt(wc), `on forecast; ${wcTxt(div(T.sohu + asrPipe(T), T.f13 / 13))} incl. pipeline`),
+    tile("SOH", fmtBig(T.sohr, "$"), `${fmtBig(T.sohu)} units at retail`),
+    tile("Pipeline", fmtBig(asrPipe(T)), `units: ${fmtBig(T.sit)} in transit · ${fmtBig(T.soa)} allocated · ${fmtBig(T.soo)} on order`),
+  ].join("")}</section>`;
+  const charts = `<div class="charts">${barSvg("Out of stock % by quintile", Q.map(r => ({ label: r.label, v: asrOos(r.a), tip: `${nf0.format(r.a.oos)} of ${nf0.format(r.a.skuloc)} sku/locs` })), v => fmt(v, "pct"), { ref: oos, refLabel: "total " + fmt(oos, "pct") })}
+    ${barSvg("Weeks cover by quintile (SOH ÷ weekly forecast)", Q.map(r => ({ label: r.label, v: asrWc(r.a), tip: `${nf0.format(r.a.sohu)} units on hand` })), wcTxt, { ref: wc, refLabel: "total " + wcTxt(wc) })}
+    ${barSvg("Share of last 13 wks sales by quintile", Q.map(r => ({ label: r.label, v: div(r.a.s13, Q.reduce((x, q) => x + q.a.s13, 0)) })), v => fmt(v, "pct"))}</div>`;
+  const qt = asrTable("By quintile", Q.map(r => ({ label: r.label, a: r.a, n: r.styles.size })), "Quintile", [{ label: "Styles", f: (a, r) => r ? r.n : null, t: "int" }]);
+  const cats = asrByCat(styles).sort((a, b) => b.a.s13 - a.a.s13);
+  const ct = asrTable("By category", cats, "Category");
+  const locs = asrByLoc().sort((a, b) => (asrOos(b.a) ?? 0) - (asrOos(a.a) ?? 0));
+  const lt = asrTable("By store (worst out of stock first)", locs, "Store");
+  // style bridge: STD run rate vs stock holdings
+  const W = ASR.weeks;
+  const enriched = styles.map(s => {
+    const fw = s.a.f13 / 13, rr = s.std ? s.std.rate : null, l4 = s.std ? s.std.l4 : null, unitR = s.a.sohu ? s.a.sohr / s.a.sohu : 0;
+    const best = rr === null ? null : Math.max(rr, l4 || 0); // selling rate: the higher of STD and last 4 weeks
+    const coverStd = best ? s.a.sohu / best : null, coverF = fw ? s.a.sohu / fw : null;
+    const need = Math.max(best || 0, fw) * 13, excessU = s.a.sohu + asrPipe(s.a) - need;
+    return { ...s, fw, rr, l4, best, coverStd, coverF, excessU, excess$: excessU * unitR, gapU: best !== null ? (best - fw) * 13 : null, oosP: asrOos(s.a) };
+  });
+  const opp = enriched.filter(s => s.best !== null && s.best >= 1 && (s.oosP >= 0.1 || (s.coverStd !== null && s.coverStd < 4)) && s.best > s.fw * 1.1)
+    .sort((a, b) => (b.best - b.fw) * (1 + b.oosP) - (a.best - a.fw) * (1 + a.oosP)).slice(0, 30);
+  const over = enriched.filter(s => s.excess$ > 0 && (s.coverStd === null ? (s.coverF ?? Infinity) : Math.min(s.coverStd, s.coverF ?? Infinity)) > 26)
+    .sort((a, b) => b.excess$ - a.excess$).slice(0, 30);
+  const sRow = (s, kind) => `<tr><td class="first" title="${esc(s.desc)}">${esc(s.code)} ${esc(s.desc)}</td><td class="txt">${esc(CGS[s.cg].cat)}</td><td class="txt">${esc([...s.a.qs].sort().join(""))}</td>
+    <td>${s.std ? nf0.format(s.std.htd) : "–"}</td><td>${s.rr !== null ? nf1.format(s.rr) : "–"}</td><td>${s.l4 !== null ? nf1.format(s.l4) : "–"}</td><td>${nf1.format(s.fw)}</td><td>${nf0.format(s.a.s13)}</td>
+    <td class="${s.oosP >= 0.1 ? "neg flag" : ""}">${fmt(s.oosP, "pct")}</td><td>${nf0.format(s.a.sohu)}</td><td>${nf0.format(asrPipe(s.a))}</td><td>${wcTxt(s.coverStd)}</td><td>${wcTxt(s.coverF)}</td>
+    <td class="${kind === "opp" ? "pos" : "neg"}">${kind === "opp" ? (s.gapU !== null ? "+" + nf0.format(s.gapU) + " u" : "–") : fmt(s.excess$, "$")}</td></tr>`;
+  const sHead = last => `<thead><tr class="c"><th class="first">Style</th><th style="text-align:left">Category</th><th style="text-align:left">Quintiles</th><th>STD units</th><th>STD rate / wk</th><th>L4W avg / wk</th><th>Fcst / wk</th><th>Sales 13 wks</th><th>OOS %</th><th>SOH units</th><th>Pipeline</th><th>Cover at sell rate</th><th>Cover at fcst</th><th>${last}</th></tr></thead>`;
+  const sTable = (rows, kind, last) => rows.length ? `<div class="tscroll" style="max-height:560px"><table class="t sm asr">${sHead(last)}<tbody>${rows.map(s => sRow(s, kind)).join("")}</tbody></table></div>` : `<p class="note" style="padding:0 12px">None for this selection.</p>`;
+  const matched = enriched.filter(s => s.std).length;
+  const qSeg = mfSeg("asrq", asrQ, [["all", "All"], ...ASR.q.map(q => [q, q])], "Quintile");
+  lastTable = { cols: [{ label: "Flag", t: "txt" }, { label: "Category", t: "txt" }, { label: "STD units", t: "int" }, { label: "STD rate / wk", t: "dec" }, { label: "L4W avg / wk", t: "dec" }, { label: "Fcst / wk", t: "dec" }, { label: "Sales 13 wks", t: "int" }, { label: "OOS %", t: "pct" }, { label: "SOH units", t: "int" }, { label: "Pipeline", t: "int" }, { label: "Cover at sell rate", t: "wc" }, { label: "Cover at fcst", t: "wc" }, { label: "Opportunity units / excess $", t: "int" }],
+    first: "Style", rows: [...opp.map(s => [s, "Opportunity"]), ...over.map(s => [s, "Overage"])].map(([s, f]) => [s.code + " " + s.desc, f, CGS[s.cg].cat, s.std ? s.std.htd : null, s.rr, s.l4, s.fw, s.a.s13, s.oosP, s.a.sohu, asrPipe(s.a), s.coverStd, s.coverF, f === "Opportunity" ? s.gapU : s.excess$]),
+    total: ["", "", "", null, null, null, null, null, null, null, null, null, null, null] };
+  main.innerHTML = kp + `<section class="card"><div class="toolbar"><h2>Automatic replenishment (ASR)</h2><span class="note">Quintiles as supplied (A = fastest sellers). OOS % = OOS count ÷ sku/loc count. Weeks cover = SOH units ÷ (next 13 wk forecast ÷ 13).</span><span class="spacer"></span>${exportBtns()}</div>
+    ${charts}<h3 class="sec">${qt.title}</h3>${qt.html}</section>
+  <section class="card"><div class="toolbar"><h2>Drill down</h2><label class="note">Quintile</label>${qSeg}<span class="spacer"></span><span class="note">Applies to the category, store and style lists.</span></div>
+    <h3 class="sec">${ct.title}</h3>${ct.html}<h3 class="sec">${lt.title}</h3>${lt.html}<p class="note" style="padding:4px 12px">The store view follows the TPC filter only.</p></section>
+  <section class="card"><div class="toolbar"><h2>Style opportunities and overages</h2><span class="note">${nf0.format(matched)} of ${nf0.format(enriched.length)} ASR styles matched to the style data. STD rate = season-to-date units ÷ ${W ?? "?"} weeks; sell rate = the higher of STD rate and last 4 weeks average, from the style data (all locations).</span></div>
+    <h3 class="sec">Opportunities: selling faster than the forecast, with stock outs or under 4 weeks cover</h3>${sTable(opp, "opp", "Fcst gap (13 wks)")}
+    <h3 class="sec">Overages: over 26 weeks cover at both sell rate and forecast</h3>${sTable(over, "over", "Excess at retail")}
+    <p class="note" style="padding:4px 12px 12px">Excess = SOH + pipeline − 13 weeks at the higher of sell rate and forecast, valued at the style's average SOH retail per unit. Opportunity gap = (sell rate − forecast) × 13 weeks. Export to Excel downloads both lists.</p></section>`;
+  $$("[data-asrq]").forEach(b => b.onclick = () => { asrQ = b.dataset.asrq; renderPage(); });
+  wireExport();
+}
+
 // Executive summary: performance to forecast (CP), budget (BD) and LY
 let sumVs = "cp"; // executive summary: commentary to LY plus CP (latest forecast) or BD (budget)
 function mfSummaryHtml() {
@@ -603,6 +756,7 @@ const PAGES = [
         levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
       return groupView(id, label, CGS, c => c[id]); }) },
   { id: "aged-health", label: "Aged health", agedHealth: true, views: MF_VIEWS, hidden: !META.agedh },
+  { id: "asr", label: "ASR", asr: true },
   { id: "category", label: "Category report", mfp: "cat", views: MF_VIEWS, hidden: !MF },
   { id: "wssi", label: "WSSI", mfp: "wssi", hidden: !MF },
   { id: "swing", label: "Swing report", mfp: "swing", views: MF_VIEWS, hidden: !MF },
@@ -788,7 +942,7 @@ function topStyles(st) {
 const SUMMARY_KEYS = new Set(["tpc", "mix", "cat"]);
 function filterApplies(f) {
   if (current && current.summary) return SUMMARY_KEYS.has(f.key);
-  if (current && (current.mfp || current.id === "aged-health")) return f.ent === "cg";
+  if (current && (current.mfp || current.id === "aged-health" || current.asr)) return f.ent === "cg";
   if (current && current.styles) return !(f.ent === "loc" || f.key === "ncv");
   return true;
 }
@@ -1042,46 +1196,98 @@ function activeFilterText() {
   const fs = FILTERS.filter(f => sel[f.key] && filterApplies(f)).map(f => `${f.label}: ${[...sel[f.key]].join(", ")}`);
   return fs.length ? fs.join(" | ") : "No filters (all data)";
 }
-const XNUM = { "$": '"$"#,##0;[Red]-"$"#,##0', int: "#,##0;[Red]-#,##0", pct: "0.0%;[Red]-0.0%", pts: '+0.0" pts";[Red]-0.0" pts"' };
-function xcell(v, t, cls_) {
-  if (t === "pts" && typeof v === "number" && isFinite(v)) v = Math.round(v * 1000) / 10;
-  if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return `<td class="${cls_ || ""}"></td>`;
-  if (typeof v === "number" && XNUM[t]) return `<td class="${cls_ || ""}" x:num="${v}" style="mso-number-format:'${XNUM[t]}'">${v}</td>`;
-  return `<td class="${cls_ || ""}">${esc(v)}</td>`;
+// Real .xlsx export (no library): builds the Office Open XML parts and zips them (stored, with CRC32).
+const XNUM = { "$": '"$"#,##0;[Red]-"$"#,##0', int: "#,##0;[Red]-#,##0", dec: "#,##0.0;[Red]-#,##0.0", pct: "0.0%;[Red]-0.0%", pts: '+0.0" pts";[Red]-0.0" pts";0.0" pts"', wc: '0.0" wks"' };
+const XROLE = { // font bold/size/colour, fill, border
+  "": {}, title: { b: 1, sz: 14 }, note: { col: "FF5A6975" }, sec: { b: 1, sz: 11, fill: "FFDCEFED" },
+  h: { b: 1, col: "FFFFFFFF", fill: "FF0B6E69", bd: 1, wrap: 1 }, hg: { b: 1, col: "FFFFFFFF", fill: "FF0B6E69", bd: 1 },
+  tot: { b: 1, fill: "FFE7F0EF", bd: 1 }, sub0: { b: 1, fill: "FFE3EEEC", bd: 1 }, sub1: { b: 1, fill: "FFF0F5F4", bd: 1 }, sub2: { fill: "FFF7F9F9", bd: 1 },
+  body: { bd: 1 }, high: { b: 1, col: "FF8A1F17", fill: "FFF6D5D2", bd: 1 }, med: { b: 1, col: "FF7A5200", fill: "FFFBECCB", bd: 1 },
+};
+const xesc = s => String(s).replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
+const xcol = i => { let s = ""; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; };
+function xlsxBlob(sheetName, rows, { widths = [], freezeRow = 0, freezeCol = 0 } = {}) {
+  // rows: array of arrays of {v, t, r}  (t = number format key or "txt"; r = XROLE key)
+  const fmts = Object.keys(XNUM), xfs = [], xfIx = new Map();
+  const fonts = ['<font><sz val="10"/><name val="Calibri"/></font>'], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
+  const xf = (t, r) => {
+    const k = (XNUM[t] ? t : "txt") + "|" + (r || ""); if (xfIx.has(k)) return xfIx.get(k);
+    const R = XROLE[r] || {};
+    fonts.push(`<font>${R.b ? "<b/>" : ""}<sz val="${R.sz || 10}"/>${R.col ? `<color rgb="${R.col}"/>` : ""}<name val="Calibri"/></font>`);
+    let fill = 0; if (R.fill) { fills.push(`<fill><patternFill patternType="solid"><fgColor rgb="${R.fill}"/><bgColor indexed="64"/></patternFill></fill>`); fill = fills.length - 1; }
+    const nf = XNUM[t] ? 164 + fmts.indexOf(t) : 0;
+    const align = R.wrap ? '<alignment wrapText="1" vertical="center" horizontal="center"/>' : "";
+    xfs.push(`<xf numFmtId="${nf}" fontId="${fonts.length - 1}" fillId="${fill}" borderId="${R.bd ? 1 : 0}" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"${align ? ' applyAlignment="1">' + align + "</xf>" : "/>"}`);
+    xfIx.set(k, xfs.length); return xfs.length;
+  };
+  const sd = rows.map((row, ri) => `<row r="${ri + 1}"${row.ht ? ` ht="${row.ht}" customHeight="1"` : ""}>` + row.map((c, ci) => {
+    if (!c) return ""; const ref = xcol(ci) + (ri + 1), s = xf(c.t, c.r);
+    let v = c.v; if (c.t === "pts" && typeof v === "number") v = v * 100;
+    if (v === null || v === undefined || v === "" || (typeof v === "number" && !isFinite(v))) return `<c r="${ref}" s="${s}"/>`;
+    if (typeof v === "number" && c.t !== "txt") return `<c r="${ref}" s="${s}"><v>${v}</v></c>`;
+    return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
+  }).join("") + "</row>").join("");
+  const ncol = Math.max(1, ...rows.map(r => r.length));
+  const cols = Array.from({ length: ncol }, (_, i) => `<col min="${i + 1}" max="${i + 1}" width="${widths[i] || 14}" customWidth="1"/>`).join("");
+  const pane = freezeRow || freezeCol ? `<pane${freezeCol ? ` xSplit="${freezeCol}"` : ""}${freezeRow ? ` ySplit="${freezeRow}"` : ""} topLeftCell="${xcol(freezeCol)}${freezeRow + 1}" activePane="${freezeRow && freezeCol ? "bottomRight" : freezeRow ? "bottomLeft" : "topRight"}" state="frozen"/>` : "";
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" showGridLines="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${sd}</sheetData><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="${fmts.length}">${fmts.map((f, i) => `<numFmt numFmtId="${164 + i}" formatCode="${xesc(XNUM[f])}"/>`).join("")}</numFmts><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD9E0E4"/></left><right style="thin"><color rgb="FFD9E0E4"/></right><top style="thin"><color rgb="FFD9E0E4"/></top><bottom style="thin"><color rgb="FFD9E0E4"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length + 1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${xfs.map(x => x.replace("<xf ", '<xf xfId="0" ')).join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const name = xesc(String(sheetName).replace(/[\[\]:*?\/\\]/g, " ").slice(0, 31) || "Sheet1");
+  const files = {
+    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    "xl/worksheets/sheet1.xml": sheet, "xl/styles.xml": styles,
+  };
+  return new Blob([zipStore(files)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  for (const [nm, txt] of Object.entries(files)) {
+    const n = enc.encode(nm), d = enc.encode(txt), crc = crc32(d);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, 0, true); h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, n.length, true); h.setUint16(28, 0, true);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+    c.setUint16(12, 0, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true); c.setUint16(28, n.length, true); c.setUint32(42, off, true);
+    parts.push(new Uint8Array(h.buffer), n, d); central.push(new Uint8Array(c.buffer), n); off += 30 + n.length + d.length;
+  }
+  const csz = central.reduce((a, b) => a + b.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, Object.keys(files).length, true); e.setUint16(10, Object.keys(files).length, true); e.setUint32(12, csz, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)]);
 }
 function exportExcel() {
   if (framed) toast("Downloads may be blocked in the preview. If nothing downloads, use the Netlify site or the HTML file.");
   const page = current; const perLabel = per === "wk" ? "Week" : "HTD";
-  let body = `<tr><td class="title" colspan="8">Weekly Trading Dashboard · ${esc(page.label)} · ${perLabel}</td></tr>
-    <tr><td colspan="8" class="sub">${esc(activeFilterText())}</td></tr><tr><td colspan="8" class="sub">${periodLabel() ? esc(periodLabel()) + " · " : ""}Data built ${esc(META.built)}</td></tr><tr></tr>`;
+  const C = (v, t = "txt", r = "") => ({ v, t, r });
+  const rows = [[C(`Weekly Trading Dashboard · ${page.label} · ${perLabel}`, "txt", "title")], [C(activeFilterText(), "txt", "note")],
+    [C(`${periodLabel() ? periodLabel() + " · " : ""}Data built ${META.built}`, "txt", "note")], []];
+  let widths = [], freezeRow = 0, freezeCol = 0;
   if (page.summary && lastSummary) {
-    const D = lastSummary;
-    body += `<tr><td class="sec" colspan="8">Highlights</td></tr>` + D.H.map(h => `<tr><td colspan="8">${esc(h)}</td></tr>`).join("") + `<tr></tr>`;
-    body += `<tr><td class="sec" colspan="8">Alerts</td></tr><tr><td class="h">Severity</td><td class="h">Area</td><td class="h">Name</td><td class="h" colspan="5">Alert</td></tr>`
-      + D.A.map(a => `<tr><td class="${a.sev}">${a.sev === "high" ? "High" : "Watch"}</td><td>${esc(a.dim)}</td><td>${esc(a.label)}</td><td colspan="5">${esc(a.msg)}</td></tr>`).join("") + `<tr></tr>`;
-    for (const k of ["Location", "Product type", "Brand"]) for (const [nm, rows] of [["Biggest gains", D.M[k].up], ["Biggest declines", D.M[k].down]]) {
-      body += `<tr><td class="sec" colspan="8">${k}: ${nm}</td></tr><tr>${["Name", "Sales $", "Var $", "Var %", "GP %", "GP % LY"].map(h => `<td class="h">${h}</td>`).join("")}</tr>`
-        + rows.map(r => `<tr><td>${esc(r.label)}</td>${xcell(r.p.s, "$")}${xcell(r.p.v, "$")}${xcell(r.p.vp, "pct")}${xcell(div(r.p.gp, r.p.s), "pct")}${xcell(div(r.p.gply, r.p.sly), "pct")}</tr>`).join("") + `<tr></tr>`;
+    const D = lastSummary; widths = [16, 26, 30, 14, 14, 14, 14, 14];
+    rows.push([C("Highlights", "txt", "sec")]); D.H.forEach(h => rows.push([C(h)])); rows.push([]);
+    rows.push([C("Alerts", "txt", "sec")], ["Severity", "Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
+    D.A.forEach(a => rows.push([C(a.sev === "high" ? "High" : "Watch", "txt", a.sev), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]);
+    for (const k of ["Location", "Product type", "Brand"]) for (const [nm, rs] of [["Biggest gains", D.M[k].up], ["Biggest declines", D.M[k].down]]) {
+      rows.push([C(`${k}: ${nm}`, "txt", "sec")], ["Name", "Sales $", "Var $", "Var %", "GP %", "GP % LY"].map(h => C(h, "txt", "h")));
+      rs.forEach(r => rows.push([C(r.label, "txt", "body"), C(r.p.s, "$", "body"), C(r.p.v, "$", "body"), C(r.p.vp, "pct", "body"), C(div(r.p.gp, r.p.s), "pct", "body"), C(div(r.p.gply, r.p.sly), "pct", "body")]));
+      rows.push([]);
     }
+    widths[0] = 30;
   } else if (lastTable) {
-    const T = lastTable; const groups = [];
-    for (const c of T.cols) { const l = groups[groups.length - 1]; if (l && l.g === c.grp) l.n++; else groups.push({ g: c.grp, n: 1 }); }
-    body += `<tr><td class="h"></td>${groups.map(x => `<td class="h c" colspan="${x.n}">${esc(x.g)}</td>`).join("")}</tr>`;
-    body += `<tr><td class="h">${esc(T.first)}</td>${T.cols.map(c => `<td class="h">${esc(c.label)}</td>`).join("")}</tr>`;
-    body += `<tr>${xcell(T.total[0], "txt", "tot")}${T.cols.map((c, i) => xcell(T.total[i + 1], c.t, "tot")).join("")}</tr>`;
-    T.rows.forEach((r, ri) => { const k = (T.kinds && T.kinds[ri]) || ""; body += `<tr>${xcell(r[0], "txt", k)}${T.cols.map((c, i) => xcell(r[i + 1], c.t, k)).join("")}</tr>`; });
+    const T = lastTable, hasGrp = T.cols.some(c => c.grp);
+    if (hasGrp) { let prev; rows.push([C("", "txt", "hg"), ...T.cols.map(c => { const g = c.grp !== prev ? c.grp || "" : ""; prev = c.grp; return C(g, "txt", "hg"); })]); }
+    const hr = [C(T.first, "txt", "h"), ...T.cols.map(c => C(c.label, "txt", "h"))]; hr.ht = 30; rows.push(hr);
+    freezeRow = rows.length + 1; freezeCol = 1;
+    if (T.total.some(v => v !== null && v !== "")) rows.push([C(T.total[0], "txt", "tot"), ...T.cols.map((c, i) => C(T.total[i + 1], c.t, "tot"))]);
+    T.rows.forEach((r, ri) => { const k = (T.kinds && T.kinds[ri]) || "body"; rows.push([C(r[0], typeof r[0] === "number" ? "int" : "txt", k), ...T.cols.map((c, i) => C(r[i + 1], c.t, k))]); });
+    const firstW = Math.min(60, Math.max(12, ...T.rows.map(r => String(r[0] ?? "").length + 2), String(T.first).length + 2));
+    widths = [firstW, ...T.cols.map(c => c.t === "txt" ? 22 : Math.min(18, Math.max(11, String(c.label).length * 0.9)))];
   }
-  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8">
-<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>${esc(page.label).slice(0, 30)}</x:Name><x:WorksheetOptions><x:FreezePanes/><x:FrozenNoSplit/><x:SplitHorizontal>6</x:SplitHorizontal><x:TopRowBottomPane>6</x:TopRowBottomPane><x:SplitVertical>1</x:SplitVertical><x:LeftColumnRightPane>1</x:LeftColumnRightPane></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
-<style>td{font-family:Calibri,Arial,sans-serif;font-size:10pt;white-space:nowrap;border:.5pt solid #d9e0e4}
-.title{font-size:14pt;font-weight:bold;border:none}.sub{color:#5a6975;border:none}
-.h{background:#0b6e69;color:#fff;font-weight:bold}.c{text-align:center}.sec{font-weight:bold;font-size:11pt;background:#dcefed}
-.tot{background:#e7f0ef;font-weight:bold}.sub0{background:#e3eeec;font-weight:bold}.sub1{background:#f0f5f4;font-weight:bold}.sub2{background:#f7f9f9}
-.high{background:#f6d5d2;color:#8a1f17;font-weight:bold}.med{background:#fbeccb;color:#7a5200;font-weight:bold}</style></head>
-<body><table>${body}</table></body></html>`;
-  const blob = new Blob(["﻿" + html], { type: "application/vnd.ms-excel" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
-  a.download = `weekly-dashboard-${page.id}-${per}-${META.built}.xls`;
+  const a = document.createElement("a"); a.href = URL.createObjectURL(xlsxBlob(page.label, rows, { widths, freezeRow, freezeCol }));
+  a.download = `weekly-dashboard-${page.id}-${per}-${META.built}.xlsx`;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
@@ -1142,6 +1348,8 @@ const nf1 = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 1, maximumFr
 function fmt(v, t) {
   if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return "–";
   if (t === "int") return nf0.format(v);
+  if (t === "dec") return nf1.format(v);
+  if (t === "wc") return nf1.format(v) + " wks";
   if (t === "pct") return nf1.format(v * 100) + "%";
   if (t === "pts") return (v > 0 ? "+" : "") + nf1.format(v * 100) + " pts";
   if (t === "$") { if (unit === "$000") return "$" + nf1.format(v / 1000) + "k"; return (v < 0 ? "-$" : "$") + nf0.format(Math.abs(v)); }
@@ -1274,6 +1482,7 @@ function renderPage() {
   const main = $("#main");
   if (page.summary) return renderSummary(page, st, main);
   if (page.agedHealth) return renderAged(page, st, main);
+  if (page.asr) return renderAsr(page, st, main);
   if (page.mfp === "cat") return renderCategory(page, st, main);
   if (page.mfp === "wssi") return renderWssi(page, st, main);
   if (page.mfp === "swing") return renderSwing(page, st, main);
@@ -1442,6 +1651,7 @@ async function boot() {
     }
     S = JSON.parse(new TextDecoder().decode(await gunzip(STYLE_B64)));
     if (MF && MFP_B64) MFD = decodeMFP(await gunzip(MFP_B64));
+    if (ASR_B64) ASR = JSON.parse(new TextDecoder().decode(await gunzip(ASR_B64)));
     const pl = periodLabel();
     if (pl) { $("#period").textContent = pl; $("#period").hidden = false; }
     $("#sub").textContent = `Data built ${new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · ${nf0.format(n)} location rows · ${nf0.format(S.n)} selling styles`;

@@ -283,6 +283,26 @@ def build(args):
             aged_bridge.to_excel(args.aged_bridge_out, index=False)
         print(f"aged health: {len(aged_h['cg'])} class groups, {(aged_bridge['Bridged by'] != 'Class Group Index').sum()} bridged outside the index")
 
+    # ---- ASR (automatic replenishment) ---------------------------------------
+    asr_gz = b""
+    if args.asr:
+        from mfp import read_asr
+        cgs, asr, _a = read_asr(args.asr, cgs)
+        m = re.search(r"\d+", args.week or "")
+        asr["weeks"] = int(m.group()) if m else None  # weeks elapsed in the season, for STD run rates
+        # Style bridge: a style can sit on several rows of the style data (colour / clearance cycle),
+        # so sum them before matching to the ASR style codes.
+        sb = sty.assign(_k=sty["Style"].astype("int64").astype(str)).groupby("_k")[
+            ["Sales Un HTD", "Avg Sales Un L4Wks", "SOH Un"]].sum()
+        codes = pd.Index([str(c) for c in asr["styles"]["code"]])
+        sb = sb.reindex(codes)
+        asr["styles"]["m"] = sb["Sales Un HTD"].notna().astype(int).tolist()
+        asr["styles"]["htd"] = sb["Sales Un HTD"].fillna(0).round().astype(int).tolist()
+        asr["styles"]["l4"] = sb["Avg Sales Un L4Wks"].fillna(0).round(1).tolist()
+        asr["styles"]["ssoh"] = sb["SOH Un"].fillna(0).round().astype(int).tolist()
+        asr_gz = gzip.compress(json.dumps(asr, separators=(",", ":")).encode(), 9, mtime=0)
+        print(f"asr: {len(asr['styles']['code']):,} styles, {len(asr['sq']['s']):,} style x quintile rows")
+
     meta = {
         "built": dt.date.today().isoformat(),
         "season": args.season or "",
@@ -304,9 +324,9 @@ def build(args):
     password = args.password or os.environ.get("DASHBOARD_PASSWORD", "")
     template = (HERE / "template.html").read_text(encoding="utf-8")
     if password:  # encrypt everything; the page asks for the password before decoding
-        enc = encrypt_payload(password, [meta_json.encode(), fact_gz, style_gz, mfp_gz])
+        enc = encrypt_payload(password, [meta_json.encode(), fact_gz, style_gz, mfp_gz, asr_gz])
         template = (template.replace("/*__ENC__*/null", json.dumps(enc))
-                    .replace("/*__META__*/null", "null").replace('"__FACT_B64__"', '""').replace('"__STYLE_B64__"', '""').replace('"__MFP_B64__"', '""'))
+                    .replace("/*__META__*/null", "null").replace('"__FACT_B64__"', '""').replace('"__STYLE_B64__"', '""').replace('"__MFP_B64__"', '""').replace('"__ASR_B64__"', '""'))
     html = (template
             .replace("/*__ENC__*/null", "null")
             .replace("/*__META__*/null", meta_json.replace("</", "<\\/"))
@@ -314,7 +334,8 @@ def build(args):
             .replace("__LOGO_DARK__", data_uri(HERE / "assets" / "myer-group-logo-dark.png"))
             .replace("__LOGO_LIGHT__", data_uri(HERE / "assets" / "myer-group-logo-light.png"))
             .replace("__STYLE_B64__", base64.b64encode(style_gz).decode("ascii"))
-            .replace("__MFP_B64__", base64.b64encode(mfp_gz).decode("ascii")))
+            .replace("__MFP_B64__", base64.b64encode(mfp_gz).decode("ascii"))
+            .replace("__ASR_B64__", base64.b64encode(asr_gz).decode("ascii")))
     if not args.artifact:  # standalone file: full document so browsers use standards mode
         html = "<!doctype html>\n<html lang=\"en\">\n" + html + "\n</html>\n"
     pathlib.Path(args.out).write_text(html, encoding="utf-8")
@@ -341,5 +362,6 @@ if __name__ == "__main__":
     ap.add_argument("--mfp-bridge-out", default="", help="write the class group bridge used to this .xlsx")
     ap.add_argument("--aged", default="", help="Aged Health workbook (class group level)")
     ap.add_argument("--aged-bridge-out", default="", help="write the aged health class group bridge to this .xlsx")
+    ap.add_argument("--asr", default="", help="ASR / OOS workbook (style x location x quintile)")
     ap.add_argument("--artifact", action="store_true", help="omit the doctype wrapper (for claude.ai Artifact publishing)")
     build(ap.parse_args())

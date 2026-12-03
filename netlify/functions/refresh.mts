@@ -1,0 +1,126 @@
+// Data refresh API for the dashboard's "Data refresh" page.
+//
+// Files are uploaded in chunks (function payloads are capped at ~4.5 MB of binary) into the private
+// site-wide Blobs store "refresh-data" under v/<upload id>/<file id>/<part>. Nothing is live until
+// commit: it points manifest.json at the new versions, saves the season and week, and calls the
+// build hook. The build (netlify/plugins/refresh-data) assembles the files and reruns the Python build.
+//
+// Every call needs x-refresh-key = sha256("weekly-dashboard-refresh:" + dashboard password), checked
+// against the DASHBOARD_PASSWORD environment variable. The page derives it from the password typed at
+// the gate, so the password itself is never sent.
+import { getStore, getDeployStore } from "@netlify/blobs";
+import type { Config, Context } from "@netlify/functions";
+import { createHash, timingSafeEqual } from "node:crypto";
+
+// id -> expected file name and whether it changes weekly. Keep in step with FILES in the plugin and template.
+const FILES: Record<string, { name: string; weekly: boolean; optional?: boolean }> = {
+  location: { name: "LOCATION INFO.xlsx", weekly: true },
+  style: { name: "STYLE INFO.xlsx", weekly: true },
+  mfp: { name: "MFP Upload.xlsx", weekly: true },
+  aged: { name: "Aged Health.xlsx", weekly: true },
+  asr: { name: "ASR OOS.xlsx", weekly: true },
+  promo: { name: "Promo.xlsx", weekly: true },
+  class_index: { name: "Class Group Index.xlsx", weekly: false },
+  store_index: { name: "Store Index.xlsx", weekly: false },
+  mfp_index: { name: "Index MFP.xlsx", weekly: false },
+  mfp_bridge: { name: "MFP Bridge Overrides.xlsx", weekly: false, optional: true },
+};
+// files the build writes for checking (deploy-scoped store, so they always match the live deploy)
+const OUTPUTS: Record<string, string> = { mfp_bridge_out: "MFP class group bridge.xlsx", aged_bridge_out: "Aged health class group bridge.xlsx" };
+const MAX_PART = 4 * 1024 * 1024;
+const store = () => getStore({ name: "refresh-data", consistency: "strong" });
+const json = (o: unknown, status = 200) => Response.json(o, { status, headers: { "cache-control": "no-store" } });
+const sha = (s: string) => createHash("sha256").update(s).digest();
+
+function authorised(req: Request): boolean {
+  const pw = Netlify.env.get("DASHBOARD_PASSWORD");
+  const got = req.headers.get("x-refresh-key") || "";
+  if (!pw || !/^[0-9a-f]{64}$/.test(got)) return false;
+  return timingSafeEqual(Buffer.from(got, "hex"), sha("weekly-dashboard-refresh:" + pw));
+}
+
+type Entry = { v: string; parts: number; size: number; name: string; uploaded: string };
+type Manifest = { files: Record<string, Entry>; season?: string; week?: string; batch?: string; committed?: string };
+async function manifest(): Promise<Manifest> {
+  return ((await store().get("manifest.json", { type: "json" })) as Manifest | null) || { files: {} };
+}
+async function readFile(e: Entry): Promise<Uint8Array> {
+  const bufs: Uint8Array[] = [];
+  for (let i = 0; i < e.parts; i++) {
+    const b = await store().get(`v/${e.v}/${i}`, { type: "arrayBuffer" });
+    if (!b) throw new Error("missing part " + i);
+    bufs.push(new Uint8Array(b));
+  }
+  const out = new Uint8Array(bufs.reduce((a, b) => a + b.length, 0));
+  let o = 0; for (const b of bufs) { out.set(b, o); o += b.length; }
+  return out;
+}
+const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const download = (data: Uint8Array | ArrayBuffer, name: string) => new Response(data, {
+  headers: { "content-type": XLSX, "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" } });
+
+export default async (req: Request, context: Context) => {
+  if (!authorised(req)) return json({ error: "Not authorised" }, 401);
+  const url = new URL(req.url), action = context.params["0"] || url.pathname.split("/").pop();
+
+  if (action === "status" && req.method === "GET") {
+    const m = await manifest();
+    return json({ files: FILES, outputs: OUTPUTS, current: m.files, season: m.season, week: m.week, batch: m.batch, committed: m.committed, hook: !!Netlify.env.get("REFRESH_BUILD_HOOK") });
+  }
+
+  if (action === "upload" && req.method === "PUT") {
+    const id = url.searchParams.get("file") || "", v = url.searchParams.get("v") || "", part = Number(url.searchParams.get("part"));
+    if (!FILES[id] || !/^[a-z0-9]{8,40}$/.test(v) || !Number.isInteger(part) || part < 0 || part > 999) return json({ error: "Bad upload" }, 400);
+    const body = await req.arrayBuffer();
+    if (!body.byteLength || body.byteLength > MAX_PART) return json({ error: "Chunk too large" }, 413);
+    await store().set(`v/${v}-${id}/${part}`, body);
+    return json({ ok: true, part });
+  }
+
+  if (action === "commit" && req.method === "POST") {
+    const b = await req.json().catch(() => null) as { season?: string; week?: string; files?: Record<string, { v: string; parts: number; size: number; name: string }> } | null;
+    if (!b || typeof b.season !== "string" || typeof b.week !== "string" || !/^Week \d{1,2}$/.test(b.week) || !/^[A-Za-z]+( \d{2})?$/.test(b.season)) return json({ error: "Pick a season and week" }, 400);
+    const m = await manifest(), old: string[] = [], now = new Date().toISOString();
+    for (const [id, f] of Object.entries(b.files || {})) {
+      if (!FILES[id] || !/^[a-z0-9]{8,40}$/.test(f.v) || !Number.isInteger(f.parts) || f.parts < 1) return json({ error: "Bad file " + id }, 400);
+      const key = `${f.v}-${id}`;
+      const { blobs } = await store().list({ prefix: `v/${key}/` });
+      if (blobs.length !== f.parts) return json({ error: `${FILES[id].name} didn't finish uploading (${blobs.length} of ${f.parts} parts)` }, 409);
+      if (m.files[id] && m.files[id].v !== key) old.push(m.files[id].v);
+      m.files[id] = { v: key, parts: f.parts, size: Number(f.size) || 0, name: String(f.name || FILES[id].name).slice(0, 200), uploaded: now };
+    }
+    const missing = Object.entries(FILES).filter(([id, f]) => !f.optional && !m.files[id]).map(([, f]) => f.name);
+    if (missing.length) return json({ error: "Still needed: " + missing.join(", ") }, 409);
+    const batch = Date.now().toString(36);
+    Object.assign(m, { season: b.season, week: b.week, batch, committed: now });
+    await store().setJSON("manifest.json", m);
+    const hook = Netlify.env.get("REFRESH_BUILD_HOOK");
+    let built = false;
+    if (hook) {
+      const r = await fetch(hook + (hook.includes("?") ? "&" : "?") + "trigger_title=" + encodeURIComponent(`Data refresh: ${b.season} ${b.week}`), { method: "POST" });
+      built = r.ok;
+    }
+    // previous versions are no longer referenced; remove them (best effort)
+    context.waitUntil((async () => { for (const v of old) { const { blobs } = await store().list({ prefix: `v/${v}/` }); for (const x of blobs) await store().delete(x.key); } })());
+    return json({ ok: true, batch, built });
+  }
+
+  if (action === "download" && req.method === "GET") {
+    const id = url.searchParams.get("file") || "";
+    if (OUTPUTS[id]) {
+      const b = await getDeployStore("refresh-out").get(id, { type: "arrayBuffer" });
+      return b ? download(b, OUTPUTS[id]) : json({ error: "Not built yet" }, 404);
+    }
+    const m = await manifest(), e = m.files[id];
+    if (!FILES[id] || FILES[id].weekly) return json({ error: "Only index files can be downloaded" }, 400);
+    if (!e) return json({ error: "Not uploaded yet" }, 404);
+    return download(await readFile(e), FILES[id].name);
+  }
+
+  return json({ error: "Not found" }, 404);
+};
+
+export const config: Config = {
+  path: "/api/refresh/*",
+  rateLimit: { windowLimit: 240, windowSize: 60, aggregateBy: ["ip", "domain"] },
+};

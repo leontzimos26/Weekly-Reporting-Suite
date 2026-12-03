@@ -1,0 +1,35 @@
+// Before the build: copy the latest uploaded data files (and the season / week picked on the
+// Data refresh page) out of the private "refresh-data" Blobs store into .refresh-data/.
+// The data never touches the repository.
+import { getStore } from "@netlify/blobs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+const NAMES = {
+  location: "LOCATION INFO.xlsx", style: "STYLE INFO.xlsx", mfp: "MFP Upload.xlsx", aged: "Aged Health.xlsx",
+  asr: "ASR OOS.xlsx", promo: "Promo.xlsx", class_index: "Class Group Index.xlsx", store_index: "Store Index.xlsx",
+  mfp_index: "Index MFP.xlsx", mfp_bridge: "MFP Bridge Overrides.xlsx",
+};
+
+export const onPreBuild = async ({ utils }) => {
+  const store = getStore({ name: "refresh-data", consistency: "strong" });
+  const m = await store.get("manifest.json", { type: "json" });
+  if (!m || !m.files || !m.files.location) {
+    return utils.build.failBuild("No data has been uploaded yet. Upload the files on the dashboard's Data refresh page.");
+  }
+  const dir = join(process.cwd(), ".refresh-data");
+  await mkdir(dir, { recursive: true });
+  for (const [id, e] of Object.entries(m.files)) {
+    if (!NAMES[id]) continue;
+    const bufs = [];
+    for (let i = 0; i < e.parts; i++) {
+      const b = await store.get(`v/${e.v}/${i}`, { type: "arrayBuffer" });
+      if (!b) return utils.build.failBuild(`${NAMES[id]} is incomplete in storage (part ${i} missing). Upload it again.`);
+      bufs.push(Buffer.from(b));
+    }
+    await writeFile(join(dir, NAMES[id]), Buffer.concat(bufs));
+    console.log(`refresh-data: ${NAMES[id]} (${(e.size / 1e6).toFixed(1)} MB, uploaded ${e.uploaded})`);
+  }
+  await writeFile(join(dir, "config.json"), JSON.stringify({ season: m.season || "", week: m.week || "", batch: m.batch || "", committed: m.committed || "" }));
+  console.log(`refresh-data: building ${m.season} ${m.week}`);
+};

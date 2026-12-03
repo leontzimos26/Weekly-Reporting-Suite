@@ -6,3 +6,7 @@
 dashboard/out/
 weekly_dashboard*.html
 __pycache__/
+.refresh-data/
+site/
+node_modules/
+.netlify/

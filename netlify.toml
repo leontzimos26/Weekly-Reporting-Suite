@@ -1,0 +1,18 @@
+# Netlify builds the dashboard from the data uploaded on its Data refresh page.
+# The refresh-data plugin pulls the files from private Blobs storage; the data never enters this repo.
+[build]
+  command = "python3 dashboard/netlify_build.py"
+  publish = "site"
+  functions = "netlify/functions"
+
+[build.environment]
+  PYTHON_VERSION = "3.12"
+
+[[plugins]]
+  package = "/netlify/plugins/refresh-data"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-cache"

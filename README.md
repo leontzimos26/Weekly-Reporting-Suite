@@ -40,6 +40,9 @@ and this repository is public.
 | Location | Location subtotalled by store type (B&M etc.) then region; by region; or stores listed under cluster, store type, DJ index or fulfilment type. Fulfilment type adds fulfilment units (demand − sales) and % of demand, ranked by fulfilment units |
 | Merchandise | Class group subtotalled by TPC, merchandise mix and category; or TPC, major category, category, merchandise mix |
 | Top 10 styles (hidden for now; set `hidden: false` on the page in `template.html` to switch it back on) | Cards for the top 10 styles with a "Find on Myer" link (myer.com.au search on the style code) and, when a SerpApi key is set, the first Google Images result for Myer + style code + supplier colour |
+| Category report | MFP: Sales, markdown %, deals, 2nd GP, GP %, intake and stock, columns LY / BD / CP / TY with $ and % variance to the chosen basis. Week, MTD, STD or YTD; total, regular or clearance; rows by category, class group, TPC or merch mix |
+| WSSI | The same MFP columns, one row per week with month and season subtotals; weeks up to the as-at week are shaded as actualised |
+| Swing report | Sales for the last 4 weeks and STD against the next 4 weeks and BTA (rest of the season), with the swing in variance % |
 | Top 100 styles | Style (this year only), ranked by sales $, units or 2nd GP $ for the chosen period |
 
 Filters across the top of every page: TPC, major category, category, class group and
@@ -82,3 +85,12 @@ formats, subtotal shading and frozen headers) and **Print / PDF** (landscape pri
 preview blocks downloads and printing.
 
 The Myer Group logo is in `dashboard/assets/` and is embedded into the built page.
+
+### MFP pages
+
+Pass `--mfp "MFP Upload.xlsx" --mfp-index "Index MFP.xlsx"`. The as-at week comes from `--season` and `--week`
+(e.g. `--season Summer --week "Week 18"` → `SH27 Wk18`) or `--mfp-asat`, so STD, MTD, YTD, the next 4 weeks, BTA
+and the WSSI shading move with each refresh. TY is the working plan (actuals to the as-at week, forecast after),
+BD is budget and CP is the current plan (latest forecast). Class groups missing from the Class Group Index get an
+inferred hierarchy (TPC from the nearest class group ID, merch mix from the name prefix); `--mfp-bridge-out` writes
+the bridge used, and `--mfp-bridge` reads the same layout back as overrides.

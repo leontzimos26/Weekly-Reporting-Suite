@@ -21,6 +21,7 @@ import base64
 import datetime as dt
 import gzip
 import json
+import re
 import os
 import pathlib
 
@@ -256,6 +257,23 @@ def build(args):
         return f"Myer {st_} {c}".strip()
     styles["imgs"] = find_images(sty, tpc_of, query_of, args.image_cache, args.image_limit)
 
+    # ---- MFP (Category report / WSSI) -----------------------------------
+    mfp_meta, mfp_gz = None, b""
+    if args.mfp and args.mfp_index:
+        from mfp import build_mfp, read_calendar
+        asat = args.mfp_asat
+        if not asat and args.season and args.week:
+            n_wk = re.search(r"\d+", args.week); season = args.season.split()[0].lower()
+            for w in read_calendar(args.mfp_index):
+                if n_wk and w["wk"] == int(n_wk.group()) and w["season"].lower() == season:
+                    asat = w["code"]; break
+        ov = pd.read_excel(args.mfp_bridge, engine="calamine") if args.mfp_bridge and pathlib.Path(args.mfp_bridge).exists() else None
+        cgs, mfp_meta, mfp_raw, bridge_table, _u = build_mfp(args.mfp, args.mfp_index, cgs, asat, ov)
+        mfp_gz = gzip.compress(mfp_raw, 9, mtime=0)
+        if args.mfp_bridge_out:
+            bridge_table.to_excel(args.mfp_bridge_out, index=False)
+        print(f"mfp: {mfp_meta['n']:,} rows, as at {asat or 'not set'}, {(bridge_table['Bridged by'] != 'Class Group Index').sum()} class groups bridged outside the index")
+
     meta = {
         "built": dt.date.today().isoformat(),
         "season": args.season or "",
@@ -267,6 +285,7 @@ def build(args):
         "ncvs": [{"name": v, "colour": c_ix[ncv_colour(v)]} for v in ncvs],
         "colours": colours,
         "aged": aged,
+        "mfp": mfp_meta,
     }
 
     meta_json = json.dumps(meta, separators=(",", ":"))
@@ -275,16 +294,17 @@ def build(args):
     password = args.password or os.environ.get("DASHBOARD_PASSWORD", "")
     template = (HERE / "template.html").read_text(encoding="utf-8")
     if password:  # encrypt everything; the page asks for the password before decoding
-        enc = encrypt_payload(password, [meta_json.encode(), fact_gz, style_gz])
+        enc = encrypt_payload(password, [meta_json.encode(), fact_gz, style_gz, mfp_gz])
         template = (template.replace("/*__ENC__*/null", json.dumps(enc))
-                    .replace("/*__META__*/null", "null").replace('"__FACT_B64__"', '""').replace('"__STYLE_B64__"', '""'))
+                    .replace("/*__META__*/null", "null").replace('"__FACT_B64__"', '""').replace('"__STYLE_B64__"', '""').replace('"__MFP_B64__"', '""'))
     html = (template
             .replace("/*__ENC__*/null", "null")
             .replace("/*__META__*/null", meta_json.replace("</", "<\\/"))
             .replace("__FACT_B64__", base64.b64encode(fact_gz).decode("ascii"))
             .replace("__LOGO_DARK__", data_uri(HERE / "assets" / "myer-group-logo-dark.png"))
             .replace("__LOGO_LIGHT__", data_uri(HERE / "assets" / "myer-group-logo-light.png"))
-            .replace("__STYLE_B64__", base64.b64encode(style_gz).decode("ascii")))
+            .replace("__STYLE_B64__", base64.b64encode(style_gz).decode("ascii"))
+            .replace("__MFP_B64__", base64.b64encode(mfp_gz).decode("ascii")))
     if not args.artifact:  # standalone file: full document so browsers use standards mode
         html = "<!doctype html>\n<html lang=\"en\">\n" + html + "\n</html>\n"
     pathlib.Path(args.out).write_text(html, encoding="utf-8")
@@ -304,5 +324,10 @@ if __name__ == "__main__":
     ap.add_argument("--password", default="", help="encrypt the data behind a password (or set DASHBOARD_PASSWORD); never commit it")
     ap.add_argument("--image-cache", default="", help="JSON cache of Top 10 image look-ups (SerpApi)")
     ap.add_argument("--image-limit", type=int, default=30, help="max new SerpApi look-ups per build")
+    ap.add_argument("--mfp", default="", help="MFP Upload workbook (Category report and WSSI)")
+    ap.add_argument("--mfp-index", default="", help="MFP index workbook (calendar)")
+    ap.add_argument("--mfp-asat", default="", help='as-at week code, e.g. "SH27 Wk18" (default: from --season/--week)')
+    ap.add_argument("--mfp-bridge", default="", help="optional override workbook for MFP class group bridging")
+    ap.add_argument("--mfp-bridge-out", default="", help="write the class group bridge used to this .xlsx")
     ap.add_argument("--artifact", action="store_true", help="omit the doctype wrapper (for claude.ai Artifact publishing)")
     build(ap.parse_args())

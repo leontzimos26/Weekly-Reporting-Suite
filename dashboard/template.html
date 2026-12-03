@@ -39,6 +39,10 @@ header.mast { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
 .mast h1 { font-size: 18px; margin: 0; letter-spacing: -.01em; text-wrap: balance }
 .mast .sub { color: var(--muted); font-size: 12.5px }
 .mast .period { align-self: center; font-size: 12.5px; font-weight: 600; padding: 2px 10px; border-radius: 10px; background: var(--total); color: var(--ink); white-space: nowrap }
+table.wssi tr.act td { background: var(--surface-2); color: var(--muted) }
+table.wssi tr.act td.first { color: var(--muted) }
+table.wssi tr.cur td { border-bottom: 2px solid var(--accent) }
+table.t.fc td, table.t.fc th { white-space: nowrap }
 .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff }
 .modal { position: fixed; inset: 0; z-index: 50; background: rgba(10,20,25,.45); display: grid; place-items: start center; padding: 24px 12px; overflow: auto }
 .mbox { background: var(--surface); color: var(--ink); border-radius: 10px; width: min(980px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,.25) }
@@ -195,6 +199,7 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
 let META = /*__META__*/null;
 let FACT_B64 = "__FACT_B64__";
 let STYLE_B64 = "__STYLE_B64__";
+let MFP_B64 = "__MFP_B64__";
 const ENC = /*__ENC__*/null;
 // Password gate: the data is AES-GCM encrypted with a key derived from the password,
 // so it cannot be read from the file without the password.
@@ -206,9 +211,9 @@ async function unlockData() {
     const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: b(ENC.salt), iterations: ENC.iter, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
     const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b(ENC.iv) }, key, b(ENC.data)));
     const dv = new DataView(plain.buffer); let off = 0; const parts = [];
-    for (let k = 0; k < 3; k++) { const len = dv.getUint32(off); off += 4; parts.push(plain.subarray(off, off + len)); off += len; }
+    while (off < plain.length) { const len = dv.getUint32(off); off += 4; parts.push(plain.subarray(off, off + len)); off += len; }
     const b64 = u => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
-    META = JSON.parse(new TextDecoder().decode(parts[0])); FACT_B64 = b64(parts[1]); STYLE_B64 = b64(parts[2]);
+    META = JSON.parse(new TextDecoder().decode(parts[0])); FACT_B64 = b64(parts[1]); STYLE_B64 = b64(parts[2]); MFP_B64 = parts[3] && parts[3].length ? b64(parts[3]) : "";
   };
   const main = document.getElementById("main");
   main.innerHTML = `<form class="gate" id="gate"><h2>Enter password</h2><p>This dashboard is password protected.</p>
@@ -289,6 +294,242 @@ function optionsFor(f) {
 }
 
 // ---------- pages ----------
+// ---------- MFP: Category report, WSSI, Swing report ----------
+const MF = META.mfp || null;
+let MFD = null;
+const MFK = MF ? MF.measures : []; const MFN = MFK.length;
+const MF_STOCK = MFK.map(k => MF && MF.stock.includes(k));
+const MFV = ["ly", "bd", "cp", "ty"];
+const MFVL = { ly: "LY", bd: "BD", cp: "CP", ty: "TY" };
+let mfScope = "all", mfVs = "ly", mfPer = "wk";
+const MF_A = MF && MF.asat !== null && MF.asat !== undefined ? MF.asat : null;
+function decodeMFP(raw) {
+  const n = MF.n; let off = 0;
+  const wk = raw.slice(off, off + n); off += n;
+  const rc = raw.slice(off, off + n); off += n;
+  const cg = new Uint16Array(raw.buffer.slice(raw.byteOffset + off, raw.byteOffset + off + 2 * n)); off += 2 * n;
+  const mets = [];
+  for (let j = 0; j < MFN; j++) {
+    const a = new Int32Array(n), p0 = off, p1 = off + n, p2 = off + 2 * n, p3 = off + 3 * n;
+    for (let i = 0; i < n; i++) a[i] = raw[p0 + i] | (raw[p1 + i] << 8) | (raw[p2 + i] << 16) | (raw[p3 + i] << 24);
+    mets.push(a); off += 4 * n;
+  }
+  return { n, wk, rc, cg, mets };
+}
+const mfWeekLabel = i => { const w = MF.weeks[i]; return `${w.season} wk ${w.wk}`; };
+// weekly sums per group: cube[(g * W + w) * MFN + j]
+function mfCube(groupOf, G, scope = mfScope) {
+  const W = MF.weeks.length, cube = new Float64Array(G * W * MFN);
+  const { n, wk, rc, cg, mets } = MFD, mc = masks.cg;
+  const gi = new Int32Array(n);
+  for (let i = 0; i < n; i++) { const c = cg[i]; gi[i] = !mc[c] || (scope === "reg" && rc[i]) || (scope === "clr" && !rc[i]) ? -1 : groupOf(c); }
+  for (let j = 0; j < MFN; j++) { const col = mets[j]; for (let i = 0; i < n; i++) { const g = gi[i]; if (g >= 0) cube[(g * W + wk[i]) * MFN + j] += col[i]; } }
+  return cube;
+}
+// value object for a set of weeks: flows summed, stock at the last week of the set
+function mfVal(cube, g, weeks, pre = "") {
+  const W = MF.weeks.length, o = {}; const last = weeks.length ? weeks[weeks.length - 1] : -1;
+  for (let j = 0; j < MFN; j++) {
+    let v = 0;
+    if (MF_STOCK[j]) { if (last >= 0) v = cube[(g * W + last) * MFN + j]; }
+    else for (const w of weeks) v += cube[(g * W + w) * MFN + j];
+    o[pre + MFK[j]] = v;
+  }
+  return o;
+}
+const isZero = o => Object.values(o).every(v => !v);
+function mfWeeks(p) {
+  const W = MF.weeks, A = MF_A, a = W[A], out = [];
+  for (let i = 0; i < W.length; i++) {
+    const w = W[i]; let ok = false;
+    if (p === "wk") ok = i === A;
+    else if (p === "mtd") ok = i <= A && w.fy === a.fy && w.month === a.month;
+    else if (p === "std") ok = i <= A && w.half === a.half;
+    else if (p === "ytd") ok = i <= A && w.fy === a.fy;
+    else if (p === "l4") ok = i <= A && i > A - 4;
+    else if (p === "n4") ok = i > A && i <= A + 4;
+    else if (p === "bta") ok = i > A && w.half === a.half;
+    if (ok) out.push(i);
+  }
+  return out;
+}
+const mfRange = ws => ws.length ? (ws.length === 1 ? mfWeekLabel(ws[0]) : `wks ${MF.weeks[ws[0]].wk}–${MF.weeks[ws[ws.length - 1]].wk}`) : "none";
+const MF_PER = [["wk", "Week"], ["mtd", "MTD"], ["std", "STD"], ["ytd", "YTD"]];
+const vsLbl = () => MFVL[mfVs];
+function mfCols(pre = "", only = null, grpPre = "") {
+  const out = [], P = k => pre + k, vs = mfVs;
+  const val = (m, grp, vr) => {
+    for (const v of MFV) out.push({ grp: grpPre + grp, id: P(m + "_" + v), label: MFVL[v], f: a => a[P(m + "_" + v)], t: "$", ly: v !== "ty" });
+    if (vr) {
+      out.push({ grp: grpPre + grp, id: P(m + "_v"), label: "Var $ vs " + vsLbl(), f: a => a[P(m + "_ty")] - a[P(m + "_" + vs)], t: "$", c: 1 });
+      out.push({ grp: grpPre + grp, id: P(m + "_vp"), label: "Var % vs " + vsLbl(), f: a => varp(a[P(m + "_ty")], a[P(m + "_" + vs)]), t: "pct", c: 1 });
+    }
+  };
+  const ratio = (id, grp, num, den) => {
+    for (const v of MFV) out.push({ grp: grpPre + grp, id: P(id + "_" + v), label: MFVL[v], f: a => div(a[P(num + "_" + v)], a[P(den + "_" + v)]), t: "pct" });
+    out.push({ grp: grpPre + grp, id: P(id + "_v"), label: "Var vs " + vsLbl(), f: a => { const x = div(a[P(num + "_ty")], a[P(den + "_ty")]), y = div(a[P(num + "_" + vs)], a[P(den + "_" + vs)]); return x === null || y === null ? null : x - y; }, t: "pts", c: id === "gpp" ? 1 : -1 });
+  };
+  const all = [["s", () => val("s", "Sales $", 1)], ["mdp", () => ratio("mdp", "Markdown %", "md", "s")], ["dl", () => val("dl", "Deals $", 0)],
+    ["gp", () => val("gp", "2nd GP $", 1)], ["gpp", () => ratio("gpp", "GP %", "gp", "s")], ["in", () => val("in", "Intake (purchases) at cost", 1)], ["st", () => val("st", "Stock at cost", 1)]];
+  for (const [k, fn] of all) if (!only || only.includes(k)) fn();
+  return out;
+}
+const MF_VIEWS = [
+  { id: "cat", label: "Category", key: i => CGS[i].cat, levels: [r => CGS[r].tpc, r => CGS[r].mix], levelNames: "TPC and merchandise mix" },
+  { id: "cg", label: "Class group", key: i => CGS[i].id + " " + CGS[i].desc, levels: [r => CGS[r].tpc, r => CGS[r].mix, r => CGS[r].cat], levelNames: "TPC, merchandise mix and category" },
+  { id: "tpc", label: "TPC", key: i => CGS[i].tpc },
+  { id: "mix", label: "Merchandise mix", key: i => CGS[i].mix },
+];
+function mfGroups(view) {
+  const ix = new Map(), names = [], rep = [];
+  const lookup = Int32Array.from(CGS, (c, i) => { const k = view.key(i); if (!ix.has(k)) { ix.set(k, names.length); names.push(k); rep.push(i); } return ix.get(k); });
+  return { names, rep, groupOf: c => lookup[c] };
+}
+const mfSeg = (attr, cur, opts, aria) => `<span class="seg" role="group" aria-label="${aria}">${opts.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join("")}</span>`;
+const scopeSeg = () => mfSeg("mscope", mfScope, [["all", "Total"], ["reg", "Regular"], ["clr", "Clearance"]], "Regular or clearance");
+const vsSeg = () => `<label class="note">Variance to</label>` + mfSeg("mvs", mfVs, [["ly", "LY"], ["bd", "BD"], ["cp", "CP"]], "Variance to");
+function wireMfp(st) {
+  wireTable(st);
+  $$("[data-mscope]").forEach(b => b.onclick = () => { mfScope = b.dataset.mscope; renderPage(); });
+  $$("[data-mvs]").forEach(b => b.onclick = () => { mfVs = b.dataset.mvs; renderPage(); });
+  $$("[data-mper]").forEach(b => b.onclick = () => { mfPer = b.dataset.mper; renderPage(); });
+}
+const mfNote = () => `<p class="note" style="padding:8px 12px 12px">MFP extract, as at ${esc(mfWeekLabel(MF_A))} (${esc(MF.weeks[MF_A].code)}). TY is the working plan: actuals up to the as-at week, forecast after it. BD is budget and CP is the current plan (latest forecast). Markdown % and GP % use each column's own sales. Stock is closing stock at cost for the last week of the period. Intake is purchases at cost.</p>`;
+function mfMissing(main) { main.innerHTML = `<div class="empty">The MFP data isn't in this build${MF && MF_A === null ? " (the as-at week isn't set)" : ""}.</div>`; }
+
+// rows for a hierarchy view, values per block of weeks
+function mfRowsFor(view, blocks) {
+  const G = mfGroups(view), cube = mfCube(G.groupOf, G.names.length);
+  const rows = [];
+  for (let g = 0; g < G.names.length; g++) {
+    const a = {}; for (const [pre, ws] of blocks) Object.assign(a, mfVal(cube, g, ws, pre));
+    if (!isZero(a)) rows.push({ label: G.names[g], g: G.rep[g], a });
+  }
+  const total = {}; rows.forEach(r => addInto(total, r.a));
+  return { rows, total };
+}
+function renderMfpTable(page, st, main, { title, cols, rows, total, extraBar, note, firstLabel }) {
+  const view = page.views.find(v => v.id === st.view) || page.views[0];
+  const col = cols.find(c => c.id === st.sort) || cols.find(c => /s_ty$/.test(c.id));
+  const keyOf = st.sort === "label" ? r => r.label : r => { const v = col.f(r.a); return v === null ? -Infinity : v; };
+  const sortFn = (x, y) => { const a = keyOf(x), b = keyOf(y); return (typeof a === "string" ? a.localeCompare(b, undefined, { numeric: true }) : a - b) * st.dir; };
+  rows.sort(sortFn);
+  const q = st.q.trim().toLowerCase();
+  const leaves = q ? rows.filter(r => r.label.toLowerCase().includes(q)) : rows;
+  const tree = view.levels && st.subs;
+  const shown = tree ? treeRows(leaves, view.levels, sortFn, st.collapsed) : leaves;
+  lastTable = { cols, first: view.label, rows: shown.map(r => ["  ".repeat(r.depth || 0) + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]), total: ["Total", ...cols.map(c => c.f(total))], kinds: shown.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") };
+  const viewSeg = `<span class="seg" role="group" aria-label="Rows by">${page.views.map(v => `<button data-view="${v.id}" aria-pressed="${v.id === view.id}">${esc(v.label)}</button>`).join("")}</span>`;
+  const subSeg = view.levels ? `<span class="seg" role="group" aria-label="Subtotals" title="Subtotal by ${esc(view.levelNames)}"><button data-subs="1" aria-pressed="${!!st.subs}">Subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Flat</button></span>` : "";
+  const rowHtml = r => {
+    const pad = `style="padding-left:${8 + (r.depth || 0) * 16}px"`;
+    if (r.sub) return `<tr class="sub d${r.depth}" data-path="${esc(r.path)}"><td class="first" ${pad} title="${esc(r.label)}"><button class="tog" aria-expanded="${r.open}" aria-label="${r.open ? "Collapse" : "Expand"} ${esc(r.label)}">${r.open ? "▾" : "▸"}</button>${esc(r.label)} <span class="cnt">${r.n}</span></td>${cellsHtml(cols, r.a)}</tr>`;
+    return `<tr><td class="first" ${tree ? pad : ""} title="${esc(r.label)}">${esc(r.label)}</td>${cellsHtml(cols, r.a)}</tr>`;
+  };
+  main.innerHTML = `<section class="card">
+    <div class="toolbar"><h2>${title}</h2><label class="note">Rows by</label>${viewSeg}
+      <input type="search" id="q" placeholder="Find ${esc(view.label.toLowerCase())}" value="${esc(st.q)}" aria-label="Find a row">
+      <span class="spacer"></span>${extraBar}${subSeg}${scopeSeg()}${vsSeg()}${unitSeg()}
+      <button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
+    <div class="tscroll"><table class="t">${headerHtml(cols, firstLabel || view.label, st)}<tbody>
+      <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
+      ${shown.map(rowHtml).join("")}
+    </tbody></table>${shown.length ? "" : `<div class="empty">No rows match these filters.</div>`}</div>
+    ${note}
+  </section>`;
+  wireMfp(st);
+}
+function renderCategory(page, st, main) {
+  if (!MFD || MF_A === null) return mfMissing(main);
+  const view = page.views.find(v => v.id === st.view) || page.views[0];
+  const ws = mfWeeks(mfPer);
+  const { rows, total } = mfRowsFor(view, [["", ws]]);
+  const perSegM = mfSeg("mper", mfPer, MF_PER, "Period");
+  renderMfpTable(page, st, main, { title: `Category report · ${MF_PER.find(p => p[0] === mfPer)[1]} (${esc(mfRange(ws))})`, cols: mfCols(), rows, total, extraBar: perSegM, note: mfNote() });
+}
+function renderSwing(page, st, main) {
+  if (!MFD || MF_A === null) return mfMissing(main);
+  const view = page.views.find(v => v.id === st.view) || page.views[0];
+  const B = [["l4:", mfWeeks("l4"), "Last 4 weeks"], ["std:", mfWeeks("std"), "STD"], ["n4:", mfWeeks("n4"), "Next 4 weeks"], ["bta:", mfWeeks("bta"), "BTA"]];
+  const { rows, total } = mfRowsFor(view, B.map(b => [b[0], b[1]]));
+  let cols = [];
+  for (const [pre, ws, name] of B) cols = cols.concat(mfCols(pre, ["s"], `${name} (${mfRange(ws)}) · `));
+  const vp = (a, pre) => varp(a[pre + "s_ty"], a[pre + "s_" + mfVs]);
+  const sw = (a, from, to) => { const x = vp(a, to), y = vp(a, from); return x === null || y === null ? null : x - y; };
+  cols.push({ grp: "Swing", id: "sw4", label: "Next 4 vs last 4", f: a => sw(a, "l4:", "n4:"), t: "pts", c: 1 });
+  cols.push({ grp: "Swing", id: "swb", label: "BTA vs STD", f: a => sw(a, "std:", "bta:"), t: "pts", c: 1 });
+  const note = `<p class="note" style="padding:8px 12px 12px">Sales $ only. Last 4 weeks and STD are actuals; next 4 weeks and BTA (balance to achieve, the rest of ${esc(MF.weeks[MF_A].season.toLowerCase())}) are the TY working plan. STD and BTA are seasonal. Swing is the change in the variance % to ${vsLbl()}: a positive swing means the plan needs a better trend than recent trading has delivered. As at ${esc(mfWeekLabel(MF_A))}.</p>`;
+  if (!cols.find(c => c.id === st.sort) && st.sort !== "label") { st.sort = "std:s_ty"; st.dir = -1; }
+  renderMfpTable(page, st, main, { title: "Swing report", cols, rows, total, extraBar: "", note });
+}
+function renderWssi(page, st, main) {
+  if (!MFD || MF_A === null) return mfMissing(main);
+  const cube = mfCube(() => 0, 1), W = MF.weeks, cols = mfCols();
+  const out = [];
+  const pushSub = (label, ws, depth) => out.push({ label, a: mfVal(cube, 0, ws), sub: true, depth });
+  let mws = [], hws = [];
+  for (let i = 0; i < W.length; i++) {
+    const w = W[i];
+    out.push({ label: `${w.code} · ${w.month}`, a: mfVal(cube, 0, [i]), act: i <= MF_A, cur: i === MF_A });
+    mws.push(i); hws.push(i);
+    const nx = W[i + 1];
+    if (st.subs && (!nx || nx.month !== w.month || nx.half !== w.half)) { pushSub(`${w.month} total`, mws, 1); mws = []; }
+    if (!nx || nx.half !== w.half) { if (st.subs) pushSub(`${w.season} ${w.half} total`, hws, 0); hws = []; mws = []; }
+  }
+  const total = mfVal(cube, 0, W.map((_, i) => i));
+  lastTable = { cols, first: "Week", rows: out.map(r => [r.label, ...cols.map(c => c.f(r.a))]), total: ["Year", ...cols.map(c => c.f(total))], kinds: out.map(r => r.sub ? "sub" + r.depth : "") };
+  main.innerHTML = `<section class="card">
+    <div class="toolbar"><h2>WSSI</h2><span class="note">Weeks up to ${esc(mfWeekLabel(MF_A))} are actualised (shaded).</span>
+      <span class="spacer"></span><span class="seg" role="group" aria-label="Subtotals"><button data-subs="1" aria-pressed="${!!st.subs}">Month subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Weeks only</button></span>${scopeSeg()}${vsSeg()}${unitSeg()}
+      <button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
+    <div class="tscroll"><table class="t wssi">${headerHtml(cols, "Week", { sort: "", dir: -1 })}<tbody>
+      <tr class="total"><td class="first">Year</td>${cellsHtml(cols, total)}</tr>
+      ${out.map(r => `<tr class="${r.sub ? "sub d" + r.depth : ""}${r.act ? " act" : ""}${r.cur ? " cur" : ""}"><td class="first">${esc(r.label)}${r.cur ? ' <span class="cnt">as at</span>' : ""}</td>${cellsHtml(cols, r.a)}</tr>`).join("")}
+    </tbody></table></div>${mfNote()}</section>`;
+  $$("[data-subs]").forEach(b => b.onclick = () => { st.subs = b.dataset.subs === "1"; renderPage(); });
+  $$("[data-mscope]").forEach(b => b.onclick = () => { mfScope = b.dataset.mscope; renderPage(); });
+  $$("[data-mvs]").forEach(b => b.onclick = () => { mfVs = b.dataset.mvs; renderPage(); });
+  $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
+  $("#copy").onclick = copyTable; wireExport();
+}
+
+// Executive summary: performance to forecast (CP), budget (BD) and LY
+let sumVs = "cp"; // executive summary: commentary to LY plus CP (latest forecast) or BD (budget)
+function mfSummaryHtml() {
+  if (!MFD || MF_A === null) return "";
+  const X = sumVs, XN = X === "cp" ? "latest forecast" : "budget", XL = X === "cp" ? "forecast (CP)" : "budget (BD)";
+  const cube = mfCube(() => 0, 1, "all");
+  const P = [["Week", mfWeeks("wk")], ["MTD", mfWeeks("mtd")], ["STD", mfWeeks("std")], ["BTA (plan)", mfWeeks("bta")]];
+  const V = P.map(([, ws]) => mfVal(cube, 0, ws));
+  const pct = (a, b) => { const v = varp(a, b); return `<span class="${cls(v)}">${pctTxt(v)}</span>`; };
+  const ptsC = (a, b) => (a === null || b === null) ? "–" : `<span class="${cls(a - b)}">${pts(a - b)}</span>`;
+  const line = (lbl, f, kind) => `<tr><td class="first">${lbl}</td>${V.map(o => {
+    if (kind === "r") { const r = k => f(o, k); return `<td class="gs">${fmt(r("ty"), "pct")}</td><td>${fmt(r(X), "pct")}</td><td>${ptsC(r("ty"), r(X))}</td><td>${fmt(r("ly"), "pct")}</td><td>${ptsC(r("ty"), r("ly"))}</td>`; }
+    const r = k => f(o, k); return `<td class="gs">${fmtBig(r("ty"), "$")}</td><td>${fmtBig(r(X), "$")}</td><td>${pct(r("ty"), r(X))}</td><td>${fmtBig(r("ly"), "$")}</td><td>${pct(r("ty"), r("ly"))}</td>`; }).join("")}</tr>`;
+  const tbl = `<div class="tscroll" style="max-height:none"><table class="t sm fc"><thead><tr class="g"><th class="first"></th>${P.map(([l, ws]) => `<th colspan="5" class="gs">${l} · ${esc(mfRange(ws))}</th>`).join("")}</tr>
+    <tr class="c"><th class="first">Measure</th>${P.map(() => `<th class="gs">TY</th><th>${MFVL[X]}</th><th>vs ${MFVL[X]}</th><th>LY</th><th>vs LY</th>`).join("")}</tr></thead><tbody>
+    ${line("Sales $", (o, k) => o["s_" + k])}${line("2nd GP $", (o, k) => o["gp_" + k])}${line("GP %", (o, k) => div(o["gp_" + k], o["s_" + k]), "r")}
+    ${line("Markdown %", (o, k) => div(o["md_" + k], o["s_" + k]), "r")}${line("Intake at cost", (o, k) => o["in_" + k])}${line("Closing stock at cost", (o, k) => o["st_" + k])}</tbody></table></div>`;
+  const w = V[0], s = V[2], b = V[3];
+  const say = (o, k) => `${pctTxt(varp(o.s_ty, o["s_" + k]))}`;
+  const gpTxt = o => `GP % ${fmt(div(o.gp_ty, o.s_ty), "pct")} vs ${fmt(div(o["gp_" + X], o["s_" + X]), "pct")} ${XN} and ${fmt(div(o.gp_ly, o.s_ly), "pct")} LY`;
+  const H = [
+    `${mfWeekLabel(MF_A)} sales ${fmtBig(w.s_ty, "$")}: ${say(w, X)} to ${XN} (${fmtBig(w["s_" + X], "$")}) and ${say(w, "ly")} to LY (${fmtBig(w.s_ly, "$")}). ${gpTxt(w)}.`,
+    `Season to date sales ${fmtBig(s.s_ty, "$")}: ${say(s, X)} to ${XN} and ${say(s, "ly")} to LY. ${gpTxt(s)}.`,
+    `Balance of ${MF.weeks[MF_A].season.toLowerCase()} (${mfRange(P[3][1])}) is planned at ${fmtBig(b.s_ty, "$")}, ${say(b, X)} to ${XN} and ${say(b, "ly")} to LY. The last 4 weeks traded ${say(mfVal(cube, 0, mfWeeks("l4")), "ly")} to LY.`,
+    `Closing stock at cost ${fmtBig(w.st_ty, "$")}, ${pctTxt(varp(w.st_ty, w["st_" + X]))} to ${XN} and ${pctTxt(varp(w.st_ty, w.st_ly))} to LY.`,
+  ];
+  // categories furthest from forecast this week
+  const cv = MF_VIEWS[0], G = mfGroups(cv), cc = mfCube(G.groupOf, G.names.length, "all");
+  const cats = G.names.map((n, g) => ({ n, o: mfVal(cc, g, mfWeeks("wk")) })).filter(x => x.o["s_" + X] > 0).map(x => ({ ...x, v: x.o.s_ty - x.o["s_" + X] }));
+  const tb = cats.sort((a, b) => a.v - b.v);
+  const behind = tb.filter(x => x.v < 0).slice(0, 3), ahead = tb.filter(x => x.v > 0).reverse().slice(0, 3);
+  if (behind.length) H.push(`Categories furthest behind ${XN} this week: ${behind.map(x => `${x.n} (${money(x.v)}, ${pctTxt(varp(x.o.s_ty, x.o["s_" + X]))}; ${pctTxt(varp(x.o.s_ty, x.o.s_ly))} to LY)`).join(", ")}.`);
+  if (ahead.length) H.push(`Ahead of ${XN}: ${ahead.map(x => `${x.n} (${money(x.v)}, ${pctTxt(varp(x.o.s_ty, x.o["s_" + X]))}; ${pctTxt(varp(x.o.s_ty, x.o.s_ly))} to LY)`).join(", ")}.`);
+  return `<section class="card"><div class="toolbar"><h2>Performance to ${XN} and LY</h2><span class="note">MFP, total regular + clearance, as at ${esc(mfWeekLabel(MF_A))}.</span><span class="spacer"></span><label class="note">Commentary to LY and</label>${mfSeg("svs", X, [["cp", "CP (latest forecast)"], ["bd", "Budget"]], "Compare to")}</div>
+    <div class="sumgrid"><div class="hl"><h3>Headlines</h3><ul>${H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div><div class="alerts" style="min-width:0">${tbl}</div></div></section>`;
+}
+
 const PAGES = [
   { id: "summary", label: "Executive summary", summary: true },
   { id: "product-type", label: "Product type", dim: "pt", views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS }] },
@@ -313,6 +554,9 @@ const PAGES = [
       if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")"),
         levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
       return groupView(id, label, CGS, c => c[id]); }) },
+  { id: "category", label: "Category report", mfp: "cat", views: MF_VIEWS, hidden: !MF },
+  { id: "wssi", label: "WSSI", mfp: "wssi", hidden: !MF },
+  { id: "swing", label: "Swing report", mfp: "swing", views: MF_VIEWS, hidden: !MF },
   { id: "top-styles", label: "Top 100 styles", styles: true },
   { id: "top-10", label: "Top 10 styles", styles: true, top10: true, hidden: true }, // hidden: not ready yet; set hidden: false to switch back on
 ];
@@ -495,6 +739,7 @@ function topStyles(st) {
 const SUMMARY_KEYS = new Set(["tpc", "mix", "cat"]);
 function filterApplies(f) {
   if (current && current.summary) return SUMMARY_KEYS.has(f.key);
+  if (current && current.mfp) return f.ent === "cg";
   if (current && current.styles) return !(f.ent === "loc" || f.key === "ncv");
   return true;
 }
@@ -566,10 +811,10 @@ function buildSummary() {
 
 function renderSummary(page, st, main) {
   const D = buildSummary(); lastSummary = D;
-  setTimeout(() => { const b = $("#email"); if (b) b.onclick = openEmail; });
+  setTimeout(() => { const b = $("#email"); if (b) b.onclick = openEmail; $$("[data-svs]").forEach(x => x.onclick = () => { sumVs = x.dataset.svs; renderPage(); }); });
   const perLabel = per === "wk" ? "Week" : "HTD";
   const mini = (title, rows) => `<div class="mini"><h4>${title}</h4>${rows.length ? `<table class="t sm"><thead><tr><th class="first">Name</th><th>Sales $</th><th>Var $</th><th>Var %</th><th>GP %</th><th>GP % LY</th></tr></thead><tbody>${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td><td>${fmt(r.p.s, "$")}</td><td class="${cls(r.p.v)}">${fmt(r.p.v, "$")}</td><td class="${cls(r.p.vp)}">${fmt(r.p.vp, "pct")}</td><td>${fmt(div(r.p.gp, r.p.s), "pct")}</td><td>${fmt(div(r.p.gply, r.p.sly), "pct")}</td></tr>`).join("")}</tbody></table>` : `<p class="note">None</p>`}</div>`;
-  main.innerHTML = kpiHtml(D.t) + `
+  main.innerHTML = mfSummaryHtml() + kpiHtml(D.t) + `
   <section class="card">
     <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by TPC, merchandise mix and category above.</span><span class="spacer"></span><button class="btn pri" id="email" title="Build the weekly executive email with pictures and commentary">Generate executive email</button>${perSeg()}${unitSeg()}${exportBtns()}</div>
     <div class="sumgrid">
@@ -748,8 +993,9 @@ function activeFilterText() {
   const fs = FILTERS.filter(f => sel[f.key] && filterApplies(f)).map(f => `${f.label}: ${[...sel[f.key]].join(", ")}`);
   return fs.length ? fs.join(" | ") : "No filters (all data)";
 }
-const XNUM = { "$": '"$"#,##0;[Red]-"$"#,##0', int: "#,##0;[Red]-#,##0", pct: "0.0%;[Red]-0.0%" };
+const XNUM = { "$": '"$"#,##0;[Red]-"$"#,##0', int: "#,##0;[Red]-#,##0", pct: "0.0%;[Red]-0.0%", pts: '+0.0" pts";[Red]-0.0" pts"' };
 function xcell(v, t, cls_) {
+  if (t === "pts" && typeof v === "number" && isFinite(v)) v = Math.round(v * 1000) / 10;
   if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return `<td class="${cls_ || ""}"></td>`;
   if (typeof v === "number" && XNUM[t]) return `<td class="${cls_ || ""}" x:num="${v}" style="mso-number-format:'${XNUM[t]}'">${v}</td>`;
   return `<td class="${cls_ || ""}">${esc(v)}</td>`;
@@ -848,6 +1094,7 @@ function fmt(v, t) {
   if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return "–";
   if (t === "int") return nf0.format(v);
   if (t === "pct") return nf1.format(v * 100) + "%";
+  if (t === "pts") return (v > 0 ? "+" : "") + nf1.format(v * 100) + " pts";
   if (t === "$") { if (unit === "$000") return "$" + nf1.format(v / 1000) + "k"; return (v < 0 ? "-$" : "$") + nf0.format(Math.abs(v)); }
   return String(v);
 }
@@ -967,7 +1214,7 @@ function cellsHtml(cols, obj) {
     const v = col.f(obj); const gs = col.grp !== prev; prev = col.grp;
     if (col.t === "txt" || col.t === "id") return `<td class="txt${gs ? " gs" : ""}" title="${esc(v)}">${esc(v)}</td>`;
     if (col.t === "sw") return `<td class="txt${gs ? " gs" : ""}">${swatchFor(v)}${esc(v)}</td>`;
-    return `<td class="${gs ? "gs " : ""}${col.c ? cls(v) : ""}">${fmt(v, col.t)}</td>`;
+    return `<td class="${gs ? "gs " : ""}${col.c ? cls(col.c < 0 && v !== null ? -v : v) : ""}">${fmt(v, col.t)}</td>`;
   }).join("");
 }
 
@@ -977,6 +1224,9 @@ function renderPage() {
   const page = current; const st = pageState[page.id];
   const main = $("#main");
   if (page.summary) return renderSummary(page, st, main);
+  if (page.mfp === "cat") return renderCategory(page, st, main);
+  if (page.mfp === "wssi") return renderWssi(page, st, main);
+  if (page.mfp === "swing") return renderSwing(page, st, main);
   if (page.top10) return renderTop10(page, st, main);
   if (page.styles) return renderStyles(page, st, main);
   const view = page.views.find(v => v.id === st.view) || page.views[0];
@@ -1141,6 +1391,7 @@ async function boot() {
       F.mets.push(a); off += 4 * n;
     }
     S = JSON.parse(new TextDecoder().decode(await gunzip(STYLE_B64)));
+    if (MF && MFP_B64) MFD = decodeMFP(await gunzip(MFP_B64));
     const pl = periodLabel();
     if (pl) { $("#period").textContent = pl; $("#period").hidden = false; }
     $("#sub").textContent = `Data built ${new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · ${nf0.format(n)} location rows · ${nf0.format(S.n)} selling styles`;

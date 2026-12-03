@@ -33,6 +33,7 @@ header.mast { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
 .mast-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-block: 12px 6px; }
 .logo { height: 26px; width: auto; align-self: center; display: block }
 .logo-l { display: none }
+.t tr.more td { text-align: center; padding: 10px }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .logo-d { display: none } :root:not([data-theme="light"]) .logo-l { display: block } }
 :root[data-theme="dark"] .logo-d { display: none } :root[data-theme="dark"] .logo-l { display: block }
 @media print { .logo-d { display: block !important } .logo-l { display: none !important } }
@@ -232,17 +233,22 @@ const ENC = /*__ENC__*/null;
 let REFRESH_PW = null; // the gate password, in memory only: signs Data refresh uploads
 // Password gate: the data is AES-GCM encrypted with a key derived from the password,
 // so it cannot be read from the file without the password.
+// base64 -> bytes. The browser's own decoder (a data: URL) is much faster than a JS loop on 10+ MB strings.
+async function b64bytes(s) {
+  try { return new Uint8Array(await (await fetch("data:application/octet-stream;base64," + s)).arrayBuffer()); }
+  catch { const bin = atob(s), n = bin.length, u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = bin.charCodeAt(i); return u; }
+}
 async function unlockData() {
   if (!ENC) return;
-  const b = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const b = s => b64bytes(s);
   const tryPw = async pw => {
     const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
-    const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: b(ENC.salt), iterations: ENC.iter, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
-    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b(ENC.iv) }, key, b(ENC.data)));
+    const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: await b(ENC.salt), iterations: ENC.iter, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: await b(ENC.iv) }, key, await b(ENC.data)));
     const dv = new DataView(plain.buffer); let off = 0; const parts = [];
     while (off < plain.length) { const len = dv.getUint32(off); off += 4; parts.push(plain.subarray(off, off + len)); off += len; }
-    const b64 = u => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
-    META = JSON.parse(new TextDecoder().decode(parts[0])); FACT_B64 = b64(parts[1]); STYLE_B64 = b64(parts[2]); MFP_B64 = parts[3] && parts[3].length ? b64(parts[3]) : ""; ASR_B64 = parts[4] && parts[4].length ? b64(parts[4]) : "";
+    // the decrypted parts stay as bytes: gunzip() takes bytes or base64
+    META = JSON.parse(new TextDecoder().decode(parts[0])); FACT_B64 = parts[1]; STYLE_B64 = parts[2]; MFP_B64 = parts[3] && parts[3].length ? parts[3] : ""; ASR_B64 = parts[4] && parts[4].length ? parts[4] : "";
   };
   const main = document.getElementById("main");
   main.innerHTML = `<form class="gate" id="gate"><h2>Enter password</h2><p>This dashboard is password protected.</p>
@@ -265,9 +271,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // ---------- decode ----------
-async function gunzip(b64) {
-  const bin = atob(b64); const u = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+async function gunzip(src) {
+  const u = typeof src === "string" ? await b64bytes(src) : src;
   const stream = new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
@@ -298,6 +303,15 @@ function priceStatus(colour) { return colour === "No NCV" ? "Full price" : "Clea
 const ENT_SIZE = { cg: CGS.length, loc: LOCS.length, brand: BRANDS.length, pt: PTS.length, colour: COLOURS.length, ncv: NCVS.length };
 const sel = {}; // key -> Set of values, absent = all
 let masks = {};
+// Results that depend only on the data and the filters are kept until the filters change (each filter change
+// builds a new masks object), so going back to a tab doesn't recalculate it.
+const memoByMasks = new WeakMap(), objIds = new WeakMap(); let nextObjId = 1;
+const objId = o => { let id = objIds.get(o); if (!id) objIds.set(o, id = nextObjId++); return id; };
+function memo(key, fn) {
+  let m = memoByMasks.get(masks); if (!m) memoByMasks.set(masks, m = new Map());
+  if (!m.has(key)) m.set(key, fn());
+  return m.get(key);
+}
 
 function entityMask(ent, skipKey) {
   const n = ENT_SIZE[ent]; const m = new Uint8Array(n).fill(1);
@@ -308,7 +322,16 @@ function entityMask(ent, skipKey) {
   }
   return m;
 }
+// Masks are reused while the active filters are the same, so the results kept for them (memo) survive tab changes.
+const masksBySig = new Map();
 function rebuildMasks() {
+  const sig = FILTERS.map(f => sel[f.key] && filterApplies(f) ? f.key + ":" + [...sel[f.key]].sort().join("\u0001") : "").join("|");
+  if (masksBySig.has(sig)) { masks = masksBySig.get(sig); return; }
+  buildMasks();
+  if (masksBySig.size >= 6) masksBySig.delete(masksBySig.keys().next().value);
+  masksBySig.set(sig, masks);
+}
+function buildMasks() {
   masks = { cg: entityMask("cg"), loc: entityMask("loc"), brand: entityMask("brand"), pt: entityMask("pt"), colour: entityMask("colour"), ncvOnly: entityMask("ncv") };
   const nm = new Uint8Array(NCVS.length);
   for (let i = 0; i < NCVS.length; i++) nm[i] = masks.ncvOnly[i] && masks.colour[NCVS[i].colour] ? 1 : 0;
@@ -347,7 +370,8 @@ function decodeMFP(raw) {
 }
 const mfWeekLabel = i => { const w = MF.weeks[i]; return `${w.season} wk ${w.wk}`; };
 // weekly sums per group: cube[(g * W + w) * MFN + j]
-function mfCube(groupOf, G, scope = mfScope) {
+function mfCube(groupOf, G, scope = mfScope) { return memo("mf|" + objId(groupOf) + "|" + G + "|" + scope, () => mfCubeNow(groupOf, G, scope)); }
+function mfCubeNow(groupOf, G, scope) {
   const W = MF.weeks.length, cube = new Float64Array(G * W * MFN);
   const { n, wk, rc, cg, mets } = MFD, mc = masks.cg;
   const gi = new Int32Array(n);
@@ -409,7 +433,9 @@ const MF_VIEWS = [
   { id: "tpc", label: "TPC", key: i => CGS[i].tpc },
   { id: "mix", label: "Merchandise mix", key: i => CGS[i].mix },
 ];
-function mfGroups(view) {
+const mfGroupsMemo = new WeakMap();
+function mfGroups(view) { let g = mfGroupsMemo.get(view); if (!g) mfGroupsMemo.set(view, g = mfGroupsNow(view)); return g; }
+function mfGroupsNow(view) {
   const ix = new Map(), names = [], rep = [];
   const lookup = Int32Array.from(CGS, (c, i) => { const k = view.key(i); if (!ix.has(k)) { ix.set(k, names.length); names.push(k); rep.push(i); } return ix.get(k); });
   return { names, rep, groupOf: c => lookup[c] };
@@ -440,8 +466,9 @@ function mfRowsFor(view, blocks) {
 function renderMfpTable(page, st, main, { title, cols, rows, total, extraBar, note, firstLabel, mfpBars = true, top = "" }) {
   const view = page.views.find(v => v.id === st.view) || page.views[0];
   const col = cols.find(c => c.id === st.sort) || cols.find(c => /s_ty$/.test(c.id));
-  const keyOf = st.sort === "label" ? r => r.label : r => { const v = col.f(r.a); return v === null ? -Infinity : v; };
-  const sortFn = (x, y) => { const a = keyOf(x), b = keyOf(y); return (typeof a === "string" ? a.localeCompare(b, undefined, { numeric: true }) : a - b) * st.dir; };
+  const key0 = st.sort === "label" ? r => r.label : r => { const v = col.f(r.a); return v === null ? -Infinity : v; };
+  const keys = new Map(), keyOf = r => { let v = keys.get(r); if (v === undefined) keys.set(r, v = key0(r)); return v; };
+  const sortFn = (x, y) => { const a = keyOf(x), b = keyOf(y); return (typeof a === "string" ? COLLATE.compare(a, b) : a - b) * st.dir; };
   rows.sort(sortFn);
   const q = st.q.trim().toLowerCase();
   const leaves = q ? rows.filter(r => r.label.toLowerCase().includes(q)) : rows;
@@ -462,7 +489,7 @@ function renderMfpTable(page, st, main, { title, cols, rows, total, extraBar, no
       <button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
     <div class="tscroll"><table class="t">${headerHtml(cols, firstLabel || view.label, st)}<tbody>
       <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
-      ${shown.map(rowHtml).join("")}
+      ${firstBatch(shown, rowHtml, cols.length + 1)}
     </tbody></table>${shown.length ? "" : `<div class="empty">No rows match these filters.</div>`}</div>
     ${note}
   </section>`;
@@ -639,7 +666,8 @@ function prDays(rows, season, wk, keyOf) {
   return new Map([...m].map(([k, s]) => [k, s.size]));
 }
 const prDepth = rows => { const v = rows.map(i => PR.rows.dep[i]).filter(x => x > 0); return v.length ? v.reduce((x, y) => x + y, 0) / v.length / 100 : null; };
-const prDate = d => new Date(d * 864e5).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "UTC" });
+const prDateFmt = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", timeZone: "UTC" }), prDateMemo = new Map();
+const prDate = d => { let s = prDateMemo.get(d); if (s === undefined) prDateMemo.set(d, s = prDateFmt.format(new Date(d * 864e5))); return s; };
 // MFP sales TY vs LY per TPC code for a TY week number (null when MFP isn't loaded or the week isn't in it)
 function prSales(wk, codes) {
   if (!MFD) return null;
@@ -1246,6 +1274,11 @@ const AGED_COLS = [
   { grp: "Aged stock > 6 mths", id: "agedp", label: "% of SOH cost", f: a => div(a.aged ?? 0, a.swac ?? 0), t: "pct" },
 ];
 function aggregate(page, view) {
+  if (page.dimArr) return aggregateNow(page, view); // one-off grouping arrays aren't worth keeping
+  const r = memo("agg|" + page.dim + "|" + objId(view), () => aggregateNow(page, view));
+  return { rows: r.rows.slice(), total: { ...r.total } };
+}
+function aggregateNow(page, view) {
   const lookup = view.lookup(); const names = view.names(); const G = names.length;
   const acc = new Float64Array((G + 1) * NM), wacc = new Float64Array((G + 1) * NW);
   const { loc, cg, brand, pt, ncv, n } = F; const mets = F.mets;
@@ -2078,6 +2111,26 @@ function cellsHtml(cols, obj) {
 }
 
 let lastTable = null; // for copy
+const COLLATE = new Intl.Collator(undefined, { numeric: true });
+// Long tables: draw the first rows now and the rest in batches as they scroll into view (or on the button).
+const BATCH = 200; let moreRows = null;
+function firstBatch(items, rowFn, ncol) {
+  moreRows = items.length > BATCH ? { items, rowFn, at: BATCH, ncol } : null;
+  return items.slice(0, BATCH).map(rowFn).join("") + (moreRows ? moreRowHtml() : "");
+}
+const moreRowHtml = () => `<tr class="more"><td colspan="${moreRows.ncol}"><button class="btn" id="moreRows">Show more rows (${moreRows.items.length - moreRows.at} to go)</button></td></tr>`;
+function wireMore() {
+  const tr = $("tr.more"); if (!tr || !moreRows) return;
+  const job = moreRows; let io = null;
+  const next = () => {
+    const cur = $("tr.more"); if (!cur || moreRows !== job) { if (io) io.disconnect(); return; }
+    cur.insertAdjacentHTML("beforebegin", job.items.slice(job.at, job.at + BATCH).map(job.rowFn).join("")); job.at += BATCH;
+    if (job.at >= job.items.length) { cur.parentNode.removeChild(cur); moreRows = null; if (io) io.disconnect(); }
+    else cur.querySelector("button").textContent = `Show more rows (${job.items.length - job.at} to go)`;
+  };
+  tr.querySelector("button").onclick = next;
+  if ("IntersectionObserver" in window) { io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) next(); }, { rootMargin: "600px" }); io.observe(tr); }
+}
 function renderPage() {
   renderTabs(); renderFilters();
   const page = current; const st = pageState[page.id];
@@ -2113,8 +2166,9 @@ function renderPage() {
   if (showAged) cols = [...cols, ...AGED_COLS];
   if (view.extraCols) { const x = view.extraCols(); cols = [...x.filter(c => !(hideLY && c.ly)), ...cols]; }
   const col = cols.find(c => c.id === st.sort) || (view.extraCols || (() => []))().find(c => c.id === st.sort) || COLS.find(c => c.id === st.sort) || COLS.find(c => c.id === "s");
-  const keyOf = st.sort === "label" ? r => r.label : r => { const v = col.f(r.a); return v === null ? -Infinity : v; };
-  const sortFn = (x, y) => { const a = keyOf(x), b = keyOf(y); return (typeof a === "string" ? a.localeCompare(b, undefined, { numeric: true }) : a - b) * st.dir; };
+  const key0 = st.sort === "label" ? r => r.label : r => { const v = col.f(r.a); return v === null ? -Infinity : v; };
+  const keys = new Map(), keyOf = r => { let v = keys.get(r); if (v === undefined) keys.set(r, v = key0(r)); return v; };
+  const sortFn = (x, y) => { const a = keyOf(x), b = keyOf(y); return (typeof a === "string" ? COLLATE.compare(a, b) : a - b) * st.dir; };
   rows.sort(sortFn);
   const q = st.q.trim().toLowerCase();
   const leaves = q ? rows.filter(r => r.label.toLowerCase().includes(q)) : rows;
@@ -2146,7 +2200,7 @@ function renderPage() {
       <span class="note">${leaves.length} of ${rows.length} rows${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : ". Aged stock shows in the Colour and Full price / clearance views") : ""}</span></div>
     <div class="tscroll"><table class="t">${headerHtml(cols, view.label, st)}<tbody>
       <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
-      ${shown.map(rowHtml).join("")}
+      ${firstBatch(shown, rowHtml, cols.length + 1)}
     </tbody></table>${shown.length ? "" : `<div class="empty">No rows match these filters.</div>`}</div>
     ${defsHtml()}
   </section>`;
@@ -2156,7 +2210,8 @@ function renderPage() {
 // Breakdown rows: a child dimension listed under each parent row (class group > brand, product type > brand,
 // brand > product type). Only parents with 2+ children get child rows.
 const SUB_BY = { merchandise: { view: "cg", child: "brand", names: () => BRANDS, label: "brands" }, "product-type": { child: "brand", names: () => BRANDS, label: "brands" }, brand: { child: "pt", names: () => PTS, label: "product types" } };
-function subRows(parentDim, childDim, childNames) {
+function subRows(parentDim, childDim, childNames) { return memo("sub|" + parentDim + "|" + childDim, () => subRowsNow(parentDim, childDim, childNames)); }
+function subRowsNow(parentDim, childDim, childNames) {
   const P = F[parentDim], Ch = F[childDim], CN = childNames(), n = F.n, ids = new Map(), arr = new Int32Array(n), names = [], meta = [];
   for (let i = 0; i < n; i++) { const k = P[i] * 65536 + Ch[i]; let d = ids.get(k); if (d === undefined) { d = names.length; ids.set(k, d); names.push(CN[Ch[i]]); meta.push(P[i]); } arr[i] = d; }
   const R = aggregate({ dim: parentDim, dimArr: arr }, { lookup: () => null, names: () => names });
@@ -2232,7 +2287,8 @@ function wireTable(st) {
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
   $$("[data-ly]").forEach(b => b.onclick = () => { hideLY = b.dataset.ly === "1"; renderPage(); });
   $$("[data-subs]").forEach(b => b.onclick = () => { st.subs = b.dataset.subs === "1"; renderPage(); });
-  $$("tr.sub").forEach(tr => tr.onclick = () => { const p = tr.dataset.path; if (st.collapsed.has(p)) st.collapsed.delete(p); else st.collapsed.add(p); renderPage(); });
+  $$("table.t tbody").forEach(tb => tb.onclick = e => { const tr = e.target.closest("tr.sub"); if (!tr || !tb.contains(tr)) return; const p = tr.dataset.path; if (st.collapsed.has(p)) st.collapsed.delete(p); else st.collapsed.add(p); renderPage(); });
+  wireMore();
   const q = $("#q"); let qt = 0;
   q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { st.q = q.value; const pos = q.selectionStart; renderPage(); const nq = $("#q"); nq.focus(); nq.setSelectionRange(pos, pos); }, 200); };
   $("#copy").onclick = copyTable;
@@ -2285,9 +2341,11 @@ async function boot() {
       for (let i = 0; i < n; i++) a[i] = raw[p0 + i] | (raw[p1 + i] << 8) | (raw[p2 + i] << 16) | (raw[p3 + i] << 24);
       F.mets.push(a); off += 4 * n;
     }
-    S = JSON.parse(new TextDecoder().decode(await gunzip(STYLE_B64)));
-    if (MF && MFP_B64) MFD = decodeMFP(await gunzip(MFP_B64));
-    if (ASR_B64) ASR = JSON.parse(new TextDecoder().decode(await gunzip(ASR_B64)));
+    const [sRaw, mRaw, aRaw] = await Promise.all([gunzip(STYLE_B64), MF && MFP_B64 ? gunzip(MFP_B64) : null, ASR_B64 ? gunzip(ASR_B64) : null]);
+    S = JSON.parse(new TextDecoder().decode(sRaw));
+    if (mRaw) MFD = decodeMFP(mRaw);
+    if (aRaw) ASR = JSON.parse(new TextDecoder().decode(aRaw));
+    FACT_B64 = STYLE_B64 = MFP_B64 = ASR_B64 = ""; // free the packed copies
     const pl = periodLabel();
     if (pl) { $("#period").textContent = pl; $("#period").hidden = false; }
     $("#sub").textContent = `Data built ${new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · ${nf0.format(n)} location rows · ${nf0.format(S.n)} selling styles`;

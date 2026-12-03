@@ -1362,10 +1362,14 @@ function emailForecast() {
   // week only: Sales, 2nd GP, closing stock and intake, each TY / plan / var $ / var %, plan = CP or budget per the summary toggle
   const X = sumVs, XL = MFVL[X], XN = X === "cp" ? "forecast" : "budget";
   const MS = [["s", "Sales"], ["gp", "GP"], ["st", "Stock"], ["in", "Intake"]];
-  const cells = r => [{ text: r.n }, ...MS.flatMap(([m]) => { const ty = r.w[m + "_ty"], x = r.w[m + "_" + X], d = ty - x;
-    return [cellV(ty, "$"), cellV(x, "$"), { text: money(d), tone: cls(m === "st" || m === "in" ? 0 : d) }, m === "st" || m === "in" ? { text: pctTxt(varp(ty, x)) } : pc(varp(ty, x))]; })];
-  const img = tablePng(`${byCat ? solo : "Total apparel"} to ${XN} (${XL}) · ${mfWeekLabel(MF_A)} · week`, [{ label: gl }, ...MS.flatMap(([, l]) => [{ label: l + " TY" }, { label: l + " " + XL }, { label: "Var $" }, { label: "Var %" }])],
-    [...rows.map(r => ({ cells: cells(r) })), { kind: "total", cells: cells(T) }]);
+  // TY against LY and against CP or budget (per the toggle): every variance is TY minus the comparison.
+  // Two images (Sales & GP, Stock & Intake) keep each one readable in an email.
+  const vCells = (ty, cmp, tone) => { const d = ty - cmp, v = varp(ty, cmp); return [{ text: money(d), tone: tone ? cls(d) : "" }, { text: pctTxt(v), tone: tone ? cls(v) : "" }]; };
+  const cellsFor = ms => r => [{ text: r.n }, ...ms.flatMap(([m]) => { const ty = r.w[m + "_ty"], ly = r.w[m + "_ly"], x = r.w[m + "_" + X], tone = m === "s" || m === "gp";
+    return [cellV(ty, "$"), cellV(ly, "$"), ...vCells(ty, ly, tone), cellV(x, "$"), ...vCells(ty, x, tone)]; })];
+  const colsFor = ms => [{ label: gl }, ...ms.flatMap(([, l]) => [{ label: l + " TY" }, { label: "LY" }, { label: "TY vs LY $" }, { label: "TY vs LY %" }, { label: XL }, { label: `TY vs ${XL} $` }, { label: `TY vs ${XL} %` }])];
+  const tbl = (ms, what) => tablePng(`${byCat ? solo : "Total apparel"} ${what} · ${mfWeekLabel(MF_A)} · TY vs LY and ${XN} (${XL})`, colsFor(ms), [...rows.map(r => ({ cells: cellsFor(ms)(r) })), { kind: "total", cells: cellsFor(ms)(T) }]);
+  const img = tbl(MS.slice(0, 2), "sales and GP"), img2 = tbl(MS.slice(2), "stock and intake");
   // season to date, week by week: sales variance % to CP
   // CP carries actuals for past weeks, so the weekly trend is shown against LY
   const chart = barPng("Sales vs LY, week by week", std.map(i => { const o = mfVal(tc, 0, [i]); return { label: "Wk " + MF.weeks[i].wk, v: varp(o.s_ty, o.s_ly), hl: i === MF_A }; }),
@@ -1381,7 +1385,7 @@ function emailForecast() {
       `${gpv !== null ? `, GP % ${fmt(gpp(r.w, "ty"), "pct")} (${pts(gpv)} to forecast)` : ""}` +
       `${d && Math.abs(d.v) >= 1000 ? `. Biggest driver ${d.n} (${money(d.v)} to forecast)` : ""}.`);
   }
-  return { title: "Topline performance to forecast", imgs: [img, chart], c };
+  return { title: "Topline performance to forecast", imgs: [img, img2, chart], c };
 }
 
 // Aged inventory aside (aged health extract): short table by TPC and two comments.

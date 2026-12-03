@@ -1,0 +1,8 @@
+# Source data and built dashboards contain business data: keep them out of the repo
+*.xlsx
+*.xls
+*.csv
+*.parquet
+dashboard/out/
+weekly_dashboard*.html
+__pycache__/

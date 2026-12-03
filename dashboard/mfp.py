@@ -152,3 +152,64 @@ def read_aged(path, cgs):
            "fa_ty": a[9].round(2).tolist(), "fa_ly": (a[9] - a[10]).round(2).tolist(), "fs_ty": np.round(imp(9, 12), 2).tolist(),
            "ca_ty": a[13].round(2).tolist(), "ca_ly": (a[13] - a[14]).round(2).tolist(), "cs_ty": np.round(imp(13, 16), 2).tolist()}
     return cgs, out, pd.DataFrame(bridge_rows)
+
+
+ASR_COLS = [("sohr", "SOH $"), ("sohu", "SOH Un"), ("sit", "SIT Un"), ("soa", "SOA Un"), ("soo", "SOO Un"),
+            ("s13", "Sales Gross Un Last 13 Wks"), ("f13", "Repl Fcst Un (Next 13 Wk)"), ("skuloc", "Sku/Loc Count"), ("oos", "OOS Count")]
+
+
+def read_asr(path, cgs):
+    """ASR / OOS extract (style x location x quintile). Aggregated to style x quintile and
+    location x class group x quintile so the page stays small."""
+    raw = pd.read_excel(path, header=None, engine="calamine")
+    head = ["" if pd.isna(h) else str(h).strip() for h in raw.iloc[0]]
+    df = raw.iloc[1:].copy()
+    norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+    pos = {norm(h): i for i, h in enumerate(head) if h}
+    def col(name):
+        k = norm(name)
+        for h, i in pos.items():
+            if h.startswith(k[:14]):
+                return i
+        raise KeyError(name)
+    i_style, i_loc, i_q, i_cg = col("Style"), col("Location"), col("Quintile"), col("Class Group")
+    out = pd.DataFrame({"style": pd.to_numeric(df[i_style], errors="coerce"), "desc": df[i_style + 1].fillna("").astype(str).str.strip(),
+                        "loc": pd.to_numeric(df[i_loc], errors="coerce"), "locname": df[i_loc + 1].fillna("").astype(str).str.strip(),
+                        "q": df[i_q].fillna("No quintile").astype(str).str.strip(), "cg": pd.to_numeric(df[i_cg], errors="coerce")})
+    for k, name in ASR_COLS:
+        out[k] = pd.to_numeric(df[col(name)], errors="coerce").fillna(0.0)
+    out = out.dropna(subset=["style", "loc", "cg"])
+    out[["style", "loc", "cg"]] = out[["style", "loc", "cg"]].astype(int)
+    known = {c["id"]: i for i, c in enumerate(cgs)}
+    mapped = sorted(c["id"] for c in cgs if c["tpc"] != "Unmapped")
+    for cid in sorted(set(out["cg"]) - {c for c in known if cgs[known[c]]["tpc"] != "Unmapped"}):
+        arr = np.array(mapped); near = cgs[known[int(arr[np.argmin(np.abs(arr - cid))])]]
+        h = {"tpc": near["tpc"], "mcat": "Unmapped (ASR only)", "cat": "Unmapped (ASR only)", "mix": near["mix"]}
+        if cid in known:
+            cgs[known[cid]].update(h)
+        else:
+            cgs.append({"id": int(cid), "desc": str(cid), **h}); known[cid] = len(cgs) - 1
+    qs = sorted(out["q"].unique())
+    out["qi"] = out["q"].map({q: i for i, q in enumerate(qs)})
+    out["ci"] = out["cg"].map(known)
+    keys = [k for k, _ in ASR_COLS]
+    styles = out.groupby("style").agg(desc=("desc", "first"), ci=("ci", "first")).reset_index()
+    s_ix = {s: i for i, s in enumerate(styles["style"])}
+    sq = out.groupby(["style", "qi"])[keys].sum().reset_index()
+    locs = out.groupby("loc").agg(name=("locname", "first")).reset_index()
+    l_ix = {l: i for i, l in enumerate(locs["loc"])}
+    out["tpc"] = out["ci"].map(lambda i: cgs[int(i)]["tpc"])
+    tpcs = sorted(out["tpc"].unique())
+    lq = out.groupby(["loc", "tpc", "qi"])[keys].sum().reset_index()
+    def pack(frame):
+        d = {}
+        for k in keys:
+            v = frame[k].to_numpy()
+            d[k] = np.round(v, 1).tolist() if k in ("sohr", "f13") else v.astype(int).tolist()
+        return d
+    asr = {"q": qs,
+           "styles": {"code": styles["style"].tolist(), "desc": styles["desc"].tolist(), "cg": styles["ci"].astype(int).tolist()},
+           "sq": {"s": sq["style"].map(s_ix).tolist(), "q": sq["qi"].tolist(), **pack(sq)},
+           "locs": {"id": locs["loc"].tolist(), "name": locs["name"].tolist()},
+           "tpcs": tpcs, "lq": {"l": lq["loc"].map(l_ix).tolist(), "t": lq["tpc"].map({t: i for i, t in enumerate(tpcs)}).tolist(), "q": lq["qi"].tolist(), **pack(lq)}}
+    return cgs, asr, out

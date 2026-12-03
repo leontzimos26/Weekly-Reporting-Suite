@@ -139,7 +139,6 @@ async function gunzip(b64) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 const M = META.metrics; const NM = M.length; const MI = Object.fromEntries(M.map((k, i) => [k, i]));
-const MONEY = new Set(["s","s_ly","sh","sh_ly","md","mdh","gp","gp_ly","wac","wac_ly","sohr","sohr_ly"]);
 let F = null, S = null;
 const LOCS = META.locs, CGS = META.cgs, BRANDS = META.brands, PTS = META.pts, NCVS = META.ncvs, COLOURS = META.colours;
 
@@ -242,41 +241,41 @@ function toObj(v) { const o = {}; for (let j = 0; j < NM; j++) o[M[j]] = v[j] / 
 
 const div = (a, b) => (b === 0 || !isFinite(b)) ? null : a / b;
 const varp = (ty, ly) => (ly === 0) ? null : (ty - ly) / Math.abs(ly);
+// Week / HTD toggle: each generic metric name maps to the matching source column for the period.
+let per = "wk";
+const PK = {
+  wk: { su: "su", su_ly: "su_ly", s: "s", s_ly: "s_ly", md: "md", gp: "gp", gp_ly: "gp_ly" },
+  htd: { su: "su_h", su_ly: "su_h_ly", s: "sh", s_ly: "sh_ly", md: "mdh", gp: "gp_h", gp_ly: "gp_h_ly" },
+};
+const SK = { wk: { su: "su", s: "s", md: "md", gp: "gp" }, htd: { su: "suh", s: "sh", md: "mdh", gp: "gph" } };
+const g = (a, k) => a[PK[per][k]];
 const COLS = [
-  { grp: "Sales units", id: "su_ly", label: "LY", f: a => a.su_ly, t: "int" },
-  { grp: "Sales units", id: "st_ly", label: "Sell-thru LY", f: a => div(a.su_ly, a.su_ly + a.sohu_ly), t: "pct" },
-  { grp: "Sales units", id: "su", label: "TY", f: a => a.su, t: "int" },
-  { grp: "Sales units", id: "st", label: "Sell-thru TY", f: a => div(a.su, a.su + a.sohu), t: "pct" },
-  { grp: "Sales units", id: "su_v", label: "Var", f: a => a.su - a.su_ly, t: "int", c: 1 },
-  { grp: "Sales units", id: "su_vp", label: "Var %", f: a => varp(a.su, a.su_ly), t: "pct", c: 1 },
-  { grp: "Sales $ (week)", id: "s_ly", label: "LY", f: a => a.s_ly, t: "$" },
-  { grp: "Sales $ (week)", id: "s", label: "TY", f: a => a.s, t: "$" },
-  { grp: "Sales $ (week)", id: "s_v", label: "Var", f: a => a.s - a.s_ly, t: "$", c: 1 },
-  { grp: "Sales $ (week)", id: "s_vp", label: "Var %", f: a => varp(a.s, a.s_ly), t: "pct", c: 1 },
-  { grp: "Sales $ HTD", id: "sh_ly", label: "LY", f: a => a.sh_ly, t: "$" },
-  { grp: "Sales $ HTD", id: "sh", label: "TY", f: a => a.sh, t: "$" },
-  { grp: "Sales $ HTD", id: "sh_v", label: "Var", f: a => a.sh - a.sh_ly, t: "$", c: 1 },
-  { grp: "Sales $ HTD", id: "sh_vp", label: "Var %", f: a => varp(a.sh, a.sh_ly), t: "pct", c: 1 },
-  { grp: "Markdown", id: "md", label: "MD $ wk", f: a => a.md, t: "$" },
-  { grp: "Markdown", id: "mdp", label: "MD % wk", f: a => div(a.md, a.s), t: "pct" },
-  { grp: "Markdown", id: "mdh", label: "MD $ HTD", f: a => a.mdh, t: "$" },
-  { grp: "Markdown", id: "mdhp", label: "MD % HTD", f: a => div(a.mdh, a.sh), t: "pct" },
-  { grp: "2nd GP $ (week)", id: "gp_ly", label: "LY", f: a => a.gp_ly, t: "$" },
-  { grp: "2nd GP $ (week)", id: "gp", label: "TY", f: a => a.gp, t: "$" },
-  { grp: "2nd GP $ (week)", id: "gp_v", label: "Var", f: a => a.gp - a.gp_ly, t: "$", c: 1 },
-  { grp: "2nd GP $ (week)", id: "gp_vp", label: "Var %", f: a => varp(a.gp, a.gp_ly), t: "pct", c: 1 },
-  { grp: "2nd GP $ (week)", id: "gpp", label: "GP % TY", f: a => div(a.gp, a.s), t: "pct" },
-  { grp: "2nd GP $ (week)", id: "gpp_ly", label: "GP % LY", f: a => div(a.gp_ly, a.s_ly), t: "pct" },
+  { grp: "Sales units", id: "su_ly", label: "LY", f: a => g(a, "su_ly"), t: "int" },
+  { grp: "Sales units", id: "st_ly", label: "Sell-thru LY", f: a => div(g(a, "su_ly"), g(a, "su_ly") + a.sohu_ly), t: "pct" },
+  { grp: "Sales units", id: "su", label: "TY", f: a => g(a, "su"), t: "int" },
+  { grp: "Sales units", id: "st", label: "Sell-thru TY", f: a => div(g(a, "su"), g(a, "su") + a.sohu), t: "pct" },
+  { grp: "Sales units", id: "su_v", label: "Var", f: a => g(a, "su") - g(a, "su_ly"), t: "int", c: 1 },
+  { grp: "Sales units", id: "su_vp", label: "Var %", f: a => varp(g(a, "su"), g(a, "su_ly")), t: "pct", c: 1 },
+  { grp: "Sales $", id: "s_ly", label: "LY", f: a => g(a, "s_ly"), t: "$" },
+  { grp: "Sales $", id: "s", label: "TY", f: a => g(a, "s"), t: "$" },
+  { grp: "Sales $", id: "s_v", label: "Var", f: a => g(a, "s") - g(a, "s_ly"), t: "$", c: 1 },
+  { grp: "Sales $", id: "s_vp", label: "Var %", f: a => varp(g(a, "s"), g(a, "s_ly")), t: "pct", c: 1 },
+  { grp: "Markdown", id: "md", label: "MD $", f: a => g(a, "md"), t: "$" },
+  { grp: "Markdown", id: "mdp", label: "MD %", f: a => div(g(a, "md"), g(a, "s")), t: "pct" },
+  { grp: "2nd GP $", id: "gp_ly", label: "LY", f: a => g(a, "gp_ly"), t: "$" },
+  { grp: "2nd GP $", id: "gp", label: "TY", f: a => g(a, "gp"), t: "$" },
+  { grp: "2nd GP $", id: "gp_v", label: "Var", f: a => g(a, "gp") - g(a, "gp_ly"), t: "$", c: 1 },
+  { grp: "2nd GP $", id: "gp_vp", label: "Var %", f: a => varp(g(a, "gp"), g(a, "gp_ly")), t: "pct", c: 1 },
+  { grp: "2nd GP $", id: "gpp", label: "GP % TY", f: a => div(g(a, "gp"), g(a, "s")), t: "pct" },
+  { grp: "2nd GP $", id: "gpp_ly", label: "GP % LY", f: a => div(g(a, "gp_ly"), g(a, "s_ly")), t: "pct" },
   { grp: "SOH at cost", id: "wac_ly", label: "LY", f: a => a.wac_ly, t: "$" },
   { grp: "SOH at cost", id: "wac", label: "TY", f: a => a.wac, t: "$" },
   { grp: "SOH at cost", id: "wac_v", label: "Var", f: a => a.wac - a.wac_ly, t: "$" },
-  { grp: "SOH $ (retail)", id: "sohr_ly", label: "LY", f: a => a.sohr_ly, t: "$" },
-  { grp: "SOH $ (retail)", id: "sohr", label: "TY", f: a => a.sohr, t: "$" },
-  { grp: "SOH $ (retail)", id: "sohr_v", label: "Var", f: a => a.sohr - a.sohr_ly, t: "$" },
   { grp: "SOH units", id: "sohu_ly", label: "LY", f: a => a.sohu_ly, t: "int" },
   { grp: "SOH units", id: "sohu", label: "TY", f: a => a.sohu, t: "int" },
   { grp: "SOH units", id: "sohu_v", label: "Var", f: a => a.sohu - a.sohu_ly, t: "int" },
 ];
+const sg = (r, k) => r.a[SK[per][k]];
 const STYLE_COLS = [
   { grp: "Style", id: "style", label: "Style", f: r => r.style, t: "id", txt: 1 },
   { grp: "Style", id: "desc", label: "Description", f: r => r.desc, t: "txt", txt: 1 },
@@ -285,24 +284,20 @@ const STYLE_COLS = [
   { grp: "Style", id: "cg", label: "Class group", f: r => CGS[r.cg].desc, t: "txt", txt: 1 },
   { grp: "Style", id: "colour", label: "NCV colour", f: r => COLOURS[r.colour], t: "sw", txt: 1 },
   { grp: "Style", id: "pcol", label: "Colour", f: r => S.pcols[r.pcol], t: "txt", txt: 1 },
-  { grp: "Sales units", id: "su", label: "TY", f: r => r.a.su, t: "int" },
-  { grp: "Sales units", id: "st", label: "Sell-thru", f: r => div(r.a.su, r.a.su + r.a.sohu), t: "pct" },
-  { grp: "Sales units", id: "suh", label: "HTD", f: r => r.a.suh, t: "int" },
-  { grp: "Sales $", id: "s", label: "Week", f: r => r.a.s, t: "$" },
-  { grp: "Sales $", id: "sh", label: "HTD", f: r => r.a.sh, t: "$" },
-  { grp: "Markdown", id: "md", label: "MD $ wk", f: r => r.a.md, t: "$" },
-  { grp: "Markdown", id: "mdp", label: "MD % wk", f: r => div(r.a.md, r.a.s), t: "pct" },
-  { grp: "Markdown", id: "mdh", label: "MD $ HTD", f: r => r.a.mdh, t: "$" },
-  { grp: "Markdown", id: "mdhp", label: "MD % HTD", f: r => div(r.a.mdh, r.a.sh), t: "pct" },
-  { grp: "2nd GP (week)", id: "gp", label: "GP $", f: r => r.a.gp, t: "$" },
-  { grp: "2nd GP (week)", id: "gpp", label: "GP %", f: r => div(r.a.gp, r.a.s), t: "pct" },
+  { grp: "Sales units", id: "su", label: "TY", f: r => sg(r, "su"), t: "int" },
+  { grp: "Sales units", id: "st", label: "Sell-thru", f: r => div(sg(r, "su"), sg(r, "su") + r.a.sohu), t: "pct" },
+  { grp: "Sales $", id: "s", label: "TY", f: r => sg(r, "s"), t: "$" },
+  { grp: "Markdown", id: "md", label: "MD $", f: r => sg(r, "md"), t: "$" },
+  { grp: "Markdown", id: "mdp", label: "MD %", f: r => div(sg(r, "md"), sg(r, "s")), t: "pct" },
+  { grp: "2nd GP $", id: "gp", label: "GP $", f: r => sg(r, "gp"), t: "$" },
+  { grp: "2nd GP $", id: "gpp", label: "GP %", f: r => div(sg(r, "gp"), sg(r, "s")), t: "pct" },
   { grp: "Stock on hand", id: "wac", label: "SOH cost", f: r => r.a.wac, t: "$" },
   { grp: "Stock on hand", id: "sohr", label: "SOH $", f: r => r.a.sohr, t: "$" },
   { grp: "Stock on hand", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
 ];
-const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","wac","sohr"];
-const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","wac","sohr"]);
-const RANK_BY = [["s","Sales $ (week)"],["sh","Sales $ HTD"],["su","Sales units (week)"],["suh","Sales units HTD"],["gp","2nd GP $ (week)"]];
+const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr"];
+const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","gph","wac","sohr"]);
+const RANK_BY = [["s","Sales $"],["su","Sales units"],["gp","2nd GP $"]];
 
 function topStyles(st) {
   const mc = masks.cg, mb = masks.brand, mp = masks.pt, mco = masks.colour;
@@ -313,8 +308,8 @@ function topStyles(st) {
     if (!r) { r = { style: id, desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], a: Object.fromEntries(STYLE_MET.map(k => [k, 0])) }; byStyle.set(id, r); }
     for (const k of STYLE_MET) r.a[k] += STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i];
   }
-  const all = [...byStyle.values()];
-  const rk = st.rank;
+  const rk = SK[per][st.rank];
+  const all = [...byStyle.values()].filter(r => r.a[rk] !== 0);
   all.sort((x, y) => y.a[rk] - x.a[rk]);
   const top = all.slice(0, st.topN);
   top.forEach((r, i) => r.rank = i + 1);
@@ -408,15 +403,17 @@ function scheduleUpdate() { clearTimeout(updTimer); updTimer = setTimeout(() => 
 function kpiHtml(t) {
   const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
   const vp = (ty, ly) => { const v = varp(ty, ly); return `<span class="${cls(v)}">${pctTxt(v)}</span> vs LY`; };
+  const su = g(t, "su"), s = g(t, "s");
   return `<section class="kpis" aria-label="Totals for the current filters">${[
-    tile("Sales $ week", fmtBig(t.s, "$"), vp(t.s, t.s_ly)),
-    tile("Sales $ HTD", fmtBig(t.sh, "$"), vp(t.sh, t.sh_ly)),
-    tile("Sales units week", fmtBig(t.su), `${vp(t.su, t.su_ly)} · ST ${fmt(div(t.su, t.su + t.sohu), "pct")}`),
-    tile("2nd GP $ week", fmtBig(t.gp, "$"), `GP ${fmt(div(t.gp, t.s), "pct")} vs ${fmt(div(t.gp_ly, t.s_ly), "pct")} LY`),
-    tile("Markdown $ week", fmtBig(t.md, "$"), `MD ${fmt(div(t.md, t.s), "pct")} wk · ${fmt(div(t.mdh, t.sh), "pct")} HTD`),
-    tile("SOH $ retail", fmtBig(t.sohr, "$"), `${vp(t.sohr, t.sohr_ly)} · cost ${fmtBig(t.wac, "$")}`),
+    tile("Sales $", fmtBig(s, "$"), vp(s, g(t, "s_ly"))),
+    tile("Sales units", fmtBig(su), `${vp(su, g(t, "su_ly"))} · ST ${fmt(div(su, su + t.sohu), "pct")}`),
+    tile("Markdown $", fmtBig(g(t, "md"), "$"), `MD ${fmt(div(g(t, "md"), s), "pct")} of sales`),
+    tile("2nd GP $", fmtBig(g(t, "gp"), "$"), `${vp(g(t, "gp"), g(t, "gp_ly"))} · GP ${fmt(div(g(t, "gp"), s), "pct")} vs ${fmt(div(g(t, "gp_ly"), g(t, "s_ly")), "pct")}`),
+    tile("SOH at cost", fmtBig(t.wac, "$"), `${vp(t.wac, t.wac_ly)} · ${fmtBig(t.sohu)} units`),
   ].join("")}</section>`;
 }
+const perSeg = () => `<span class="seg" role="group" aria-label="Period"><button data-per="wk" aria-pressed="${per === "wk"}">Week</button><button data-per="htd" aria-pressed="${per === "htd"}">HTD</button></span>`;
+const unitSeg = () => `<span class="seg" role="group" aria-label="Dollar units"><button data-unit="$" aria-pressed="${unit === "$"}">$</button><button data-unit="$000" aria-pressed="${unit === "$000"}">$000</button></span>`;
 
 function headerHtml(cols, firstLabel, st) {
   const groups = []; for (const c of cols) { const last = groups[groups.length - 1]; if (last && last.g === c.grp) last.n++; else groups.push({ g: c.grp, n: 1 }); }
@@ -455,7 +452,7 @@ function renderPage() {
     <div class="toolbar"><h2>By ${esc(view.label.toLowerCase())}</h2>${viewSeg}
       <input type="search" id="q" placeholder="Find ${esc(view.label.toLowerCase())}" value="${esc(st.q)}" aria-label="Find a row">
       <span class="spacer"></span>
-      <span class="seg" role="group" aria-label="Dollar units"><button data-unit="$" aria-pressed="${unit === "$"}">$</button><button data-unit="$000" aria-pressed="${unit === "$000"}">$000</button></span>
+      ${perSeg()}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>
       <span class="note">${shown.length} of ${rows.length} rows</span></div>
     <div class="tscroll"><table class="t">${headerHtml(COLS, view.label, st)}<tbody>
@@ -477,10 +474,10 @@ function renderStyles(page, st, main) {
   lastTable = { cols: STYLE_COLS, first: "Rank", rows: shown.map(r => [r.rank, ...STYLE_COLS.map(c => c.f(r))]), total: ["Top " + rows.length, ...STYLE_COLS.map(c => c.id === "style" ? "" : c.t === "txt" || c.t === "sw" ? "" : c.f(total))] };
   const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
   main.innerHTML = `<section class="kpis" aria-label="Top styles totals">${[
-      tile(`Top ${rows.length} sales $ week`, fmtBig(t.s, "$"), `of ${nf0.format(universe)} selling styles`),
-      tile("Sales $ HTD", fmtBig(t.sh, "$"), `MD ${fmt(div(t.mdh, t.sh), "pct")} HTD`),
-      tile("Sales units week", fmtBig(t.su), `ST ${fmt(div(t.su, t.su + t.sohu), "pct")}`),
-      tile("2nd GP $ week", fmtBig(t.gp, "$"), `GP ${fmt(div(t.gp, t.s), "pct")}`),
+      tile(`Top ${rows.length} sales $`, fmtBig(sg(total, "s"), "$"), `of ${nf0.format(universe)} selling styles`),
+      tile("Sales units", fmtBig(sg(total, "su")), `ST ${fmt(div(sg(total, "su"), sg(total, "su") + t.sohu), "pct")}`),
+      tile("Markdown $", fmtBig(sg(total, "md"), "$"), `MD ${fmt(div(sg(total, "md"), sg(total, "s")), "pct")} of sales`),
+      tile("2nd GP $", fmtBig(sg(total, "gp"), "$"), `GP ${fmt(div(sg(total, "gp"), sg(total, "s")), "pct")}`),
       tile("SOH $ retail", fmtBig(t.sohr, "$"), `${fmtBig(t.sohu)} units · cost ${fmtBig(t.wac, "$")}`),
     ].join("")}</section>
   <section class="card">
@@ -490,9 +487,9 @@ function renderStyles(page, st, main) {
       <select id="topN" aria-label="Number of styles">${[50, 100, 200, 500].map(n => `<option value="${n}" ${st.topN === n ? "selected" : ""}>Top ${n}</option>`).join("")}</select>
       <input type="search" id="q" placeholder="Find style or brand" value="${esc(st.q)}" aria-label="Find a style">
       <span class="spacer"></span>
-      <span class="seg" role="group" aria-label="Dollar units"><button data-unit="$" aria-pressed="${unit === "$"}">$</button><button data-unit="$000" aria-pressed="${unit === "$000"}">$000</button></span>
+      ${perSeg()}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>
-      <span class="note">This year only. Store filters don't apply: style data is national.</span></div>
+      <span class="note">This year only. Store filters don't apply because style data is national.</span></div>
     <div class="tscroll"><table class="t">${headerHtml(STYLE_COLS, "Rank", st)}<tbody>
       <tr class="total"><td class="first">Top ${rows.length}</td>${cellsHtml(STYLE_COLS.map(c => c.txt ? { ...c, f: () => "" } : { ...c, f: () => c.f(total) }), total)}</tr>
       ${shown.map(r => `<tr><td class="first">${r.rank}</td>${cellsHtml(STYLE_COLS, r)}</tr>`).join("")}
@@ -506,12 +503,12 @@ function renderStyles(page, st, main) {
 
 function defsHtml() {
   return `<details class="defs"><summary>How the numbers are worked out</summary><ul>
-    <li>Week metrics are the week just finished. HTD (half to date) is season to date. LY is the same period last year (Comp LY).</li>
-    <li>Sell-thru = sales units ÷ (sales units + closing SOH units), for the week. LY uses the LY sales and LY SOH.</li>
+    <li>Use the Week / HTD switch to choose the period. Week is the week just finished; HTD (half to date) is season to date. LY is the same period last year. Stock on hand is always the closing position.</li>
+    <li>Sell-thru = sales units ÷ (sales units + closing SOH units) for the chosen period. LY uses LY sales and LY SOH.</li>
     <li>Var = TY − LY. Var % = (TY − LY) ÷ |LY|; shown as – when LY is zero.</li>
-    <li>MD % wk = markdown $ for the week ÷ sales $ for the week. MD % HTD = markdown $ HTD ÷ sales $ HTD.</li>
-    <li>GP % = 2nd GP $ ÷ sales $ (week), for TY and LY.</li>
-    <li>SOH at cost is weighted average cost (SOH WAC $). SOH $ (retail) comes from the style extract. Totals match it exactly by class group, brand, product type and NCV colour; the split by location and by NCV month is estimated from each row's share of SOH cost.</li>
+    <li>MD % = markdown $ ÷ sales $ for the same period.</li>
+    <li>GP % = 2nd GP $ ÷ sales $ for the same period, TY and LY.</li>
+    <li>SOH at cost is weighted average cost (SOH WAC $). SOH $ at retail is only on the Top 100 styles page, where it comes straight from the style extract.</li>
     <li>Merchandise hierarchy (TPC › major category › category › class group, merchandise mix) comes from the Class Group Index; regions, clusters and store types from the Store Index.</li>
   </ul></details>`;
 }
@@ -520,6 +517,7 @@ function wireTable(st) {
   $$("thead tr.c th").forEach(th => th.onclick = () => { const k = th.dataset.sort; if (st.sort === k) st.dir = -st.dir; else { st.sort = k; st.dir = k === "label" ? 1 : -1; } renderPage(); });
   $$("[data-view]").forEach(b => b.onclick = () => { st.view = b.dataset.view; st.q = ""; renderPage(); });
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
+  $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
   const q = $("#q"); let qt = 0;
   q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { st.q = q.value; const pos = q.selectionStart; renderPage(); const nq = $("#q"); nq.focus(); nq.setSelectionRange(pos, pos); }, 200); };
   $("#copy").onclick = copyTable;

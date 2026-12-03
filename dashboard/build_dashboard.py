@@ -33,21 +33,23 @@ NO_COLOUR = "No NCV"
 FACT_METRICS = [
     ("su", "Sales Un", False),
     ("su_ly", "Sales Un Comp LY", False),
+    ("su_h", "Sales Un HTD", False),
+    ("su_h_ly", "Sales Un HTD LY", False),
     ("s", "Sales $", True),
     ("s_ly", "Sales $ Comp LY", True),
-    ("sh", "Sales $ HTD", True),
-    ("sh_ly", "Sales $ HTD LY", True),
+    ("sh", "Sales $ HTD", "dollars"),
+    ("sh_ly", "Sales $ HTD LY", "dollars"),
     ("md", "MD $", True),
-    ("mdh", "MD $ HTD", True),
+    ("mdh", "MD $ HTD", "dollars"),
     ("gp", "2nd GP $", True),
     ("gp_ly", "2nd GP $ Comp LY", True),
+    ("gp_h", "2nd GP $ HTD", "dollars"),
+    ("gp_h_ly", "2nd GP $ HTD LY", "dollars"),
     ("sohu", "SOH Un", False),
     ("sohu_ly", "SOH Un Comp LY", False),
-    # stock values are stored in whole dollars (cents add size, not insight)
+    # HTD and stock values are stored in whole dollars (cents add size, not insight)
     ("wac", "SOH WAC $", "dollars"),
     ("wac_ly", "SOH WAC $ Comp LY", "dollars"),
-    ("sohr", "SOH $", "dollars"),  # allocated from style file, see allocate_soh_retail
-    ("sohr_ly", "SOH $ Comp LY", "dollars"),
 ]
 STYLE_METRICS = [
     ("su", "Sales Un", False),
@@ -58,6 +60,7 @@ STYLE_METRICS = [
     ("md", "MD $", True),
     ("mdh", "MD $ HTD", True),
     ("gp", "2nd GP $", True),
+    ("gph", "2nd GP $ HTD", True),
     ("wac", "SOH WAC $", True),
     ("sohr", "SOH $", True),
 ]
@@ -80,31 +83,6 @@ def clean_str(v, blank="(blank)"):
         return blank
     s = str(v).strip()
     return s if s and s != "0" else blank
-
-
-def allocate_soh_retail(loc, sty):
-    """SOH $ (retail) only exists in the style extract. Spread it onto location
-    rows by SOH cost share within class group x brand x product type x NCV colour
-    (falls back to SOH unit share, then an even split). Totals at that grain match
-    the style extract exactly; the split by location / NCV month is an estimate."""
-    key = ["cg", "brand", "pt", "colour"]
-    s = sty.groupby(key)[["SOH $", "SOH $ Comp LY"]].sum()
-    for ty, (ret, wac, un) in {
-        "SOH $": ("SOH $", "SOH WAC $", "SOH Un"),
-        "SOH $ Comp LY": ("SOH $ Comp LY", "SOH WAC $ Comp LY", "SOH Un Comp LY"),
-    }.items():
-        g = loc.groupby(key)
-        wac_tot = g[wac].transform("sum")
-        un_tot = g[un].transform("sum")
-        cnt = g[wac].transform("size")
-        share = np.where(
-            wac_tot.abs() > 1e-9,
-            loc[wac] / wac_tot.replace(0, np.nan),
-            np.where(un_tot.abs() > 0, loc[un] / un_tot.replace(0, np.nan), 1.0 / cnt),
-        )
-        target = loc[key].merge(s[[ret]], left_on=key, right_index=True, how="left")[ret].fillna(0).to_numpy()
-        loc[ty] = np.nan_to_num(share) * target
-    return loc
 
 
 def scale_of(money):
@@ -144,8 +122,6 @@ def build(args):
     sty["pt"] = sty["pt"].map(clean_str)
     sty["colour"] = sty["Clearance Cycle"].map(
         lambda v: NO_COLOUR if clean_str(v) in ("No Clearance Cycle Label", "(blank)") else clean_str(v).title())
-
-    loc = allocate_soh_retail(loc, sty)
 
     # class groups (merch hierarchy from the Class Group Index)
     cgi.columns = ["id", "desc", "tpc_id", "tpc", "cat_id", "cat", "mcat_id", "mcat", "mix"]
@@ -212,8 +188,7 @@ def build(args):
     fact_raw = b"".join(p.tobytes() for p in parts)
 
     # ---- styles (Top 100 page) -------------------------------------------
-    sty["Sales Un HTD"] = sty["Sales Un HTD"]
-    keep = sty[["Sales Un", "Sales $", "Sales $ HTD", "2nd GP $", "Sales Un HTD"]].abs().sum(axis=1) > 0
+    keep = sty[["Sales Un", "Sales $", "Sales $ HTD", "2nd GP $", "2nd GP $ HTD", "Sales Un HTD"]].abs().sum(axis=1) > 0
     sty = sty[keep].reset_index(drop=True)
     sup = sorted(set(sty["Supplier"].map(clean_str)))
     s_ix = {v: i for i, v in enumerate(sup)}

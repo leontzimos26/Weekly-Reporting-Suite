@@ -284,6 +284,11 @@ def build(args):
         print(f"aged health: {len(aged_h['cg'])} class groups, {(aged_bridge['Bridged by'] != 'Class Group Index').sum()} bridged outside the index")
 
     # ---- ASR (automatic replenishment) ---------------------------------------
+    promo = None
+    if args.promo:
+        from promo import read_promo
+        promo, n_promo = read_promo(args.promo)
+        print(f"promo: {n_promo:,} apparel offers ({promo['ly']} and {promo['ty']})")
     asr_gz = b""
     if args.asr:
         from mfp import read_asr
@@ -320,6 +325,7 @@ def build(args):
         "aged": aged,
         "mfp": mfp_meta,
         "agedh": aged_h,
+        "promo": promo,
     }
 
     meta_json = json.dumps(meta, separators=(",", ":"))
@@ -366,6 +372,7 @@ if __name__ == "__main__":
     ap.add_argument("--mfp-bridge-out", default="", help="write the class group bridge used to this .xlsx")
     ap.add_argument("--aged", default="", help="Aged Health workbook (class group level)")
     ap.add_argument("--aged-bridge-out", default="", help="write the aged health class group bridge to this .xlsx")
+    ap.add_argument("--promo", default="", help="Promotional activity sheet (offers by season and week)")
     ap.add_argument("--asr", default="", help="ASR / OOS workbook (style x location x quintile)")
     ap.add_argument("--artifact", action="store_true", help="omit the doctype wrapper (for claude.ai Artifact publishing)")
     build(ap.parse_args())

@@ -9,7 +9,6 @@ import pathlib
 import shutil
 import subprocess
 import sys
-import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = ROOT / ".refresh-data"
@@ -18,32 +17,42 @@ OUT_BLOBS = ROOT / ".netlify" / "blobs" / "deploy" / "refresh-out"
 
 
 def keep_live():
-    """No data uploaded yet: republish the live (already encrypted) dashboard so code and settings
-    changes still deploy. Fails if the live page can't be fetched or isn't password-protected."""
-    base = (os.environ.get("URL") or "").rstrip("/")
-    if not base:
-        sys.exit("No data uploaded and no live site URL to fall back to. Upload the files on the Data refresh page.")
+    """Production build with no data uploaded yet: republish the last published (already encrypted)
+    dashboard so code and settings changes still deploy. The copy comes from the Blobs store (see the
+    refresh-data plugin); fetching the live page doesn't work while the site needs Netlify team login."""
     SITE.mkdir(exist_ok=True)
-    get = lambda path: urllib.request.urlopen(urllib.request.Request(base + path, headers={"User-Agent": "netlify-build"}), timeout=60).read()
-    try:
-        html = get("/index.html")
-    except Exception as e:
-        sys.exit(f"No data uploaded, and the live dashboard couldn't be fetched to keep it ({e}). Upload the files on the Data refresh page.")
-    if b'const ENC = {"salt"' not in html:
-        sys.exit("No data uploaded, and the live page isn't an encrypted dashboard, so it won't be republished.")
-    (SITE / "index.html").write_bytes(html)
-    try:
-        (SITE / "build.json").write_bytes(get("/build.json"))
-    except Exception:
-        (SITE / "build.json").write_text(json.dumps({"batch": "", "kept": True}))
-    print("netlify build: no uploaded data yet; republished the live dashboard unchanged")
+    stored = DATA / "live" / "index.html"
+    if stored.exists() and b'const ENC = {"salt"' in stored.read_bytes():
+        shutil.copy(stored, SITE / "index.html")
+        shutil.copy(DATA / "live" / "build.json", SITE / "build.json")
+        print("netlify build: no uploaded data yet; republished the last published dashboard")
+        return
+    sys.exit("No data has been uploaded yet, and there's no stored copy of the live dashboard to republish. "
+             "The live site is unchanged. Upload the files on the Data refresh page, then deploy again.")
+
+
+def build_sample():
+    """Deploy preview or branch deploy with no data uploaded: build from the synthetic test data
+    (tests/make_fixtures.py) so the preview still shows the code changes. Never used in production."""
+    sample = ROOT / ".sample-data"
+    subprocess.run([sys.executable, str(ROOT / "tests" / "make_fixtures.py"), str(sample)], check=True)
+    SITE.mkdir(exist_ok=True)
+    s = lambda n: str(sample / n)
+    subprocess.run([sys.executable, str(ROOT / "dashboard" / "build_dashboard.py"),
+                    "--location", s("LOCATION INFO.xlsx"), "--style", s("STYLE INFO.xlsx"),
+                    "--class-index", s("Class Group Index.xlsx"), "--store-index", s("Store Index.xlsx"),
+                    "--season", "Summer", "--week", "Week 18", "--mfp", s("MFP Upload.xlsx"), "--mfp-index", s("Index MFP.xlsx"),
+                    "--aged", s("Aged Health.xlsx"), "--asr", s("ASR OOS.xlsx"), "--promo", s("Promo.xlsx"),
+                    "--out", str(SITE / "index.html")], check=True, cwd=ROOT / "dashboard")
+    (SITE / "build.json").write_text(json.dumps({"batch": "", "sample": True}))
+    print("netlify build: no uploaded data; preview built from the synthetic test data")
 
 
 def main():
     if not os.environ.get("DASHBOARD_PASSWORD"):
         sys.exit("DASHBOARD_PASSWORD is not set in the Netlify environment, so the dashboard can't be encrypted. Not publishing.")
     if not (DATA / "config.json").exists():
-        return keep_live()
+        return keep_live() if os.environ.get("CONTEXT", "production") == "production" else build_sample()
     cfg = json.loads((DATA / "config.json").read_text())
     f = lambda n: str(DATA / n)
     have = lambda n: (DATA / n).exists()

@@ -2,7 +2,7 @@
 // Data refresh page) out of the private "refresh-data" Blobs store into .refresh-data/.
 // The data never touches the repository.
 import { getStore } from "@netlify/blobs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const NAMES = {
@@ -15,8 +15,16 @@ export const onPreBuild = async ({ utils }) => {
   const store = getStore({ name: "refresh-data", consistency: "strong" });
   const m = await store.get("manifest.json", { type: "json" });
   if (!m || !m.files || !m.files.location) {
-    // nothing uploaded yet: dashboard/netlify_build.py republishes the live dashboard instead
-    console.log("refresh-data: no uploaded data yet; the build will keep the live dashboard");
+    // nothing uploaded yet: dashboard/netlify_build.py republishes the last published dashboard instead,
+    // which onSuccess below keeps in the store (fetching the live page fails behind Netlify team login)
+    const live = await store.get("live/index.html", { type: "arrayBuffer" });
+    if (live) {
+      const dir = join(process.cwd(), ".refresh-data", "live");
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "index.html"), Buffer.from(live));
+      await writeFile(join(dir, "build.json"), (await store.get("live/build.json")) || "{}");
+    }
+    console.log(`refresh-data: no uploaded data yet; ${live ? "the build will keep the last published dashboard" : "no published copy stored yet"}`);
     return;
   }
   const dir = join(process.cwd(), ".refresh-data");
@@ -34,4 +42,18 @@ export const onPreBuild = async ({ utils }) => {
   }
   await writeFile(join(dir, "config.json"), JSON.stringify({ season: m.season || "", week: m.week || "", batch: m.batch || "", committed: m.committed || "" }));
   console.log(`refresh-data: building ${m.season} ${m.week}`);
+};
+
+// After a successful production build: keep a copy of the (encrypted) page, so a later build with no
+// uploaded data can republish it.
+export const onSuccess = async ({ constants }) => {
+  if (process.env.CONTEXT !== "production") return;
+  const dir = join(process.cwd(), constants.PUBLISH_DIR || "site");
+  let html;
+  try { html = await readFile(join(dir, "index.html")); } catch { return; }
+  if (!html.includes('const ENC = {"salt"')) return;
+  const store = getStore({ name: "refresh-data", consistency: "strong" });
+  await store.set("live/index.html", html);
+  try { await store.set("live/build.json", await readFile(join(dir, "build.json"), "utf8")); } catch {}
+  console.log("refresh-data: kept a copy of the published dashboard");
 };

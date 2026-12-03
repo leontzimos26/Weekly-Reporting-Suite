@@ -92,8 +92,12 @@ nav.tabs a:focus-visible, button:focus-visible, input:focus-visible, select:focu
 .pop .acts { display: flex; gap: 12px; font-size: 12.5px }
 .pop .acts button { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer }
 .pop ul { list-style: none; margin: 0; padding: 4px 0; overflow: auto }
-.pop li label { display: flex; gap: 8px; align-items: center; padding: 4px 12px; cursor: pointer; font-size: 13px }
-.pop li label:hover { background: var(--surface-2) }
+.pop li { display: flex; align-items: center }
+.pop li:hover { background: var(--surface-2) }
+.pop li label { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; padding: 4px 12px; cursor: pointer; font-size: 13px }
+/* "only": select just this item; shows only on the row under the cursor */
+.pop li .only { visibility: hidden; font: inherit; font-size: 12px; background: none; border: 0; padding: 4px 12px; color: var(--accent); cursor: pointer }
+.pop li:hover .only, .pop li .only:focus-visible { visibility: visible }
 .pop .count { color: var(--muted); font-size: 12px }
 
 main { padding-block: 4px 40px; display: grid; gap: 14px }
@@ -2035,7 +2039,7 @@ function openPop(key, btn) {
   const draw = () => {
     const q = $("#popq").value.trim().toLowerCase();
     shown = opts.filter(o => !q || o.toLowerCase().includes(q));
-    $("#popList").innerHTML = shown.slice(0, 800).map(o => `<li><label><input type="checkbox" data-v="${esc(o)}" ${!holder || holder.has(o) ? "checked" : ""}>${swatches ? swatchFor(o) : ""}${esc(o)}</label></li>`).join("")
+    $("#popList").innerHTML = shown.slice(0, 800).map(o => `<li><label><input type="checkbox" data-v="${esc(o)}" ${!holder || holder.has(o) ? "checked" : ""}>${swatches ? swatchFor(o) : ""}${esc(o)}</label><button class="only" data-only="${esc(o)}" title="Select only ${esc(o)}" aria-label="Select only ${esc(o)}">only</button></li>`).join("")
       + (shown.length > 800 ? `<li class="count" style="padding:4px 12px">Search to see ${shown.length - 800} more</li>` : "");
     count();
   };
@@ -2051,6 +2055,10 @@ function openPop(key, btn) {
     if (holder === null) holder = new Set(opts);
     if (e.target.checked) holder.add(v); else holder.delete(v);
     apply();
+  });
+  $("#popList").addEventListener("click", e => {
+    const b = e.target.closest("button.only"); if (!b) return;
+    holder = new Set([b.dataset.only]); apply(); draw();
   });
   $("#popAll").onclick = () => { holder = null; apply(); draw(); };
   $("#popNone").onclick = () => { holder = new Set(); apply(); draw(); };

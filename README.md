@@ -82,6 +82,8 @@ Merchandise and NCV pages; click a subtotal row to collapse it.
 
 ### Export
 
+Merchandise (class group view), Product type and Brand have a toggle that lists brands (or product types, on the Brand page) under each row with more than one. Location, Brand, NCV and Product type carry a stock-to-sales block: % of stock (SOH cost), % of sales $, alignment (pts) and an index.
+
 Dollar values default to $000 (whole thousands) on every page except style-level data; the $ / $000 toggle switches back.
 
 The **executive email** covers topline performance to forecast with one comment per TPC, an aged inventory aside, top 10 product types and brands, NCV, regions, and the DJs combat plan (stores flagged `2026 Closure` in the Store Index's David Jones Index vs all B&M stores, plus the class groups beating their national trend there season to date).

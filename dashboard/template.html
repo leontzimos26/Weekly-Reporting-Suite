@@ -51,6 +51,7 @@ table.t.fc td, table.t.fc th { white-space: nowrap }
 .chart g:hover path { opacity: .8 }
 h3.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 14px 16px 6px }
 table.t.asr td.flag { font-weight: 700 }
+table.t tr.brand td { color: var(--muted); font-size: 12px }
 table.t.asr tr.total td:not(.first) { position: static }
 table.t.asr tr.total td.first { top: auto }
 .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff }
@@ -865,6 +866,15 @@ const FF_COLS = [
   { grp: "Fulfilment units", id: "ffp_ly", label: "% of demand LY", f: a => div(ffLY(a), g(a, "dem_ly")), t: "pct", ly: 1 },
   { grp: "Fulfilment units", id: "ffp", label: "% of demand TY", f: a => div(ffTY(a), g(a, "dem")), t: "pct" },
 ];
+// Stock to sales: share of total stock (SOH at cost) vs share of total sales $ for the period; alignment = stock % - sales %.
+let SS_TOT = { wac: 0, s: 0 };
+const ssStock = a => div(a.wac, SS_TOT.wac), ssSales = a => div(g(a, "s"), SS_TOT.s);
+const SS_COLS = [
+  { grp: "Stock to sales", id: "ss_st", label: "% of stock", f: ssStock, t: "pct" },
+  { grp: "Stock to sales", id: "ss_sa", label: "% of sales", f: ssSales, t: "pct" },
+  { grp: "Stock to sales", id: "ss_al", label: "Alignment", f: a => dif(ssStock(a), ssSales(a)), t: "pts", c: -1 },
+  { grp: "Stock to sales", id: "ss_ix", label: "Stock:sales index", f: a => { const x = ssStock(a), y = ssSales(a); return x === null || !y ? null : x / y; }, t: "dec" },
+];
 const storeFilterOn = () => FILTERS.some(f => f.ent === "loc" && sel[f.key]);
 const AGED_COLS = [
   { grp: "Aged stock > 6 mths", id: "aged", label: "SOH cost", f: a => a.aged ?? null, t: "$" },
@@ -875,7 +885,7 @@ function aggregate(page, view) {
   const acc = new Float64Array((G + 1) * NM), wacc = new Float64Array((G + 1) * NW);
   const { loc, cg, brand, pt, ncv, n } = F; const mets = F.mets;
   const mc = masks.cg, ml = masks.loc, mb = masks.brand, mp = masks.pt, mn = masks.ncv;
-  const dimArr = F[page.dim];
+  const dimArr = page.dimArr || F[page.dim];
   const keep = new Int32Array(n); let k = 0;
   for (let i = 0; i < n; i++) if (mc[cg[i]] && ml[loc[i]] && mb[brand[i]] && mp[pt[i]] && mn[ncv[i]]) keep[k++] = i;
   for (let j = 0; j < NM; j++) {
@@ -1713,7 +1723,9 @@ function renderPage() {
     }
     total.aged = ta; total.swac = tw;
   }
+  SS_TOT = { wac: total.wac, s: g(total, "s") };
   let cols = tyOnly ? COLS.filter(c => !c.ly && !/_vp?$/.test(c.id)) : hideLY ? COLS.filter(c => !c.ly) : COLS;
+  if (["location", "brand", "ncv", "product-type"].includes(page.id)) cols = [...cols, ...SS_COLS];
   if (showAged) cols = [...cols, ...AGED_COLS];
   if (view.extraCols) { const x = view.extraCols(); cols = [...x.filter(c => !(hideLY && c.ly)), ...cols]; }
   const col = cols.find(c => c.id === st.sort) || (view.extraCols || (() => []))().find(c => c.id === st.sort) || COLS.find(c => c.id === st.sort) || COLS.find(c => c.id === "s");
@@ -1723,13 +1735,21 @@ function renderPage() {
   const q = st.q.trim().toLowerCase();
   const leaves = q ? rows.filter(r => r.label.toLowerCase().includes(q)) : rows;
   const tree = view.levels && st.subs;
-  const shown = tree ? treeRows(leaves, view.levels, sortFn, st.collapsed) : leaves;
+  let shown = tree ? treeRows(leaves, view.levels, sortFn, st.collapsed) : leaves;
+  const SB = SUB_BY[page.id], brandable = SB && (!SB.view || SB.view === view.id) && !view.lookup();
+  if (brandable && st.brands) {
+    const by = subRows(page.dim, SB.child, SB.names), out = [];
+    for (const r of shown) { out.push(r); if (r.sub) continue; const l = by.get(r.g); if (l) l.slice().sort(sortFn).forEach(b => out.push({ label: b.label, a: b.a, brand: true, depth: (r.depth || 0) + 1 })); }
+    shown = out;
+  }
+  const brandSeg = brandable ? `<span class="seg" role="group" aria-label="Show ${SB.label} underneath" title="List ${SB.label} under each ${esc(view.label.toLowerCase())} that has more than one"><button data-brands="1" aria-pressed="${!!st.brands}">Show ${SB.label}</button><button data-brands="0" aria-pressed="${!st.brands}">Hide ${SB.label}</button></span>` : "";
   const viewSeg = page.views.length > 1 ? `<label class="note" for="viewSel">Rows by</label><span class="seg" role="group" aria-label="Rows by">${page.views.map(v => `<button data-view="${v.id}" aria-pressed="${v.id === view.id}">${esc(v.label)}</button>`).join("")}</span>` : "";
   const sw = view.swatch;
-  lastTable = { cols: cols, first: view.label, rows: shown.map(r => ["  ".repeat(r.depth || 0) + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]), total: ["Total", ...cols.map(c => c.f(total))], kinds: shown.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") };
+  lastTable = { cols: cols, first: view.label, rows: shown.map(r => ["  ".repeat(r.depth || 0) + (r.brand ? "· " : "") + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]), total: ["Total", ...cols.map(c => c.f(total))], kinds: shown.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") };
   const subSeg = view.levels ? `<span class="seg" role="group" aria-label="Subtotals" title="Subtotal by ${esc(view.levelNames)}"><button data-subs="1" aria-pressed="${!!st.subs}">Subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Flat</button></span>` : "";
   const rowHtml = r => {
     const pad = `style="padding-left:${8 + (r.depth || 0) * 16}px"`;
+    if (r.brand) return `<tr class="brand"><td class="first" ${pad} title="${esc(r.label)}">${esc(r.label)}</td>${cellsHtml(cols, r.a)}</tr>`;
     if (r.sub) return `<tr class="sub d${r.depth}" data-path="${esc(r.path)}"><td class="first" ${pad} title="${esc(r.label)}"><button class="tog" aria-expanded="${r.open}" aria-label="${r.open ? "Collapse" : "Expand"} ${esc(r.label)}">${r.open ? "▾" : "▸"}</button>${esc(r.label)} <span class="cnt">${r.n}</span></td>${cellsHtml(cols, r.a)}</tr>`;
     return `<tr><td class="first" ${tree ? pad : ""} title="${esc(r.label)}">${sw ? swatchFor(r.label) : ""}${esc(r.label)}</td>${cellsHtml(cols, r.a)}</tr>`;
   };
@@ -1737,7 +1757,7 @@ function renderPage() {
     <div class="toolbar"><h2>By ${esc(view.label.toLowerCase())}</h2>${viewSeg}
       <input type="search" id="q" placeholder="Find ${esc(view.label.toLowerCase())}" value="${esc(st.q)}" aria-label="Find a row">
       <span class="spacer"></span>
-      ${subSeg}${perSeg()}${tyOnly ? "" : `<span class="seg" role="group" aria-label="Last year columns"><button data-ly="0" aria-pressed="${!hideLY}">Show LY</button><button data-ly="1" aria-pressed="${hideLY}">Hide LY</button></span>`}${unitSeg()}
+      ${brandSeg}${subSeg}${perSeg()}${tyOnly ? "" : `<span class="seg" role="group" aria-label="Last year columns"><button data-ly="0" aria-pressed="${!hideLY}">Show LY</button><button data-ly="1" aria-pressed="${hideLY}">Hide LY</button></span>`}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}
       <span class="note">${leaves.length} of ${rows.length} rows${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : ". Aged stock shows in the Colour and Full price / clearance views") : ""}</span></div>
     <div class="tscroll"><table class="t">${headerHtml(cols, view.label, st)}<tbody>
@@ -1749,6 +1769,17 @@ function renderPage() {
   wireTable(st);
 }
 
+// Breakdown rows: a child dimension listed under each parent row (class group > brand, product type > brand,
+// brand > product type). Only parents with 2+ children get child rows.
+const SUB_BY = { merchandise: { view: "cg", child: "brand", names: () => BRANDS, label: "brands" }, "product-type": { child: "brand", names: () => BRANDS, label: "brands" }, brand: { child: "pt", names: () => PTS, label: "product types" } };
+function subRows(parentDim, childDim, childNames) {
+  const P = F[parentDim], Ch = F[childDim], CN = childNames(), n = F.n, ids = new Map(), arr = new Int32Array(n), names = [], meta = [];
+  for (let i = 0; i < n; i++) { const k = P[i] * 65536 + Ch[i]; let d = ids.get(k); if (d === undefined) { d = names.length; ids.set(k, d); names.push(CN[Ch[i]]); meta.push(P[i]); } arr[i] = d; }
+  const R = aggregate({ dim: parentDim, dimArr: arr }, { lookup: () => null, names: () => names });
+  const by = new Map(); for (const r of R.rows) { const c = meta[r.g]; if (!by.has(c)) by.set(c, []); by.get(c).push(r); }
+  for (const [c, l] of by) if (l.length < 2) by.delete(c);
+  return by;
+}
 function renderStyles(page, st, main) {
   const { rows, total, universe } = topStyles(st);
   const col = STYLE_COLS.find(c => c.id === st.sort) || STYLE_COLS.find(c => c.id === "s");
@@ -1790,6 +1821,7 @@ function defsHtml() {
   return `<details class="defs"><summary>How the numbers are worked out</summary><ul>
     <li>Use the Week / HTD switch to choose the period. Week is the week just finished; HTD (half to date) is season to date. LY is the same period last year. Stock on hand is always the closing position.</li>
     <li>Sell-thru = sales units ÷ (sales units + closing SOH units) for the chosen period, using wholesale class groups only (MEBs and National Brand). Concessions hold no stock data, so they are never part of a quoted sell-thru, including totals, subtotals and Top 100. A row that is all concession shows –.</li>
+    <li>Stock to sales: % of stock = the row's SOH at cost ÷ total SOH at cost; % of sales = the row's sales $ ÷ total sales $ for the chosen period. Alignment = % of stock − % of sales (positive, in red, means more stock than its share of sales: overstocked; negative means understocked). Index = % of stock ÷ % of sales (1.0 = aligned). Concessions hold no stock, so they show 0% of stock.</li>
     <li>Fulfilment units = demand units − sales units, for the chosen period. % of demand = fulfilment units ÷ demand units. Shown on the Location page's Fulfilment type view, ranked by fulfilment units.</li>
     <li>NCV: No NCV is full price; any NCV colour is clearance, and each colour is a clearance cycle (when clearance was taken). The NCV page shows this year only, because last year's sales sit under this year's NCV labels.</li>
     <li>Aged stock = SOH at cost aged over 6 months (Aged >6Mth SOH WAC $), from the style extract. % of SOH cost uses the style extract's SOH cost. It is national, so it shows only when no store filter is on, and only by colour or full price / clearance (the style extract has no NCV month).</li>
@@ -1806,6 +1838,7 @@ function defsHtml() {
 
 function wireTable(st) {
   $$("thead tr.c th").forEach(th => th.onclick = () => { const k = th.dataset.sort; if (st.sort === k) st.dir = -st.dir; else { st.sort = k; st.dir = k === "label" ? 1 : -1; } renderPage(); });
+  $$("[data-brands]").forEach(b => b.onclick = () => { st.brands = b.dataset.brands === "1"; renderPage(); });
   $$("[data-view]").forEach(b => b.onclick = () => {
     st.view = b.dataset.view; st.q = ""; st.collapsed.clear();
     const v = current.views.find(x => x.id === st.view);

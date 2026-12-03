@@ -26,11 +26,13 @@ and this repository is public.
 
 | Page | Rows by |
 | --- | --- |
+| Executive summary | Highlights, alerts and top / bottom 5 locations, product types and brands. Filters: TPC, category, merchandise mix |
 | Product type | Product type |
 | Brand | Brand |
 | NCV cycle colour | Full price (No NCV) vs clearance (NCV colours), by colour or full cycle. This year only, with aged stock |
 | Location | Location subtotalled by store type (B&M etc.) then region; by region; or stores listed under cluster, store type, DJ index or fulfilment type. Fulfilment type adds fulfilment units (demand − sales) and % of demand, ranked by fulfilment units |
 | Merchandise | Class group subtotalled by TPC, merchandise mix and category; or TPC, major category, category, merchandise mix |
+| Top 10 styles | Cards for the top 10 styles with a "Find on Myer" search link (style code + supplier colour) |
 | Top 100 styles | Style (this year only), ranked by sales $, units or 2nd GP $ for the chosen period |
 
 Filters across the top of every page: TPC, major category, category, class group and
@@ -64,3 +66,12 @@ Merchandise and NCV pages; click a subtotal row to collapse it.
 - NCV: No NCV = full price; any NCV colour = clearance, each colour a clearance cycle.
 - Aged stock = `Aged >6Mth SOH WAC $` from the style extract, national only, by NCV colour.
 - The Top 100 page uses the style extract, which has no location, so store and NCV cycle filters are hidden there.
+
+### Export
+
+Every page has **Export to Excel** (a formatted .xls of the page as filtered, with number
+formats, subtotal shading and frozen headers) and **Print / PDF** (landscape print layout; pick
+"Save as PDF" in the print dialog). Both work from the HTML file or a hosted copy; the claude.ai
+preview blocks downloads and printing.
+
+The Myer Group logo is in `dashboard/assets/` and is embedded into the built page.

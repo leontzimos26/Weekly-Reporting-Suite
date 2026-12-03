@@ -59,7 +59,7 @@ nav.tabs a:focus-visible, button:focus-visible, input:focus-visible, select:focu
 .pop .count { color: var(--muted); font-size: 12px }
 
 main { padding-block: 4px 40px; display: grid; gap: 14px }
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0 }
 .kpi .k { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600 }
 .kpi .val { font: 600 22px/1.2 var(--font-data); font-variant-numeric: tabular-nums }
@@ -479,14 +479,17 @@ function kpiHtml(t, tyOnly) {
       tile("SOH at cost", fmtBig(t.wac, "$"), `${fmtBig(t.sohu)} units`),
     ].join("")}</section>`;
   }
-  const vp = (ty, ly) => { const v = varp(ty, ly); return `<span class="${cls(v)}">${pctTxt(v)}</span> vs LY`; };
+  const vp = (ty, ly, typ) => { const v = varp(ty, ly); return `<span class="${cls(v)}">${pctTxt(v)}</span> vs LY ${fmtBig(ly, typ)}`; };
   const su = g(t, "su"), s = g(t, "s");
   return `<section class="kpis" aria-label="Totals for the current filters">${[
-    tile("Sales $", fmtBig(s, "$"), vp(s, g(t, "s_ly"))),
-    tile("Sales units", fmtBig(su), `${vp(su, g(t, "su_ly"))} · ST ${fmt(stTY(t), "pct")}`),
-    tile("Markdown %", fmt(div(g(t, "md"), s), "pct"), `vs ${fmt(div(g(t, "md_ly"), g(t, "s_ly")), "pct")} LY`),
-    tile("2nd GP $", fmtBig(g(t, "gp"), "$"), `${vp(g(t, "gp"), g(t, "gp_ly"))} · GP ${fmt(div(g(t, "gp"), s), "pct")} vs ${fmt(div(g(t, "gp_ly"), g(t, "s_ly")), "pct")}`),
-    tile("SOH at cost", fmtBig(t.wac, "$"), `${vp(t.wac, t.wac_ly)} · ${fmtBig(t.sohu)} units`),
+    tile("Sales $", fmtBig(s, "$"), vp(s, g(t, "s_ly"), "$")),
+    tile("Sales units", fmtBig(su), vp(su, g(t, "su_ly"))),
+    tile("Sell-thru (wholesale)", fmt(stTY(t), "pct"), `vs LY ${fmt(stLY(t), "pct")}`),
+    tile("Markdown %", fmt(div(g(t, "md"), s), "pct"), `vs LY ${fmt(div(g(t, "md_ly"), g(t, "s_ly")), "pct")}`),
+    tile("2nd GP $", fmtBig(g(t, "gp"), "$"), vp(g(t, "gp"), g(t, "gp_ly"), "$")),
+    tile("GP %", fmt(div(g(t, "gp"), s), "pct"), `vs LY ${fmt(div(g(t, "gp_ly"), g(t, "s_ly")), "pct")}`),
+    tile("SOH at cost", fmtBig(t.wac, "$"), vp(t.wac, t.wac_ly, "$")),
+    tile("SOH units", fmtBig(t.sohu), vp(t.sohu, t.sohu_ly)),
   ].join("")}</section>`;
 }
 const perSeg = () => `<span class="seg" role="group" aria-label="Period"><button data-per="wk" aria-pressed="${per === "wk"}">Week</button><button data-per="htd" aria-pressed="${per === "htd"}">HTD</button></span>`;

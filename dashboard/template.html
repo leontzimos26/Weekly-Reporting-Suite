@@ -9,18 +9,18 @@
 :root {
   --bg: #f3f5f6; --surface: #ffffff; --surface-2: #eef2f3; --ink: #17222b; --muted: #5a6975;
   --line: #d9e0e4; --accent: #0b6e69; --accent-soft: #dcefed; --good: #1b7a3d; --bad: #b4342b;
-  --total: #e7f0ef; --shadow: 0 1px 2px rgba(20,40,50,.06), 0 4px 14px rgba(20,40,50,.05);
+  --total: #e7f0ef; --sub1: #f0f5f4; --sub2: #f7f9f9; --shadow: 0 1px 2px rgba(20,40,50,.06), 0 4px 14px rgba(20,40,50,.05);
   --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --font-data: "IBM Plex Sans Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0e1418; --surface: #151d22; --surface-2: #1b252b; --ink: #e4eaee; --muted: #93a2ad;
   --line: #27333a; --accent: #4cbdb4; --accent-soft: #173533; --good: #5cc785; --bad: #ff8277;
-  --total: #18302e; --shadow: none; color-scheme: dark } }
+  --total: #18302e; --sub1: #172623; --sub2: #161f22; --shadow: none; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0e1418; --surface: #151d22; --surface-2: #1b252b; --ink: #e4eaee; --muted: #93a2ad;
   --line: #27333a; --accent: #4cbdb4; --accent-soft: #173533; --good: #5cc785; --bad: #ff8277;
-  --total: #18302e; --shadow: none; color-scheme: dark }
+  --total: #18302e; --sub1: #172623; --sub2: #161f22; --shadow: none; color-scheme: dark }
 * { box-sizing: border-box }
 html, body { margin: 0 }
 body { background: var(--bg); color: var(--ink); font: 14px/1.4 var(--font); }
@@ -59,7 +59,7 @@ nav.tabs a:focus-visible, button:focus-visible, input:focus-visible, select:focu
 .pop .count { color: var(--muted); font-size: 12px }
 
 main { padding-block: 4px 40px; display: grid; gap: 14px }
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0 }
 .kpi .k { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600 }
 .kpi .val { font: 600 22px/1.2 var(--font-data); font-variant-numeric: tabular-nums }
@@ -95,6 +95,13 @@ table.t td.gs, table.t th.gs { border-left: 1px solid var(--line) }
 table.t tr.total td { position: sticky; top: 56px; background: var(--total); font-weight: 600; z-index: 1 }
 table.t tr.total td.first { z-index: 2; background: var(--total) }
 table.t tbody tr:not(.total):hover td { background: var(--surface-2) }
+table.t tr.sub { cursor: pointer }
+table.t tr.sub td { font-weight: 600; background: var(--sub1) }
+table.t tr.sub.d1 td, table.t tr.sub.d2 td { background: var(--sub2) }
+table.t tr.sub.d2 td { font-weight: 500 }
+table.t tr.sub:hover td { background: var(--accent-soft) }
+.tog { font: inherit; background: none; border: 0; padding: 0 6px 0 0; color: var(--accent); cursor: pointer; width: 18px }
+.cnt { color: var(--muted); font-weight: 400; font-size: 11.5px; margin-left: 4px }
 table.t td.txt { text-align: left; max-width: 320px; overflow: hidden; text-overflow: ellipsis }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 1px solid var(--line) }
 .empty { padding: 40px 16px; text-align: center; color: var(--muted) }
@@ -157,9 +164,11 @@ const FILTERS = [
   { key: "loc", label: "Location", group: "Store", ent: "loc", get: i => LOCS[i].id + " " + LOCS[i].name },
   { key: "brand", label: "Brand", group: "Product", ent: "brand", get: i => BRANDS[i] },
   { key: "pt", label: "Product type", group: "Product", ent: "pt", get: i => PTS[i] },
+  { key: "price", label: "Full price / clearance", group: "Product", ent: "colour", get: i => priceStatus(COLOURS[i]) },
   { key: "colour", label: "NCV colour", group: "Product", ent: "colour", get: i => COLOURS[i] },
   { key: "ncv", label: "NCV cycle", group: "Product", ent: "ncv", get: i => NCVS[i].name },
 ];
+function priceStatus(colour) { return colour === "No NCV" ? "Full price" : "Clearance"; }
 const ENT_SIZE = { cg: CGS.length, loc: LOCS.length, brand: BRANDS.length, pt: PTS.length, colour: COLOURS.length, ncv: NCVS.length };
 const sel = {}; // key -> Set of values, absent = all
 let masks = {};
@@ -191,16 +200,25 @@ function optionsFor(f) {
 const PAGES = [
   { id: "product-type", label: "Product type", dim: "pt", views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS }] },
   { id: "brand", label: "Brand", dim: "brand", views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS }] },
-  { id: "ncv", label: "NCV cycle colour", dim: "ncv", views: [
-      { id: "colour", label: "Colour", lookup: () => Int32Array.from(NCVS, n => n.colour), names: () => COLOURS, swatch: true },
-      { id: "cycle", label: "Cycle", lookup: () => null, names: () => NCVS.map(n => n.name), swatch: true }] },
+  { id: "ncv", label: "NCV cycle colour", dim: "ncv", tyOnly: true, aged: true, views: [
+      { id: "colour", label: "Colour", lookup: () => Int32Array.from(NCVS, n => n.colour), names: () => COLOURS, swatch: true, agedKey: c => c,
+        levels: [i => priceStatus(COLOURS[i])], levelNames: "full price and clearance" },
+      { id: "cycle", label: "Cycle", lookup: () => null, names: () => NCVS.map(n => n.name), swatch: true,
+        levels: [i => priceStatus(COLOURS[NCVS[i].colour]), i => COLOURS[NCVS[i].colour]], levelNames: "full price / clearance, then colour" },
+      { id: "price", label: "Full price / clearance", lookup: () => Int32Array.from(NCVS, n => priceStatus(COLOURS[n.colour]) === "Full price" ? 0 : 1), names: () => ["Full price", "Clearance"], agedKey: c => priceStatus(COLOURS[c]) === "Full price" ? 0 : 1 }] },
   { id: "location", label: "Location", dim: "loc", views: ["loc:Location", "region:Region", "cluster:Store cluster", "type:Store type", "dj:David Jones index", "fulfil:Fulfilment type"].map(s => {
       const [id, label] = s.split(":");
-      if (id === "loc") return { id, label, lookup: () => null, names: () => LOCS.map(l => l.name + " (" + l.id + ")") };
-      return groupView(id, label, LOCS, l => l[id]); }) },
-  { id: "merchandise", label: "Merchandise", dim: "cg", views: ["tpc:TPC", "mcat:Major category", "cat:Category", "cg:Class group", "mix:Merchandise mix"].map(s => {
+      if (id === "loc") return { id, label, lookup: () => null, names: () => LOCS.map(l => l.name + " (" + l.id + ")"),
+        levels: [i => STORE_TYPE[LOCS[i].type] || LOCS[i].type, i => LOCS[i].region], levelNames: "store type and region" };
+      if (id === "region") return groupView(id, label, LOCS, l => l[id]);
+      // cluster / store type / DJ index / fulfilment: grouped, with the stores listed underneath
+      const attr = id === "type" ? (i => STORE_TYPE[LOCS[i].type] || LOCS[i].type) : (i => LOCS[i][id]);
+      return { id, label, lookup: () => null, names: () => LOCS.map(l => l.name + " (" + l.id + ")"),
+        levels: [attr], levelNames: label.toLowerCase(), ...(id === "fulfil" ? { extraCols: () => FF_COLS, defaultSort: "ff" } : {}) }; }) },
+  { id: "merchandise", label: "Merchandise", dim: "cg", views: ["cg:Class group", "tpc:TPC", "mcat:Major category", "cat:Category", "mix:Merchandise mix"].map(s => {
       const [id, label] = s.split(":");
-      if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")") };
+      if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")"),
+        levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
       return groupView(id, label, CGS, c => c[id]); }) },
   { id: "top-styles", label: "Top 100 styles", styles: true },
 ];
@@ -209,15 +227,44 @@ function groupView(id, label, arr, fn) {
   const build = () => { if (cache) return cache; const names = [...new Set(arr.map(fn))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); const ix = new Map(names.map((n, i) => [n, i])); cache = { names, lookup: Int32Array.from(arr, x => ix.get(fn(x))) }; return cache; };
   return { id, label, lookup: () => build().lookup, names: () => build().names };
 }
-const pageState = Object.fromEntries(PAGES.map(p => [p.id, { view: p.views ? p.views[0].id : null, sort: "s", dir: -1, q: "" }]));
+const pageState = Object.fromEntries(PAGES.map(p => [p.id, { view: p.views ? p.views[0].id : null, sort: "s", dir: -1, q: "", subs: true, collapsed: new Set() }]));
 pageState["top-styles"].sort = "s"; pageState["top-styles"].rank = "s"; pageState["top-styles"].topN = 100;
 let unit = "$"; // "$" or "$000"
 let current = PAGES[0];
 
 // ---------- aggregation ----------
+// Sell-through only ever uses wholesale class groups (MEBs, National Brand): concessions carry no stock data.
+const WHOLESALE_MIX = new Set(["MEBs", "National Brand"]);
+const WS_CG = Uint8Array.from(CGS, c => WHOLESALE_MIX.has(c.mix) ? 1 : 0);
+const WS_KEYS = ["su", "su_ly", "su_h", "su_h_ly", "sohu", "sohu_ly"];
+const WSI = WS_KEYS.map(k => MI[k]); const NW = WSI.length;
+// Aged stock (>6 months, at cost) by NCV colour from the style extract. National: store filters can't apply.
+function agedByColour() {
+  const A = META.aged, out = new Float64Array(COLOURS.length * 2);
+  for (let i = 0; i < A.cg.length; i++) {
+    if (!(masks.cg[A.cg[i]] && masks.brand[A.brand[i]] && masks.pt[A.pt[i]] && masks.colour[A.colour[i]])) continue;
+    out[A.colour[i] * 2] += A.aged[i]; out[A.colour[i] * 2 + 1] += A.wac[i];
+  }
+  return out;
+}
+// Fulfilment units = demand units - sales units (Fulfilment type view on the Location page)
+const ffTY = a => g(a, "dem") - g(a, "su"), ffLY = a => g(a, "dem_ly") - g(a, "su_ly");
+const FF_COLS = [
+  { grp: "Fulfilment units", id: "ff_ly", label: "LY", f: ffLY, t: "int", ly: 1 },
+  { grp: "Fulfilment units", id: "ff", label: "TY", f: ffTY, t: "int" },
+  { grp: "Fulfilment units", id: "ff_v", label: "Var", f: a => ffTY(a) - ffLY(a), t: "int", c: 1 },
+  { grp: "Fulfilment units", id: "ff_vp", label: "Var %", f: a => varp(ffTY(a), ffLY(a)), t: "pct", c: 1 },
+  { grp: "Fulfilment units", id: "ffp_ly", label: "% of demand LY", f: a => div(ffLY(a), g(a, "dem_ly")), t: "pct", ly: 1 },
+  { grp: "Fulfilment units", id: "ffp", label: "% of demand TY", f: a => div(ffTY(a), g(a, "dem")), t: "pct" },
+];
+const storeFilterOn = () => FILTERS.some(f => f.ent === "loc" && sel[f.key]);
+const AGED_COLS = [
+  { grp: "Aged stock > 6 mths", id: "aged", label: "SOH cost", f: a => a.aged ?? null, t: "$" },
+  { grp: "Aged stock > 6 mths", id: "agedp", label: "% of SOH cost", f: a => div(a.aged ?? 0, a.swac ?? 0), t: "pct" },
+];
 function aggregate(page, view) {
   const lookup = view.lookup(); const names = view.names(); const G = names.length;
-  const acc = new Float64Array((G + 1) * NM);
+  const acc = new Float64Array((G + 1) * NM), wacc = new Float64Array((G + 1) * NW);
   const { loc, cg, brand, pt, ncv, n } = F; const mets = F.mets;
   const mc = masks.cg, ml = masks.loc, mb = masks.brand, mp = masks.pt, mn = masks.ncv;
   const dimArr = F[page.dim];
@@ -227,53 +274,83 @@ function aggregate(page, view) {
     const col = mets[j];
     for (let r = 0; r < k; r++) { const i = keep[r]; const d = dimArr[i]; const g = lookup ? lookup[d] : d; acc[g * NM + j] += col[i]; }
   }
-  const rows = [];
-  const tot = new Float64Array(NM);
-  for (let g = 0; g < G; g++) {
-    const v = acc.subarray(g * NM, g * NM + NM); let nz = false;
-    for (let j = 0; j < NM; j++) { if (v[j] !== 0) nz = true; tot[j] += v[j]; }
-    if (nz) rows.push({ label: names[g], g, a: toObj(v) });
+  for (let w = 0; w < NW; w++) {
+    const col = mets[WSI[w]];
+    for (let r = 0; r < k; r++) { const i = keep[r]; if (!WS_CG[cg[i]]) continue; const d = dimArr[i]; const g = lookup ? lookup[d] : d; wacc[g * NW + w] += col[i]; }
   }
-  return { rows, total: toObj(tot) };
+  const rows = [];
+  const tot = new Float64Array(NM), wtot = new Float64Array(NW);
+  for (let g = 0; g < G; g++) {
+    const v = acc.subarray(g * NM, g * NM + NM), wv = wacc.subarray(g * NW, g * NW + NW); let nz = false;
+    for (let j = 0; j < NM; j++) { if (v[j] !== 0) nz = true; tot[j] += v[j]; }
+    for (let w = 0; w < NW; w++) wtot[w] += wv[w];
+    if (nz) rows.push({ label: names[g], g, a: toObj(v, wv) });
+  }
+  return { rows, total: toObj(tot, wtot) };
 }
 const SCALE = META.scale;
-function toObj(v) { const o = {}; for (let j = 0; j < NM; j++) o[M[j]] = v[j] / SCALE[j]; return o; }
+function toObj(v, wv) { const o = {}; for (let j = 0; j < NM; j++) o[M[j]] = v[j] / SCALE[j]; for (let w = 0; w < NW; w++) o["w_" + WS_KEYS[w]] = wv[w]; return o; }
+
+// Subtotals: group leaf rows by each level in turn; subtotal rows can be collapsed.
+function addInto(t, a) { for (const key in a) t[key] = (t[key] || 0) + a[key]; }
+function treeRows(rows, levels, sortFn, collapsed) {
+  const out = [];
+  (function rec(items, depth, path) {
+    if (depth === levels.length) { items.sort(sortFn); for (const r of items) out.push({ ...r, depth }); return; }
+    const groups = new Map();
+    for (const r of items) { const key = levels[depth](r.g); if (!groups.has(key)) groups.set(key, []); groups.get(key).push(r); }
+    const subs = [...groups].map(([label, its]) => { const a = {}; its.forEach(r => addInto(a, r.a)); return { label, a, its }; });
+    subs.sort(sortFn);
+    for (const s of subs) {
+      const p = path + "|" + s.label; const open = !collapsed.has(p);
+      out.push({ label: s.label, a: s.a, depth, sub: true, path: p, open, n: s.its.length });
+      if (open) rec(s.its, depth + 1, p);
+    }
+  })(rows, 0, "");
+  return out;
+}
+const STORE_TYPE = { "BNM STORES": "B&M stores", "WAREHOUSES": "Warehouses", "ONLINE STORE": "Online stores", "X DOCK": "X-dock" };
 
 const div = (a, b) => (b === 0 || !isFinite(b)) ? null : a / b;
 const varp = (ty, ly) => (ly === 0) ? null : (ty - ly) / Math.abs(ly);
 // Week / HTD toggle: each generic metric name maps to the matching source column for the period.
 let per = "wk";
+let hideLY = false;
 const PK = {
-  wk: { su: "su", su_ly: "su_ly", s: "s", s_ly: "s_ly", md: "md", gp: "gp", gp_ly: "gp_ly" },
-  htd: { su: "su_h", su_ly: "su_h_ly", s: "sh", s_ly: "sh_ly", md: "mdh", gp: "gp_h", gp_ly: "gp_h_ly" },
+  wk: { dem: "dem", dem_ly: "dem_ly", su: "su", su_ly: "su_ly", s: "s", s_ly: "s_ly", md: "md", md_ly: "md_ly", gp: "gp", gp_ly: "gp_ly", wsu: "w_su", wsu_ly: "w_su_ly" },
+  htd: { dem: "dem_h", dem_ly: "dem_h_ly", su: "su_h", su_ly: "su_h_ly", s: "sh", s_ly: "sh_ly", md: "mdh", md_ly: "mdh_ly", gp: "gp_h", gp_ly: "gp_h_ly", wsu: "w_su_h", wsu_ly: "w_su_h_ly" },
 };
-const SK = { wk: { su: "su", s: "s", md: "md", gp: "gp" }, htd: { su: "suh", s: "sh", md: "mdh", gp: "gph" } };
+const SK = { wk: { su: "su", s: "s", md: "md", gp: "gp", wsu: "wsu" }, htd: { su: "suh", s: "sh", md: "mdh", gp: "gph", wsu: "wsuh" } };
 const g = (a, k) => a[PK[per][k]];
+const stTY = a => div(g(a, "wsu"), g(a, "wsu") + a.w_sohu);
+const stLY = a => div(g(a, "wsu_ly"), g(a, "wsu_ly") + a.w_sohu_ly);
 const COLS = [
-  { grp: "Sales units", id: "su_ly", label: "LY", f: a => g(a, "su_ly"), t: "int" },
-  { grp: "Sales units", id: "st_ly", label: "Sell-thru LY", f: a => div(g(a, "su_ly"), g(a, "su_ly") + a.sohu_ly), t: "pct" },
+  { grp: "Sales units", id: "su_ly", label: "LY", f: a => g(a, "su_ly"), t: "int", ly: 1 },
+  { grp: "Sales units", id: "st_ly", label: "Sell-thru LY", f: a => stLY(a), t: "pct", ly: 1 },
   { grp: "Sales units", id: "su", label: "TY", f: a => g(a, "su"), t: "int" },
-  { grp: "Sales units", id: "st", label: "Sell-thru TY", f: a => div(g(a, "su"), g(a, "su") + a.sohu), t: "pct" },
+  { grp: "Sales units", id: "st", label: "Sell-thru TY", f: a => stTY(a), t: "pct" },
   { grp: "Sales units", id: "su_v", label: "Var", f: a => g(a, "su") - g(a, "su_ly"), t: "int", c: 1 },
   { grp: "Sales units", id: "su_vp", label: "Var %", f: a => varp(g(a, "su"), g(a, "su_ly")), t: "pct", c: 1 },
-  { grp: "Sales $", id: "s_ly", label: "LY", f: a => g(a, "s_ly"), t: "$" },
+  { grp: "Sales $", id: "s_ly", label: "LY", f: a => g(a, "s_ly"), t: "$", ly: 1 },
   { grp: "Sales $", id: "s", label: "TY", f: a => g(a, "s"), t: "$" },
   { grp: "Sales $", id: "s_v", label: "Var", f: a => g(a, "s") - g(a, "s_ly"), t: "$", c: 1 },
   { grp: "Sales $", id: "s_vp", label: "Var %", f: a => varp(g(a, "s"), g(a, "s_ly")), t: "pct", c: 1 },
-  { grp: "Markdown", id: "md", label: "MD $", f: a => g(a, "md"), t: "$" },
-  { grp: "Markdown", id: "mdp", label: "MD %", f: a => div(g(a, "md"), g(a, "s")), t: "pct" },
-  { grp: "2nd GP $", id: "gp_ly", label: "LY", f: a => g(a, "gp_ly"), t: "$" },
+  { grp: "Markdown", id: "mdp", label: "MD % TY", f: a => div(g(a, "md"), g(a, "s")), t: "pct" },
+  { grp: "Markdown", id: "mdp_ly", label: "MD % LY", f: a => div(g(a, "md_ly"), g(a, "s_ly")), t: "pct", ly: 1 },
+  { grp: "2nd GP $", id: "gp_ly", label: "LY", f: a => g(a, "gp_ly"), t: "$", ly: 1 },
   { grp: "2nd GP $", id: "gp", label: "TY", f: a => g(a, "gp"), t: "$" },
   { grp: "2nd GP $", id: "gp_v", label: "Var", f: a => g(a, "gp") - g(a, "gp_ly"), t: "$", c: 1 },
   { grp: "2nd GP $", id: "gp_vp", label: "Var %", f: a => varp(g(a, "gp"), g(a, "gp_ly")), t: "pct", c: 1 },
   { grp: "2nd GP $", id: "gpp", label: "GP % TY", f: a => div(g(a, "gp"), g(a, "s")), t: "pct" },
-  { grp: "2nd GP $", id: "gpp_ly", label: "GP % LY", f: a => div(g(a, "gp_ly"), g(a, "s_ly")), t: "pct" },
-  { grp: "SOH at cost", id: "wac_ly", label: "LY", f: a => a.wac_ly, t: "$" },
+  { grp: "2nd GP $", id: "gpp_ly", label: "GP % LY", f: a => div(g(a, "gp_ly"), g(a, "s_ly")), t: "pct", ly: 1 },
+  { grp: "SOH at cost", id: "wac_ly", label: "LY", f: a => a.wac_ly, t: "$", ly: 1 },
   { grp: "SOH at cost", id: "wac", label: "TY", f: a => a.wac, t: "$" },
   { grp: "SOH at cost", id: "wac_v", label: "Var", f: a => a.wac - a.wac_ly, t: "$" },
-  { grp: "SOH units", id: "sohu_ly", label: "LY", f: a => a.sohu_ly, t: "int" },
+  { grp: "SOH at cost", id: "wac_vp", label: "Var %", f: a => varp(a.wac, a.wac_ly), t: "pct" },
+  { grp: "SOH units", id: "sohu_ly", label: "LY", f: a => a.sohu_ly, t: "int", ly: 1 },
   { grp: "SOH units", id: "sohu", label: "TY", f: a => a.sohu, t: "int" },
   { grp: "SOH units", id: "sohu_v", label: "Var", f: a => a.sohu - a.sohu_ly, t: "int" },
+  { grp: "SOH units", id: "sohu_vp", label: "Var %", f: a => varp(a.sohu, a.sohu_ly), t: "pct" },
 ];
 const sg = (r, k) => r.a[SK[per][k]];
 const STYLE_COLS = [
@@ -285,9 +362,8 @@ const STYLE_COLS = [
   { grp: "Style", id: "colour", label: "NCV colour", f: r => COLOURS[r.colour], t: "sw", txt: 1 },
   { grp: "Style", id: "pcol", label: "Colour", f: r => S.pcols[r.pcol], t: "txt", txt: 1 },
   { grp: "Sales units", id: "su", label: "TY", f: r => sg(r, "su"), t: "int" },
-  { grp: "Sales units", id: "st", label: "Sell-thru", f: r => div(sg(r, "su"), sg(r, "su") + r.a.sohu), t: "pct" },
+  { grp: "Sales units", id: "st", label: "Sell-thru", f: r => div(sg(r, "wsu"), sg(r, "wsu") + r.a.wsohu), t: "pct" },
   { grp: "Sales $", id: "s", label: "TY", f: r => sg(r, "s"), t: "$" },
-  { grp: "Markdown", id: "md", label: "MD $", f: r => sg(r, "md"), t: "$" },
   { grp: "Markdown", id: "mdp", label: "MD %", f: r => div(sg(r, "md"), sg(r, "s")), t: "pct" },
   { grp: "2nd GP $", id: "gp", label: "GP $", f: r => sg(r, "gp"), t: "$" },
   { grp: "2nd GP $", id: "gpp", label: "GP %", f: r => div(sg(r, "gp"), sg(r, "s")), t: "pct" },
@@ -296,6 +372,7 @@ const STYLE_COLS = [
   { grp: "Stock on hand", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
 ];
 const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr"];
+const STYLE_WS = { wsu: "su", wsuh: "suh", wsohu: "sohu" }; // wholesale-only copies for sell-through
 const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","gph","wac","sohr"]);
 const RANK_BY = [["s","Sales $"],["su","Sales units"],["gp","2nd GP $"]];
 
@@ -305,16 +382,17 @@ function topStyles(st) {
   for (let i = 0; i < S.n; i++) {
     if (!(mc[S.cg[i]] && mb[S.brand[i]] && mp[S.pt[i]] && mco[S.colour[i]])) continue;
     const id = S.style[i]; let r = byStyle.get(id);
-    if (!r) { r = { style: id, desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], a: Object.fromEntries(STYLE_MET.map(k => [k, 0])) }; byStyle.set(id, r); }
+    if (!r) { r = { style: id, desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], a: Object.fromEntries([...STYLE_MET, ...Object.keys(STYLE_WS)].map(k => [k, 0])) }; byStyle.set(id, r); }
     for (const k of STYLE_MET) r.a[k] += STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i];
+    if (WS_CG[S.cg[i]]) for (const k in STYLE_WS) r.a[k] += S[STYLE_WS[k]][i];
   }
   const rk = SK[per][st.rank];
   const all = [...byStyle.values()].filter(r => r.a[rk] !== 0);
   all.sort((x, y) => y.a[rk] - x.a[rk]);
   const top = all.slice(0, st.topN);
   top.forEach((r, i) => r.rank = i + 1);
-  const tot = Object.fromEntries(STYLE_MET.map(k => [k, 0]));
-  for (const r of top) for (const k of STYLE_MET) tot[k] += r.a[k];
+  const tot = {};
+  for (const r of top) addInto(tot, r.a);
   return { rows: top, total: { a: tot }, universe: all.length };
 }
 
@@ -348,11 +426,14 @@ function renderTabs() {
 function renderFilters() {
   const groups = ["Merchandise", "Store", "Product"];
   const anyOn = FILTERS.some(f => sel[f.key]);
-  $("#filters").innerHTML = groups.map(g => `<div class="fgroup"><span class="glabel">${g}</span>${FILTERS.filter(f => f.group === g).map(f => {
-    const s = sel[f.key]; const disabled = current.styles && (f.ent === "loc" || f.key === "ncv");
-    const v = !s ? "All" : s.size === 1 ? [...s][0] : s.size + " selected";
-    return `<button class="fbtn ${s ? "on" : ""}" data-f="${f.key}" ${disabled ? `disabled title="Style data has no location or NCV month detail"` : ""}>${esc(f.label)}: <span class="v">${esc(v)}</span><span class="caret"></span></button>`;
-  }).join("")}</div>`).join("") + (anyOn ? `<button class="reset" id="resetAll">Reset filters</button>` : "");
+  const applies = f => !(current.styles && (f.ent === "loc" || f.key === "ncv"));
+  $("#filters").innerHTML = groups.map(g => {
+    const fs = FILTERS.filter(f => f.group === g && applies(f)); if (!fs.length) return "";
+    return `<div class="fgroup"><span class="glabel">${g}</span>${fs.map(f => {
+      const s = sel[f.key];
+      const v = !s ? "All" : s.size === 1 ? [...s][0] : s.size + " selected";
+      return `<button class="fbtn ${s ? "on" : ""}" data-f="${f.key}">${esc(f.label)}: <span class="v">${esc(v)}</span><span class="caret"></span></button>`;
+    }).join("")}</div>`; }).join("") + (FILTERS.some(f => sel[f.key] && applies(f)) ? `<button class="reset" id="resetAll">Reset filters</button>` : "");
 }
 let popKey = null;
 function openPop(key, btn) {
@@ -400,16 +481,29 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closePop(); 
 let updTimer = 0;
 function scheduleUpdate() { clearTimeout(updTimer); updTimer = setTimeout(() => { rebuildMasks(); renderPage(); }, 120); }
 
-function kpiHtml(t) {
+function kpiHtml(t, tyOnly) {
   const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
-  const vp = (ty, ly) => { const v = varp(ty, ly); return `<span class="${cls(v)}">${pctTxt(v)}</span> vs LY`; };
+  if (tyOnly) {
+    const s = g(t, "s");
+    return `<section class="kpis" aria-label="Totals for the current filters">${[
+      tile("Sales $", fmtBig(s, "$"), `${fmtBig(g(t, "su"))} units`),
+      tile("Sell-thru", fmt(stTY(t), "pct"), "wholesale only"),
+      tile("Markdown %", fmt(div(g(t, "md"), s), "pct"), "of sales"),
+      tile("2nd GP $", fmtBig(g(t, "gp"), "$"), `GP ${fmt(div(g(t, "gp"), s), "pct")}`),
+      tile("SOH at cost", fmtBig(t.wac, "$"), `${fmtBig(t.sohu)} units`),
+    ].join("")}</section>`;
+  }
+  const vp = (ty, ly, typ) => { const v = varp(ty, ly); return `<span class="${cls(v)}">${pctTxt(v)}</span> vs LY ${fmtBig(ly, typ)}`; };
   const su = g(t, "su"), s = g(t, "s");
   return `<section class="kpis" aria-label="Totals for the current filters">${[
-    tile("Sales $", fmtBig(s, "$"), vp(s, g(t, "s_ly"))),
-    tile("Sales units", fmtBig(su), `${vp(su, g(t, "su_ly"))} · ST ${fmt(div(su, su + t.sohu), "pct")}`),
-    tile("Markdown $", fmtBig(g(t, "md"), "$"), `MD ${fmt(div(g(t, "md"), s), "pct")} of sales`),
-    tile("2nd GP $", fmtBig(g(t, "gp"), "$"), `${vp(g(t, "gp"), g(t, "gp_ly"))} · GP ${fmt(div(g(t, "gp"), s), "pct")} vs ${fmt(div(g(t, "gp_ly"), g(t, "s_ly")), "pct")}`),
-    tile("SOH at cost", fmtBig(t.wac, "$"), `${vp(t.wac, t.wac_ly)} · ${fmtBig(t.sohu)} units`),
+    tile("Sales $", fmtBig(s, "$"), vp(s, g(t, "s_ly"), "$")),
+    tile("Sales units", fmtBig(su), vp(su, g(t, "su_ly"))),
+    tile("Sell-thru (wholesale)", fmt(stTY(t), "pct"), `vs LY ${fmt(stLY(t), "pct")}`),
+    tile("Markdown %", fmt(div(g(t, "md"), s), "pct"), `vs LY ${fmt(div(g(t, "md_ly"), g(t, "s_ly")), "pct")}`),
+    tile("2nd GP $", fmtBig(g(t, "gp"), "$"), vp(g(t, "gp"), g(t, "gp_ly"), "$")),
+    tile("GP %", fmt(div(g(t, "gp"), s), "pct"), `vs LY ${fmt(div(g(t, "gp_ly"), g(t, "s_ly")), "pct")}`),
+    tile("SOH at cost", fmtBig(t.wac, "$"), vp(t.wac, t.wac_ly, "$")),
+    tile("SOH units", fmtBig(t.sohu), vp(t.sohu, t.sohu_ly)),
   ].join("")}</section>`;
 }
 const perSeg = () => `<span class="seg" role="group" aria-label="Period"><button data-per="wk" aria-pressed="${per === "wk"}">Week</button><button data-per="htd" aria-pressed="${per === "htd"}">HTD</button></span>`;
@@ -440,24 +534,49 @@ function renderPage() {
   if (page.styles) return renderStyles(page, st, main);
   const view = page.views.find(v => v.id === st.view) || page.views[0];
   const { rows, total } = aggregate(page, view);
-  const col = COLS.find(c => c.id === st.sort);
+  const tyOnly = !!page.tyOnly;
+  const showAged = page.aged && view.agedKey && !storeFilterOn();
+  if (showAged) {
+    const ag = agedByColour(); const key = view.agedKey;
+    let ta = 0, tw = 0;
+    for (const r of rows) { r.a.aged = 0; r.a.swac = 0; }
+    const byG = new Map(rows.map(r => [r.g, r]));
+    for (let c = 0; c < COLOURS.length; c++) {
+      ta += ag[c * 2]; tw += ag[c * 2 + 1];
+      const r = byG.get(key(c)); if (r) { r.a.aged += ag[c * 2]; r.a.swac += ag[c * 2 + 1]; }
+    }
+    total.aged = ta; total.swac = tw;
+  }
+  let cols = tyOnly ? COLS.filter(c => !c.ly && !/_vp?$/.test(c.id)) : hideLY ? COLS.filter(c => !c.ly) : COLS;
+  if (showAged) cols = [...cols, ...AGED_COLS];
+  if (view.extraCols) { const x = view.extraCols(); cols = [...x.filter(c => !(hideLY && c.ly)), ...cols]; }
+  const col = cols.find(c => c.id === st.sort) || (view.extraCols || (() => []))().find(c => c.id === st.sort) || COLS.find(c => c.id === st.sort) || COLS.find(c => c.id === "s");
   const keyOf = st.sort === "label" ? r => r.label : r => { const v = col.f(r.a); return v === null ? -Infinity : v; };
-  rows.sort((x, y) => { const a = keyOf(x), b = keyOf(y); return (typeof a === "string" ? a.localeCompare(b, undefined, { numeric: true }) : a - b) * st.dir; });
+  const sortFn = (x, y) => { const a = keyOf(x), b = keyOf(y); return (typeof a === "string" ? a.localeCompare(b, undefined, { numeric: true }) : a - b) * st.dir; };
+  rows.sort(sortFn);
   const q = st.q.trim().toLowerCase();
-  const shown = q ? rows.filter(r => r.label.toLowerCase().includes(q)) : rows;
+  const leaves = q ? rows.filter(r => r.label.toLowerCase().includes(q)) : rows;
+  const tree = view.levels && st.subs;
+  const shown = tree ? treeRows(leaves, view.levels, sortFn, st.collapsed) : leaves;
   const viewSeg = page.views.length > 1 ? `<label class="note" for="viewSel">Rows by</label><span class="seg" role="group" aria-label="Rows by">${page.views.map(v => `<button data-view="${v.id}" aria-pressed="${v.id === view.id}">${esc(v.label)}</button>`).join("")}</span>` : "";
   const sw = view.swatch;
-  lastTable = { cols: COLS, first: view.label, rows: shown.map(r => [r.label, ...COLS.map(c => c.f(r.a))]), total: ["Total", ...COLS.map(c => c.f(total))] };
-  main.innerHTML = kpiHtml(total) + `<section class="card">
+  lastTable = { cols: cols, first: view.label, rows: shown.map(r => ["  ".repeat(r.depth || 0) + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]), total: ["Total", ...cols.map(c => c.f(total))] };
+  const subSeg = view.levels ? `<span class="seg" role="group" aria-label="Subtotals" title="Subtotal by ${esc(view.levelNames)}"><button data-subs="1" aria-pressed="${!!st.subs}">Subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Flat</button></span>` : "";
+  const rowHtml = r => {
+    const pad = `style="padding-left:${8 + (r.depth || 0) * 16}px"`;
+    if (r.sub) return `<tr class="sub d${r.depth}" data-path="${esc(r.path)}"><td class="first" ${pad} title="${esc(r.label)}"><button class="tog" aria-expanded="${r.open}" aria-label="${r.open ? "Collapse" : "Expand"} ${esc(r.label)}">${r.open ? "▾" : "▸"}</button>${esc(r.label)} <span class="cnt">${r.n}</span></td>${cellsHtml(cols, r.a)}</tr>`;
+    return `<tr><td class="first" ${tree ? pad : ""} title="${esc(r.label)}">${sw ? swatchFor(r.label) : ""}${esc(r.label)}</td>${cellsHtml(cols, r.a)}</tr>`;
+  };
+  main.innerHTML = kpiHtml(total, tyOnly) + `<section class="card">
     <div class="toolbar"><h2>By ${esc(view.label.toLowerCase())}</h2>${viewSeg}
       <input type="search" id="q" placeholder="Find ${esc(view.label.toLowerCase())}" value="${esc(st.q)}" aria-label="Find a row">
       <span class="spacer"></span>
-      ${perSeg()}${unitSeg()}
+      ${subSeg}${perSeg()}${tyOnly ? "" : `<span class="seg" role="group" aria-label="Last year columns"><button data-ly="0" aria-pressed="${!hideLY}">Show LY</button><button data-ly="1" aria-pressed="${hideLY}">Hide LY</button></span>`}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>
-      <span class="note">${shown.length} of ${rows.length} rows</span></div>
-    <div class="tscroll"><table class="t">${headerHtml(COLS, view.label, st)}<tbody>
-      <tr class="total"><td class="first">Total</td>${cellsHtml(COLS, total)}</tr>
-      ${shown.map(r => `<tr><td class="first" title="${esc(r.label)}">${sw ? swatchFor(r.label) : ""}${esc(r.label)}</td>${cellsHtml(COLS, r.a)}</tr>`).join("")}
+      <span class="note">${leaves.length} of ${rows.length} rows${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : ". Aged stock shows in the Colour and Full price / clearance views") : ""}</span></div>
+    <div class="tscroll"><table class="t">${headerHtml(cols, view.label, st)}<tbody>
+      <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
+      ${shown.map(rowHtml).join("")}
     </tbody></table>${shown.length ? "" : `<div class="empty">No rows match these filters.</div>`}</div>
     ${defsHtml()}
   </section>`;
@@ -475,8 +594,8 @@ function renderStyles(page, st, main) {
   const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
   main.innerHTML = `<section class="kpis" aria-label="Top styles totals">${[
       tile(`Top ${rows.length} sales $`, fmtBig(sg(total, "s"), "$"), `of ${nf0.format(universe)} selling styles`),
-      tile("Sales units", fmtBig(sg(total, "su")), `ST ${fmt(div(sg(total, "su"), sg(total, "su") + t.sohu), "pct")}`),
-      tile("Markdown $", fmtBig(sg(total, "md"), "$"), `MD ${fmt(div(sg(total, "md"), sg(total, "s")), "pct")} of sales`),
+      tile("Sales units", fmtBig(sg(total, "su")), `ST ${fmt(div(sg(total, "wsu"), sg(total, "wsu") + t.wsohu), "pct")}`),
+      tile("Markdown %", fmt(div(sg(total, "md"), sg(total, "s")), "pct"), "of sales"),
       tile("2nd GP $", fmtBig(sg(total, "gp"), "$"), `GP ${fmt(div(sg(total, "gp"), sg(total, "s")), "pct")}`),
       tile("SOH $ retail", fmtBig(t.sohr, "$"), `${fmtBig(t.sohu)} units · cost ${fmtBig(t.wac, "$")}`),
     ].join("")}</section>
@@ -489,7 +608,7 @@ function renderStyles(page, st, main) {
       <span class="spacer"></span>
       ${perSeg()}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>
-      <span class="note">This year only. Store filters don't apply because style data is national.</span></div>
+      <span class="note">This year only, national totals.</span></div>
     <div class="tscroll"><table class="t">${headerHtml(STYLE_COLS, "Rank", st)}<tbody>
       <tr class="total"><td class="first">Top ${rows.length}</td>${cellsHtml(STYLE_COLS.map(c => c.txt ? { ...c, f: () => "" } : { ...c, f: () => c.f(total) }), total)}</tr>
       ${shown.map(r => `<tr><td class="first">${r.rank}</td>${cellsHtml(STYLE_COLS, r)}</tr>`).join("")}
@@ -504,9 +623,14 @@ function renderStyles(page, st, main) {
 function defsHtml() {
   return `<details class="defs"><summary>How the numbers are worked out</summary><ul>
     <li>Use the Week / HTD switch to choose the period. Week is the week just finished; HTD (half to date) is season to date. LY is the same period last year. Stock on hand is always the closing position.</li>
-    <li>Sell-thru = sales units ÷ (sales units + closing SOH units) for the chosen period. LY uses LY sales and LY SOH.</li>
+    <li>Sell-thru = sales units ÷ (sales units + closing SOH units) for the chosen period, using wholesale class groups only (MEBs and National Brand). Concessions hold no stock data, so they are never part of a quoted sell-thru, including totals, subtotals and Top 100. A row that is all concession shows –.</li>
+    <li>Fulfilment units = demand units − sales units, for the chosen period. % of demand = fulfilment units ÷ demand units. Shown on the Location page's Fulfilment type view, ranked by fulfilment units.</li>
+    <li>NCV: No NCV is full price; any NCV colour is clearance, and each colour is a clearance cycle (when clearance was taken). The NCV page shows this year only, because last year's sales sit under this year's NCV labels.</li>
+    <li>Aged stock = SOH at cost aged over 6 months (Aged >6Mth SOH WAC $), from the style extract. % of SOH cost uses the style extract's SOH cost. It is national, so it shows only when no store filter is on, and only by colour or full price / clearance (the style extract has no NCV month).</li>
+    <li>Subtotals (NCV: full price / clearance; Location: store type, then region; Merchandise: TPC, then merchandise mix, then category) can be switched off with Flat. Click a subtotal row to collapse or expand it.</li>
     <li>Var = TY − LY. Var % = (TY − LY) ÷ |LY|; shown as – when LY is zero.</li>
-    <li>MD % = markdown $ ÷ sales $ for the same period.</li>
+    <li>MD % = markdown $ ÷ sales $ for the same period, shown for TY and LY.</li>
+    <li>Hide LY removes every last-year column (LY values, sell-thru LY, MD % LY, GP % LY). Variances to LY stay.</li>
     <li>GP % = 2nd GP $ ÷ sales $ for the same period, TY and LY.</li>
     <li>SOH at cost is weighted average cost (SOH WAC $). SOH $ at retail is only on the Top 100 styles page, where it comes straight from the style extract.</li>
     <li>Merchandise hierarchy (TPC › major category › category › class group, merchandise mix) comes from the Class Group Index; regions, clusters and store types from the Store Index.</li>
@@ -515,9 +639,16 @@ function defsHtml() {
 
 function wireTable(st) {
   $$("thead tr.c th").forEach(th => th.onclick = () => { const k = th.dataset.sort; if (st.sort === k) st.dir = -st.dir; else { st.sort = k; st.dir = k === "label" ? 1 : -1; } renderPage(); });
-  $$("[data-view]").forEach(b => b.onclick = () => { st.view = b.dataset.view; st.q = ""; renderPage(); });
+  $$("[data-view]").forEach(b => b.onclick = () => {
+    st.view = b.dataset.view; st.q = ""; st.collapsed.clear();
+    const v = current.views.find(x => x.id === st.view);
+    if (v && v.defaultSort) { st.sort = v.defaultSort; st.dir = -1; } else if (/^ff/.test(st.sort)) { st.sort = "s"; st.dir = -1; }
+    renderPage(); });
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
+  $$("[data-ly]").forEach(b => b.onclick = () => { hideLY = b.dataset.ly === "1"; renderPage(); });
+  $$("[data-subs]").forEach(b => b.onclick = () => { st.subs = b.dataset.subs === "1"; renderPage(); });
+  $$("tr.sub").forEach(tr => tr.onclick = () => { const p = tr.dataset.path; if (st.collapsed.has(p)) st.collapsed.delete(p); else st.collapsed.add(p); renderPage(); });
   const q = $("#q"); let qt = 0;
   q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { st.q = q.value; const pos = q.selectionStart; renderPage(); const nq = $("#q"); nq.focus(); nq.setSelectionRange(pos, pos); }, 200); };
   $("#copy").onclick = copyTable;

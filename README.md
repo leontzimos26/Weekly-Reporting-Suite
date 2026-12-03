@@ -28,9 +28,9 @@ and this repository is public.
 | --- | --- |
 | Product type | Product type |
 | Brand | Brand |
-| NCV cycle colour | NCV colour, or the full NCV cycle |
-| Location | Location, region, store cluster, store type, David Jones index, fulfilment type |
-| Merchandise | TPC, major category, category, class group, merchandise mix |
+| NCV cycle colour | Full price (No NCV) vs clearance (NCV colours), by colour or full cycle. This year only, with aged stock |
+| Location | Location subtotalled by store type (B&M etc.) then region; or region, cluster, store type, DJ index, fulfilment type |
+| Merchandise | Class group subtotalled by TPC, merchandise mix and category; or TPC, major category, category, merchandise mix |
 | Top 100 styles | Style (this year only), ranked by sales $, units or 2nd GP $ for the chosen period |
 
 Filters across the top of every page: TPC, major category, category, class group and
@@ -41,21 +41,26 @@ Merchandise and store filters cascade, so picking a TPC narrows the category lis
 ### Column order (Product type, Brand, NCV, Location, Merchandise)
 
 A Week / HTD switch on every page sets the period for the sales, markdown and GP columns.
+Hide LY removes the last-year columns. Subtotals / Flat switches subtotal rows on the Location,
+Merchandise and NCV pages; click a subtotal row to collapse it.
 
 1. Sales units: LY, sell-thru LY, TY, sell-thru TY, var, var %
 2. Sales $: LY, TY, var, var %
-3. Markdown: MD $, MD % of sales
+3. Markdown: MD % TY, MD % LY
 4. 2nd GP $: LY, TY, var, var %, GP % TY, GP % LY
-5. SOH at cost: LY, TY, var
-6. SOH units: LY, TY, var
+5. SOH at cost: LY, TY, var, var %
+6. SOH units: LY, TY, var, var %
 
 ### Definitions
 
 - Week = the week just finished. HTD = half (season) to date. LY / Comp LY = same period last year. SOH is always the closing position.
-- Sell-thru = sales units ÷ (sales units + closing SOH units) for the chosen period.
+- Sell-thru = sales units ÷ (sales units + closing SOH units) for the chosen period, using wholesale class groups only
+  (MEBs and National Brand). Concessions have no stock data and never feed a quoted sell-thru.
 - Var % = (TY − LY) ÷ |LY|, blank when LY is zero.
-- MD % = MD $ ÷ sales $ for the same period.
+- MD % = MD $ ÷ sales $ for the same period (TY and LY).
 - GP % = 2nd GP $ ÷ sales $ for the same period.
 - SOH at cost = `SOH WAC $`. SOH $ at retail appears only on the Top 100 styles page, straight from the style extract.
 - HTD and stock dollar values are stored to the whole dollar.
-- The Top 100 page uses the style extract, which has no location, so store filters are disabled there.
+- NCV: No NCV = full price; any NCV colour = clearance, each colour a clearance cycle.
+- Aged stock = `Aged >6Mth SOH WAC $` from the style extract, national only, by NCV colour.
+- The Top 100 page uses the style extract, which has no location, so store and NCV cycle filters are hidden there.

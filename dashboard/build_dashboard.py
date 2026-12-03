@@ -41,6 +41,8 @@ FACT_METRICS = [
     ("sh_ly", "Sales $ HTD LY", "dollars"),
     ("md", "MD $", True),
     ("mdh", "MD $ HTD", "dollars"),
+    ("md_ly", "MD $ LY", True),
+    ("mdh_ly", "MD $ HTD LY", "dollars"),
     ("gp", "2nd GP $", True),
     ("gp_ly", "2nd GP $ Comp LY", True),
     ("gp_h", "2nd GP $ HTD", "dollars"),
@@ -187,6 +189,18 @@ def build(args):
     parts += [to_int32(loc[c], money).view(np.uint8).reshape(-1, 4).T.copy() for _, c, money in FACT_METRICS]
     fact_raw = b"".join(p.tobytes() for p in parts)
 
+    # ---- aged stock (NCV page) -------------------------------------------
+    # Only the style extract carries ageing, and it has no location, so it is
+    # summarised nationally by class group x brand x product type x NCV colour.
+    ag = sty.groupby(["cg", "brand", "pt", "colour"])[["Aged >6Mth SOH WAC $", "SOH WAC $"]].sum()
+    ag = ag[ag.abs().sum(axis=1) > 0].reset_index()
+    aged = {
+        "cg": ag["cg"].map(cg_index).tolist(), "brand": ag["brand"].map(b_ix).tolist(),
+        "pt": ag["pt"].map(p_ix).tolist(), "colour": ag["colour"].map(c_ix).tolist(),
+        "aged": ag["Aged >6Mth SOH WAC $"].round().astype(int).tolist(),
+        "wac": ag["SOH WAC $"].round().astype(int).tolist(),
+    }
+
     # ---- styles (Top 100 page) -------------------------------------------
     keep = sty[["Sales Un", "Sales $", "Sales $ HTD", "2nd GP $", "2nd GP $ HTD", "Sales Un HTD"]].abs().sum(axis=1) > 0
     sty = sty[keep].reset_index(drop=True)
@@ -219,6 +233,7 @@ def build(args):
         "locs": locs, "cgs": cgs, "brands": brands, "pts": pts,
         "ncvs": [{"name": v, "colour": c_ix[ncv_colour(v)]} for v in ncvs],
         "colours": colours,
+        "aged": aged,
     }
 
     template = (HERE / "template.html").read_text(encoding="utf-8")

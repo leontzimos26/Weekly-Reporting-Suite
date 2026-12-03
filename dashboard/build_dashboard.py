@@ -103,6 +103,10 @@ def to_int32(series, money):
     return vals.astype("<i4")
 
 
+def data_uri(path):
+    return "data:image/png;base64," + base64.b64encode(pathlib.Path(path).read_bytes()).decode("ascii")
+
+
 def b64gz(raw: bytes) -> str:
     return base64.b64encode(gzip.compress(raw, 9)).decode("ascii")
 
@@ -212,6 +216,8 @@ def build(args):
     s_ix = {v: i for i, v in enumerate(sup)}
     pcol = sorted(set(sty["Primary Colour"].map(clean_str)))
     pc_ix = {v: i for i, v in enumerate(pcol)}
+    scol = sorted(set(sty["Supplier Colour"].map(clean_str)))
+    sc_ix = {v: i for i, v in enumerate(scol)}
     styles = {
         "n": len(sty),
         "style": sty["Style"].astype("int64").tolist(),
@@ -224,6 +230,8 @@ def build(args):
         "pcol": sty["Primary Colour"].map(clean_str).map(pc_ix).tolist(),
         "suppliers": sup,
         "pcols": pcol,
+        "scol": sty["Supplier Colour"].map(clean_str).map(sc_ix).tolist(),
+        "scols": scol,
     }
     for key, col, money in STYLE_METRICS:
         styles[key] = to_int32(sty[col], money).tolist()
@@ -244,6 +252,8 @@ def build(args):
     html = (template
             .replace("/*__META__*/null", json.dumps(meta, separators=(",", ":")).replace("</", "<\\/"))
             .replace("__FACT_B64__", b64gz(fact_raw))
+            .replace("__LOGO_DARK__", data_uri(HERE / "assets" / "myer-group-logo-dark.png"))
+            .replace("__LOGO_LIGHT__", data_uri(HERE / "assets" / "myer-group-logo-light.png"))
             .replace("__STYLE_B64__", b64gz(json.dumps(styles, separators=(",", ":")).encode())))
     if not args.artifact:  # standalone file: full document so browsers use standards mode
         html = "<!doctype html>\n<html lang=\"en\">\n" + html + "\n</html>\n"

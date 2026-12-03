@@ -9,6 +9,7 @@
 :root {
   --bg: #f3f5f6; --surface: #ffffff; --surface-2: #eef2f3; --ink: #17222b; --muted: #5a6975;
   --line: #d9e0e4; --accent: #0b6e69; --accent-soft: #dcefed; --good: #1b7a3d; --bad: #b4342b;
+  --bad-soft: #f8dedb; --warn: #8a5a00; --warn-soft: #fbeccb;
   --total: #e7f0ef; --sub1: #f0f5f4; --sub2: #f7f9f9; --shadow: 0 1px 2px rgba(20,40,50,.06), 0 4px 14px rgba(20,40,50,.05);
   --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --font-data: "IBM Plex Sans Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
@@ -16,10 +17,12 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0e1418; --surface: #151d22; --surface-2: #1b252b; --ink: #e4eaee; --muted: #93a2ad;
   --line: #27333a; --accent: #4cbdb4; --accent-soft: #173533; --good: #5cc785; --bad: #ff8277;
+  --bad-soft: #3a1f1d; --warn: #f2c260; --warn-soft: #3a2f16;
   --total: #18302e; --sub1: #172623; --sub2: #161f22; --shadow: none; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0e1418; --surface: #151d22; --surface-2: #1b252b; --ink: #e4eaee; --muted: #93a2ad;
   --line: #27333a; --accent: #4cbdb4; --accent-soft: #173533; --good: #5cc785; --bad: #ff8277;
+  --bad-soft: #3a1f1d; --warn: #f2c260; --warn-soft: #3a2f16;
   --total: #18302e; --sub1: #172623; --sub2: #161f22; --shadow: none; color-scheme: dark }
 * { box-sizing: border-box }
 html, body { margin: 0 }
@@ -28,6 +31,11 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 header.mast { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--surface); border-bottom: 1px solid var(--line); }
 .mast-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-block: 12px 6px; }
+.logo { height: 22px; width: auto; align-self: center; display: block }
+.logo-l { display: none }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .logo-d { display: none } :root:not([data-theme="light"]) .logo-l { display: block } }
+:root[data-theme="dark"] .logo-d { display: none } :root[data-theme="dark"] .logo-l { display: block }
+@media print { .logo-d { display: block !important } .logo-l { display: none !important } }
 .mast h1 { font-size: 18px; margin: 0; letter-spacing: -.01em; text-wrap: balance }
 .mast .sub { color: var(--muted); font-size: 12.5px }
 nav.tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
@@ -110,6 +118,44 @@ details.defs { font-size: 12.5px; color: var(--muted); padding: 10px 12px }
 details.defs summary { cursor: pointer; color: var(--ink); font-weight: 500 }
 details.defs ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; max-width: 90ch }
 .toast { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 6px; font-size: 13px; z-index: 60 }
+.sumgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 0 }
+.sumgrid > div { padding: 12px 16px; min-width: 0 }
+.sumgrid > .alerts { border-left: 1px solid var(--line) }
+.sumgrid h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 8px; display: flex; gap: 8px; align-items: center }
+.sumgrid ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.45 }
+.alerts ul { list-style: none; padding: 0 }
+.alerts li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline }
+.chip { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; letter-spacing: .02em; text-transform: none }
+.chip.high { background: var(--bad-soft); color: var(--bad) } .chip.med { background: var(--warn-soft); color: var(--warn) }
+.alerts .dim { color: var(--muted); font-size: 12px }
+.minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 }
+.mini { padding: 10px 12px; min-width: 0; overflow-x: auto }
+.mini h4 { margin: 0 0 6px; font-size: 12.5px }
+table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 25px } table.t.sm thead th { position: static }
+.scards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 12px }
+.scard { position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); display: flex; flex-direction: column; min-width: 0 }
+.scard .rank { position: absolute; top: 10px; right: 10px; z-index: 1; background: var(--ink); color: var(--bg); font: 600 13px var(--font-data); padding: 2px 8px; border-radius: 10px }
+.scard .pic { display: grid; place-items: center; aspect-ratio: 3 / 4; max-width: 100%; background: var(--surface-2); color: var(--accent); text-decoration: none; position: relative; overflow: hidden }
+.scard .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
+.scard .pic .ph { font-weight: 600; font-size: 13px }
+.scard .pic img + .ph { position: absolute; bottom: 8px; right: 8px; background: var(--surface); padding: 2px 8px; border-radius: 10px; font-size: 12px }
+.sbody { padding: 12px 14px; display: grid; gap: 3px }
+.scard .myer { justify-self: start; color: var(--accent); font-weight: 600; font-size: 13px; text-decoration: none; margin-top: 2px } .scard .myer:hover { text-decoration: underline }
+.sbrand { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600 }
+.sdesc { font-weight: 600; padding-right: 36px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
+.smeta { color: var(--muted); font-size: 12px }
+.scard dl { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; margin: 6px 0 0; font: 13px var(--font-data); font-variant-numeric: tabular-nums }
+.scard dl div { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap } .scard dt { color: var(--muted) } .scard dd { margin: 0; font-weight: 600 }
+@media (max-width: 760px) { .sumgrid { grid-template-columns: 1fr } .sumgrid > .alerts { border-left: 0; border-top: 1px solid var(--line) } }
+@media print {
+  @page { size: A4 landscape; margin: 10mm }
+  body { background: #fff; color: #000 } body::before { display: none }
+  header.mast { position: static } nav.tabs, .filters .fbtn .caret, .reset, #popHost, .toolbar .btn, .toolbar .seg, .toolbar select, .toolbar input, details.defs, .toast { display: none !important }
+  .filters .fbtn { border: 0; padding: 0 6px 0 0; background: none }
+  .tscroll { max-height: none; overflow: visible } table.t thead th, table.t th.first, table.t td.first, table.t tr.total td { position: static }
+  table.t { font-size: 9px } table.t th, table.t td { height: auto; padding: 1px 4px }
+  .card, .kpi, .scard { box-shadow: none; break-inside: avoid } .scards { grid-template-columns: repeat(4, 1fr) }
+}
 @media (max-width: 640px) { .tscroll { max-height: 70vh } .kpi .val { font-size: 19px } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
 </style>
@@ -117,6 +163,7 @@ details.defs ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; 
 <header class="mast">
   <div class="wrap">
     <div class="mast-top">
+      <img class="logo logo-d" src="__LOGO_DARK__" alt="Myer Group"><img class="logo logo-l" src="__LOGO_LIGHT__" alt="Myer Group">
       <h1>Weekly Trading Dashboard</h1>
       <span class="sub" id="sub">Loading data…</span>
     </div>
@@ -176,7 +223,7 @@ let masks = {};
 function entityMask(ent, skipKey) {
   const n = ENT_SIZE[ent]; const m = new Uint8Array(n).fill(1);
   for (const f of FILTERS) {
-    if (f.ent !== ent || f.key === skipKey || !sel[f.key]) continue;
+    if (f.ent !== ent || f.key === skipKey || !sel[f.key] || !filterApplies(f)) continue;
     const set = sel[f.key];
     for (let i = 0; i < n; i++) if (m[i] && !set.has(f.get(i))) m[i] = 0;
   }
@@ -198,6 +245,7 @@ function optionsFor(f) {
 
 // ---------- pages ----------
 const PAGES = [
+  { id: "summary", label: "Executive summary", summary: true },
   { id: "product-type", label: "Product type", dim: "pt", views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS }] },
   { id: "brand", label: "Brand", dim: "brand", views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS }] },
   { id: "ncv", label: "NCV cycle colour", dim: "ncv", tyOnly: true, aged: true, views: [
@@ -221,6 +269,7 @@ const PAGES = [
         levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
       return groupView(id, label, CGS, c => c[id]); }) },
   { id: "top-styles", label: "Top 100 styles", styles: true },
+  { id: "top-10", label: "Top 10 styles", styles: true, top10: true },
 ];
 function groupView(id, label, arr, fn) {
   let cache = null;
@@ -229,6 +278,7 @@ function groupView(id, label, arr, fn) {
 }
 const pageState = Object.fromEntries(PAGES.map(p => [p.id, { view: p.views ? p.views[0].id : null, sort: "s", dir: -1, q: "", subs: true, collapsed: new Set() }]));
 pageState["top-styles"].sort = "s"; pageState["top-styles"].rank = "s"; pageState["top-styles"].topN = 100;
+pageState["top-10"].rank = "s"; pageState["top-10"].topN = 10;
 let unit = "$"; // "$" or "$000"
 let current = PAGES[0];
 
@@ -382,7 +432,7 @@ function topStyles(st) {
   for (let i = 0; i < S.n; i++) {
     if (!(mc[S.cg[i]] && mb[S.brand[i]] && mp[S.pt[i]] && mco[S.colour[i]])) continue;
     const id = S.style[i]; let r = byStyle.get(id);
-    if (!r) { r = { style: id, desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], a: Object.fromEntries([...STYLE_MET, ...Object.keys(STYLE_WS)].map(k => [k, 0])) }; byStyle.set(id, r); }
+    if (!r) { r = { style: id, desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], scol: S.scol ? S.scol[i] : 0, a: Object.fromEntries([...STYLE_MET, ...Object.keys(STYLE_WS)].map(k => [k, 0])) }; byStyle.set(id, r); }
     for (const k of STYLE_MET) r.a[k] += STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i];
     if (WS_CG[S.cg[i]]) for (const k in STYLE_WS) r.a[k] += S[STYLE_WS[k]][i];
   }
@@ -394,6 +444,202 @@ function topStyles(st) {
   const tot = {};
   for (const r of top) addInto(tot, r.a);
   return { rows: top, total: { a: tot }, universe: all.length };
+}
+
+// ---------- executive summary ----------
+const SUMMARY_KEYS = new Set(["tpc", "mix", "cat"]);
+function filterApplies(f) {
+  if (current && current.summary) return SUMMARY_KEYS.has(f.key);
+  if (current && current.styles) return !(f.ent === "loc" || f.key === "ncv");
+  return true;
+}
+const SUM_LOC = { lookup: () => null, names: () => LOCS.map(l => l.name) };
+const SUM_PT = { lookup: () => null, names: () => PTS };
+const SUM_BR = { lookup: () => null, names: () => BRANDS };
+function perf(a) {
+  const s = g(a, "s"), sly = g(a, "s_ly"), gp = g(a, "gp"), gply = g(a, "gp_ly");
+  return { s, sly, v: s - sly, vp: varp(s, sly), gpp: div(gp, s), gpply: div(gply, sly), md: div(g(a, "md"), s), mdly: div(g(a, "md_ly"), sly),
+    st: stTY(a), stly: stLY(a), wvp: varp(a.wac, a.wac_ly), gp, gply };
+}
+function material(rows, total, minShare) {
+  const base = Math.max(Math.abs(g(total, "s")), Math.abs(g(total, "s_ly"))) || 1;
+  return rows.map(r => ({ label: r.label, g: r.g, p: perf(r.a) })).filter(r => Math.max(Math.abs(r.p.s), Math.abs(r.p.sly)) / base >= minShare);
+}
+const pts = v => (v > 0 ? "+" : "") + nf1.format(v * 100) + " pts";
+const money = v => (v < 0 ? "-" : v > 0 ? "+" : "") + fmtBig(Math.abs(v), "$");
+let lastSummary = null;
+
+function buildSummary() {
+  const Lr = aggregate({ dim: "loc" }, SUM_LOC), Pr = aggregate({ dim: "pt" }, SUM_PT), Br = aggregate({ dim: "brand" }, SUM_BR);
+  const t = Lr.total, T = perf(t);
+  const stores = material(Lr.rows.filter(r => ["BNM STORES", "ONLINE STORE"].includes(LOCS[r.g].type)), t, 0);
+  const pts_ = material(Pr.rows, t, 0.005), brs = material(Br.rows, t, 0.003);
+  const isExit = r => r.p.sly > 0 && r.p.s <= 0.05 * r.p.sly;
+  const exits = { "Product type": pts_.filter(isExit), "Brand": brs.filter(isExit) };
+  const dims = [["Location", stores], ["Product type", pts_.filter(r => !isExit(r))], ["Brand", brs.filter(r => !isExit(r))]];
+  const movers = list => ({ up: list.filter(r => r.p.v > 0).sort((a, b) => b.p.v - a.p.v).slice(0, 5), down: list.filter(r => r.p.v < 0).sort((a, b) => a.p.v - b.p.v).slice(0, 5) });
+  const M = Object.fromEntries(dims.map(([k, l]) => [k, movers(l)]));
+
+  // highlights
+  const dir = v => v >= 0 ? "up" : "down";
+  const H = [];
+  H.push(`Sales ${fmtBig(T.s, "$")}, ${dir(T.v)} ${pctTxt(Math.abs(T.vp ?? 0)).replace("+", "")} (${money(T.v)}) on LY ${fmtBig(T.sly, "$")}.`);
+  H.push(`Units ${fmtBig(g(t, "su"))}, ${pctTxt(varp(g(t, "su"), g(t, "su_ly")))} vs LY. Wholesale sell-thru ${fmt(T.st, "pct")} vs ${fmt(T.stly, "pct")} LY.`);
+  H.push(`2nd GP ${fmtBig(T.gp, "$")} (${pctTxt(varp(T.gp, T.gply))} vs LY). GP % ${fmt(div(T.gp, T.s), "pct")} vs ${fmt(div(T.gply, T.sly), "pct")} LY (${pts(div(T.gp, T.s) - div(T.gply, T.sly))}).`);
+  H.push(`Markdown ${fmt(T.md, "pct")} of sales vs ${fmt(T.mdly, "pct")} LY (${pts(T.md - T.mdly)}).`);
+  H.push(`SOH at cost ${fmtBig(t.wac, "$")}, ${pctTxt(T.wvp)} vs LY, on ${fmtBig(t.sohu)} units.`);
+  const ahead = stores.filter(r => r.p.v > 0).length;
+  H.push(`${ahead} of ${stores.length} stores (incl. online) are ahead of LY on sales $.`);
+  const best = [...dims[1][1].map(r => ["product type", r]), ...dims[2][1].map(r => ["brand", r])].sort((a, b) => b[1].p.v - a[1].p.v);
+  if (best.length) {
+    const up = best[0], dn = best[best.length - 1];
+    if (up[1].p.v > 0) H.push(`Biggest lift: ${up[0]} ${up[1].label} (${money(up[1].p.v)}, ${pctTxt(up[1].p.vp)}).`);
+    if (dn[1].p.v < 0) H.push(`Biggest drag: ${dn[0]} ${dn[1].label} (${money(dn[1].p.v)}, ${pctTxt(dn[1].p.vp)}).`);
+  }
+
+  for (const [k, list] of Object.entries(exits)) if (list.length) {
+    const ly = list.reduce((a, r) => a + r.p.sly, 0);
+    H.push(`${list.length} ${k === "Brand" ? "brand" : "product type"}${list.length > 1 ? "s" : ""} that sold ${fmtBig(ly, "$")} LY had little or no sales this period (${list.sort((a, b) => b.p.sly - a.p.sly).slice(0, 4).map(r => r.label).join(", ")}${list.length > 4 ? "…" : ""}).`);
+  }
+  // alerts
+  const A = [];
+  for (const [k, list] of Object.entries(exits)) if (list.length) {
+    const ly = list.reduce((a, r) => a + r.p.sly, 0);
+    A.push({ sev: "med", dim: k, label: `${list.length} with no sales TY`, msg: `${fmtBig(ly, "$")} of LY sales gone: ${list.slice(0, 6).map(r => r.label).join(", ")}${list.length > 6 ? "…" : ""}`, impact: ly });
+  }
+  for (const [dim, list] of dims) for (const r of list) {
+    const p = r.p;
+    if (p.vp !== null && p.vp <= -0.15) A.push({ sev: p.vp <= -0.25 ? "high" : "med", dim, label: r.label, msg: `Sales ${pctTxt(p.vp)} vs LY (${money(p.v)})`, impact: Math.abs(p.v) });
+    const gpp = div(p.gp, p.s), gply = div(p.gply, p.sly);
+    if (gpp !== null && gply !== null && gpp - gply <= -0.03) A.push({ sev: gpp - gply <= -0.06 ? "high" : "med", dim, label: r.label, msg: `GP % ${fmt(gpp, "pct")}, ${pts(gpp - gply)} vs LY`, impact: Math.abs(p.s * (gpp - gply)) });
+    if (p.md !== null && p.mdly !== null && p.md - p.mdly >= 0.05) A.push({ sev: "med", dim, label: r.label, msg: `Markdown ${fmt(p.md, "pct")}, ${pts(p.md - p.mdly)} vs LY`, impact: Math.abs(p.s * (p.md - p.mdly)) });
+    if (p.wvp !== null && p.wvp >= 0.10 && p.vp !== null && p.vp < 0) A.push({ sev: "med", dim, label: r.label, msg: `Stock at cost ${pctTxt(p.wvp)} while sales ${pctTxt(p.vp)}`, impact: Math.abs(p.v) });
+  }
+  A.sort((a, b) => (a.sev === b.sev ? 0 : a.sev === "high" ? -1 : 1) || b.impact - a.impact);
+  return { t, T, H, A, M, counts: { high: A.filter(a => a.sev === "high").length, med: A.filter(a => a.sev === "med").length } };
+}
+
+function renderSummary(page, st, main) {
+  const D = buildSummary(); lastSummary = D;
+  const perLabel = per === "wk" ? "Week" : "HTD";
+  const mini = (title, rows) => `<div class="mini"><h4>${title}</h4>${rows.length ? `<table class="t sm"><thead><tr><th class="first">Name</th><th>Sales $</th><th>Var $</th><th>Var %</th><th>GP %</th><th>GP % LY</th></tr></thead><tbody>${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td><td>${fmt(r.p.s, "$")}</td><td class="${cls(r.p.v)}">${fmt(r.p.v, "$")}</td><td class="${cls(r.p.vp)}">${fmt(r.p.vp, "pct")}</td><td>${fmt(div(r.p.gp, r.p.s), "pct")}</td><td>${fmt(div(r.p.gply, r.p.sly), "pct")}</td></tr>`).join("")}</tbody></table>` : `<p class="note">None</p>`}</div>`;
+  main.innerHTML = kpiHtml(D.t) + `
+  <section class="card">
+    <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by TPC, merchandise mix and category above.</span><span class="spacer"></span>${perSeg()}${unitSeg()}${exportBtns()}</div>
+    <div class="sumgrid">
+      <div class="hl"><h3>Highlights</h3><ul>${D.H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div>
+      <div class="alerts"><h3>Alerts <span class="chip high">${D.counts.high} high</span> <span class="chip med">${D.counts.med} watch</span></h3>
+        ${D.A.length ? `<ul>${D.A.slice(0, 14).map(a => `<li><span class="chip ${a.sev}">${a.sev === "high" ? "High" : "Watch"}</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("")}</ul>${D.A.length > 14 ? `<p class="note">${D.A.length - 14} more alerts. Export to see all of them.</p>` : ""}` : `<p class="note">No alerts for this selection.</p>`}
+        <p class="note">Alerts flag sales down 15%+ (high at 25%), GP % down 3+ pts (high at 6), markdown % up 5+ pts, and stock at cost up 10%+ while sales fall. Product types and brands under 0.5% / 0.3% of sales are left out.</p></div>
+    </div>
+  </section>
+  ${["Location", "Product type", "Brand"].map(k => `<section class="card"><div class="toolbar"><h2>${k} performance</h2><span class="note">Top and bottom 5 by sales $ variance to LY${k === "Location" ? " (stores and online)" : ""}</span></div><div class="minis">${mini("Biggest gains", D.M[k].up)}${mini("Biggest declines", D.M[k].down)}</div></section>`).join("")}`;
+  $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
+  $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
+  wireExport();
+}
+
+// ---------- formatted export ----------
+const exportBtns = () => `<button class="btn" id="xls" title="Download a formatted Excel file of this page">Export to Excel</button><button class="btn" id="pdf" title="Print, or save as PDF">Print / PDF</button>`;
+const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
+function wireExport() {
+  const x = $("#xls"), p = $("#pdf");
+  if (x) x.onclick = exportExcel;
+  if (p) p.onclick = () => { if (framed) return toast("Printing isn't available in the preview. Open the Netlify site or the HTML file to print or save as PDF."); window.print(); };
+}
+function activeFilterText() {
+  const fs = FILTERS.filter(f => sel[f.key] && filterApplies(f)).map(f => `${f.label}: ${[...sel[f.key]].join(", ")}`);
+  return fs.length ? fs.join(" | ") : "No filters (all data)";
+}
+const XNUM = { "$": '"$"#,##0;[Red]-"$"#,##0', int: "#,##0;[Red]-#,##0", pct: "0.0%;[Red]-0.0%" };
+function xcell(v, t, cls_) {
+  if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return `<td class="${cls_ || ""}"></td>`;
+  if (typeof v === "number" && XNUM[t]) return `<td class="${cls_ || ""}" x:num="${v}" style="mso-number-format:'${XNUM[t]}'">${v}</td>`;
+  return `<td class="${cls_ || ""}">${esc(v)}</td>`;
+}
+function exportExcel() {
+  if (framed) toast("Downloads may be blocked in the preview. If nothing downloads, use the Netlify site or the HTML file.");
+  const page = current; const perLabel = per === "wk" ? "Week" : "HTD";
+  let body = `<tr><td class="title" colspan="8">Weekly Trading Dashboard · ${esc(page.label)} · ${perLabel}</td></tr>
+    <tr><td colspan="8" class="sub">${esc(activeFilterText())}</td></tr><tr><td colspan="8" class="sub">Data built ${esc(META.built)}</td></tr><tr></tr>`;
+  if (page.summary && lastSummary) {
+    const D = lastSummary;
+    body += `<tr><td class="sec" colspan="8">Highlights</td></tr>` + D.H.map(h => `<tr><td colspan="8">${esc(h)}</td></tr>`).join("") + `<tr></tr>`;
+    body += `<tr><td class="sec" colspan="8">Alerts</td></tr><tr><td class="h">Severity</td><td class="h">Area</td><td class="h">Name</td><td class="h" colspan="5">Alert</td></tr>`
+      + D.A.map(a => `<tr><td class="${a.sev}">${a.sev === "high" ? "High" : "Watch"}</td><td>${esc(a.dim)}</td><td>${esc(a.label)}</td><td colspan="5">${esc(a.msg)}</td></tr>`).join("") + `<tr></tr>`;
+    for (const k of ["Location", "Product type", "Brand"]) for (const [nm, rows] of [["Biggest gains", D.M[k].up], ["Biggest declines", D.M[k].down]]) {
+      body += `<tr><td class="sec" colspan="8">${k}: ${nm}</td></tr><tr>${["Name", "Sales $", "Var $", "Var %", "GP %", "GP % LY"].map(h => `<td class="h">${h}</td>`).join("")}</tr>`
+        + rows.map(r => `<tr><td>${esc(r.label)}</td>${xcell(r.p.s, "$")}${xcell(r.p.v, "$")}${xcell(r.p.vp, "pct")}${xcell(div(r.p.gp, r.p.s), "pct")}${xcell(div(r.p.gply, r.p.sly), "pct")}</tr>`).join("") + `<tr></tr>`;
+    }
+  } else if (lastTable) {
+    const T = lastTable; const groups = [];
+    for (const c of T.cols) { const l = groups[groups.length - 1]; if (l && l.g === c.grp) l.n++; else groups.push({ g: c.grp, n: 1 }); }
+    body += `<tr><td class="h"></td>${groups.map(x => `<td class="h c" colspan="${x.n}">${esc(x.g)}</td>`).join("")}</tr>`;
+    body += `<tr><td class="h">${esc(T.first)}</td>${T.cols.map(c => `<td class="h">${esc(c.label)}</td>`).join("")}</tr>`;
+    body += `<tr>${xcell(T.total[0], "txt", "tot")}${T.cols.map((c, i) => xcell(T.total[i + 1], c.t, "tot")).join("")}</tr>`;
+    T.rows.forEach((r, ri) => { const k = (T.kinds && T.kinds[ri]) || ""; body += `<tr>${xcell(r[0], "txt", k)}${T.cols.map((c, i) => xcell(r[i + 1], c.t, k)).join("")}</tr>`; });
+  }
+  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8">
+<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>${esc(page.label).slice(0, 30)}</x:Name><x:WorksheetOptions><x:FreezePanes/><x:FrozenNoSplit/><x:SplitHorizontal>6</x:SplitHorizontal><x:TopRowBottomPane>6</x:TopRowBottomPane><x:SplitVertical>1</x:SplitVertical><x:LeftColumnRightPane>1</x:LeftColumnRightPane></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+<style>td{font-family:Calibri,Arial,sans-serif;font-size:10pt;white-space:nowrap;border:.5pt solid #d9e0e4}
+.title{font-size:14pt;font-weight:bold;border:none}.sub{color:#5a6975;border:none}
+.h{background:#0b6e69;color:#fff;font-weight:bold}.c{text-align:center}.sec{font-weight:bold;font-size:11pt;background:#dcefed}
+.tot{background:#e7f0ef;font-weight:bold}.sub0{background:#e3eeec;font-weight:bold}.sub1{background:#f0f5f4;font-weight:bold}.sub2{background:#f7f9f9}
+.high{background:#f6d5d2;color:#8a1f17;font-weight:bold}.med{background:#fbeccb;color:#7a5200;font-weight:bold}</style></head>
+<body><table>${body}</table></body></html>`;
+  const blob = new Blob(["﻿" + html], { type: "application/vnd.ms-excel" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = `weekly-dashboard-${page.id}-${per}-${META.built}.xls`;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+// ---------- top 10 styles with Myer look-up ----------
+const supplierColour = r => { const c = S.scols ? S.scols[r.scol] : ""; return c && !/^no supplier colour$/i.test(c) && c !== "(blank)" ? c : ""; };
+const myerUrl = r => "https://www.myer.com.au/search?query=" + encodeURIComponent((r.style + " " + supplierColour(r)).trim());
+const TOP10_COLS = [
+  { grp: "Style", id: "style", label: "Style", f: r => r.style, t: "txt" },
+  { grp: "Style", id: "desc", label: "Description", f: r => r.desc, t: "txt" },
+  { grp: "Style", id: "brand", label: "Brand", f: r => BRANDS[r.brand], t: "txt" },
+  { grp: "Style", id: "scol", label: "Supplier colour", f: r => supplierColour(r), t: "txt" },
+  { grp: "Style", id: "pt", label: "Product type", f: r => PTS[r.pt], t: "txt" },
+  { grp: "Sales", id: "s", label: "Sales $", f: r => sg(r, "s"), t: "$" },
+  { grp: "Sales", id: "su", label: "Units", f: r => sg(r, "su"), t: "int" },
+  { grp: "Sales", id: "st", label: "Sell-thru", f: r => div(sg(r, "wsu"), sg(r, "wsu") + r.a.wsohu), t: "pct" },
+  { grp: "Margin", id: "mdp", label: "MD %", f: r => div(sg(r, "md"), sg(r, "s")), t: "pct" },
+  { grp: "Margin", id: "gpp", label: "GP %", f: r => div(sg(r, "gp"), sg(r, "s")), t: "pct" },
+  { grp: "Stock", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
+  { grp: "Stock", id: "sohr", label: "SOH $", f: r => r.a.sohr, t: "$" },
+  { grp: "Link", id: "url", label: "Myer search", f: r => myerUrl(r), t: "txt" },
+];
+function renderTop10(page, st, main) {
+  const { rows, universe } = topStyles(st);
+  lastTable = { cols: TOP10_COLS, first: "Rank", rows: rows.map(r => [r.rank, ...TOP10_COLS.map(c => c.f(r))]), total: ["", ...TOP10_COLS.map(() => "")] };
+  const card = r => {
+    const sc = supplierColour(r);
+    return `<article class="scard">
+      <div class="rank">${r.rank}</div>
+      <div class="sbody"><div class="sbrand">${esc(BRANDS[r.brand])}</div><div class="sdesc" title="${esc(r.desc)}">${esc(r.desc)}</div>
+        <div class="smeta">${esc(r.style)}${sc ? " · " + esc(sc) : ""} · ${esc(PTS[r.pt])}</div>
+        <a class="myer" href="${esc(myerUrl(r))}" target="_blank" rel="noopener noreferrer">Find on Myer ↗</a>
+        <dl>
+          <div><dt>Sales $</dt><dd>${fmt(sg(r, "s"), "$")}</dd></div><div><dt>Units</dt><dd>${fmt(sg(r, "su"), "int")}</dd></div>
+          <div><dt>Sell-thru</dt><dd>${fmt(div(sg(r, "wsu"), sg(r, "wsu") + r.a.wsohu), "pct")}</dd></div><div><dt>GP %</dt><dd>${fmt(div(sg(r, "gp"), sg(r, "s")), "pct")}</dd></div>
+          <div><dt>MD %</dt><dd>${fmt(div(sg(r, "md"), sg(r, "s")), "pct")}</dd></div><div><dt>SOH units</dt><dd>${fmt(r.a.sohu, "int")}</dd></div>
+        </dl></div></article>`;
+  };
+  main.innerHTML = `<section class="card">
+    <div class="toolbar"><h2>Top 10 styles</h2>
+      <label class="note" for="rankBy">Ranked by</label>
+      <select id="rankBy">${RANK_BY.map(([k, l]) => `<option value="${k}" ${st.rank === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <span class="spacer"></span>${perSeg()}${unitSeg()}${exportBtns()}
+      <span class="note">This year only, national. ${nf0.format(universe)} selling styles in this selection.</span></div>
+    ${rows.length ? `<div class="scards">${rows.map(card).join("")}</div>` : `<div class="empty">No styles match these filters.</div>`}
+    <p class="note" style="padding:0 12px 12px">"Find on Myer" opens a myer.com.au search for the style code and supplier colour.</p>
+  </section>`;
+  $("#rankBy").onchange = e => { st.rank = e.target.value; renderPage(); };
+  $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
+  $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
+  wireExport();
 }
 
 // ---------- formatting ----------
@@ -426,7 +672,7 @@ function renderTabs() {
 function renderFilters() {
   const groups = ["Merchandise", "Store", "Product"];
   const anyOn = FILTERS.some(f => sel[f.key]);
-  const applies = f => !(current.styles && (f.ent === "loc" || f.key === "ncv"));
+  const applies = filterApplies;
   $("#filters").innerHTML = groups.map(g => {
     const fs = FILTERS.filter(f => f.group === g && applies(f)); if (!fs.length) return "";
     return `<div class="fgroup"><span class="glabel">${g}</span>${fs.map(f => {
@@ -531,6 +777,8 @@ function renderPage() {
   renderTabs(); renderFilters();
   const page = current; const st = pageState[page.id];
   const main = $("#main");
+  if (page.summary) return renderSummary(page, st, main);
+  if (page.top10) return renderTop10(page, st, main);
   if (page.styles) return renderStyles(page, st, main);
   const view = page.views.find(v => v.id === st.view) || page.views[0];
   const { rows, total } = aggregate(page, view);
@@ -560,7 +808,7 @@ function renderPage() {
   const shown = tree ? treeRows(leaves, view.levels, sortFn, st.collapsed) : leaves;
   const viewSeg = page.views.length > 1 ? `<label class="note" for="viewSel">Rows by</label><span class="seg" role="group" aria-label="Rows by">${page.views.map(v => `<button data-view="${v.id}" aria-pressed="${v.id === view.id}">${esc(v.label)}</button>`).join("")}</span>` : "";
   const sw = view.swatch;
-  lastTable = { cols: cols, first: view.label, rows: shown.map(r => ["  ".repeat(r.depth || 0) + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]), total: ["Total", ...cols.map(c => c.f(total))] };
+  lastTable = { cols: cols, first: view.label, rows: shown.map(r => ["  ".repeat(r.depth || 0) + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]), total: ["Total", ...cols.map(c => c.f(total))], kinds: shown.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") };
   const subSeg = view.levels ? `<span class="seg" role="group" aria-label="Subtotals" title="Subtotal by ${esc(view.levelNames)}"><button data-subs="1" aria-pressed="${!!st.subs}">Subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Flat</button></span>` : "";
   const rowHtml = r => {
     const pad = `style="padding-left:${8 + (r.depth || 0) * 16}px"`;
@@ -572,7 +820,7 @@ function renderPage() {
       <input type="search" id="q" placeholder="Find ${esc(view.label.toLowerCase())}" value="${esc(st.q)}" aria-label="Find a row">
       <span class="spacer"></span>
       ${subSeg}${perSeg()}${tyOnly ? "" : `<span class="seg" role="group" aria-label="Last year columns"><button data-ly="0" aria-pressed="${!hideLY}">Show LY</button><button data-ly="1" aria-pressed="${hideLY}">Hide LY</button></span>`}${unitSeg()}
-      <button class="btn" id="copy">Copy table</button>
+      <button class="btn" id="copy">Copy table</button>${exportBtns()}
       <span class="note">${leaves.length} of ${rows.length} rows${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : ". Aged stock shows in the Colour and Full price / clearance views") : ""}</span></div>
     <div class="tscroll"><table class="t">${headerHtml(cols, view.label, st)}<tbody>
       <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
@@ -607,7 +855,7 @@ function renderStyles(page, st, main) {
       <input type="search" id="q" placeholder="Find style or brand" value="${esc(st.q)}" aria-label="Find a style">
       <span class="spacer"></span>
       ${perSeg()}${unitSeg()}
-      <button class="btn" id="copy">Copy table</button>
+      <button class="btn" id="copy">Copy table</button>${exportBtns()}
       <span class="note">This year only, national totals.</span></div>
     <div class="tscroll"><table class="t">${headerHtml(STYLE_COLS, "Rank", st)}<tbody>
       <tr class="total"><td class="first">Top ${rows.length}</td>${cellsHtml(STYLE_COLS.map(c => c.txt ? { ...c, f: () => "" } : { ...c, f: () => c.f(total) }), total)}</tr>
@@ -633,6 +881,7 @@ function defsHtml() {
     <li>Hide LY removes every last-year column (LY values, sell-thru LY, MD % LY, GP % LY). Variances to LY stay.</li>
     <li>GP % = 2nd GP $ ÷ sales $ for the same period, TY and LY.</li>
     <li>SOH at cost is weighted average cost (SOH WAC $). SOH $ at retail is only on the Top 100 styles page, where it comes straight from the style extract.</li>
+    <li>Export to Excel downloads the page as it stands, with the current filters, period and subtotals and Excel number formats. Print / PDF uses the browser's print dialog, so choose "Save as PDF" there. Neither works inside the claude.ai preview; use the Netlify site or the HTML file.</li>
     <li>Merchandise hierarchy (TPC › major category › category › class group, merchandise mix) comes from the Class Group Index; regions, clusters and store types from the Store Index.</li>
   </ul></details>`;
 }
@@ -652,6 +901,7 @@ function wireTable(st) {
   const q = $("#q"); let qt = 0;
   q.oninput = () => { clearTimeout(qt); qt = setTimeout(() => { st.q = q.value; const pos = q.selectionStart; renderPage(); const nq = $("#q"); nq.focus(); nq.setSelectionRange(pos, pos); }, 200); };
   $("#copy").onclick = copyTable;
+  wireExport();
 }
 function copyTable() {
   if (!lastTable) return;
@@ -675,7 +925,7 @@ document.addEventListener("click", e => {
 
 function route() {
   const id = location.hash.slice(1); current = PAGES.find(p => p.id === id) || PAGES[0];
-  closePop(); if (F) renderPage(); else renderTabs();
+  closePop(); if (F) { rebuildMasks(); renderPage(); } else renderTabs();
 }
 window.addEventListener("hashchange", route);
 

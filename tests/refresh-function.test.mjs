@@ -1,0 +1,90 @@
+// Unit tests for netlify/functions/refresh.mts against a local Blobs server (no Netlify account needed).
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import http from "node:http";
+import { BlobsServer } from "@netlify/blobs/server";
+
+const PW = "test-password", PORT = 18471, HOOK_PORT = 18472;
+const KEY = createHash("sha256").update("weekly-dashboard-refresh:" + PW).digest("hex");
+let server, hook, hookCalls = [], handler;
+
+before(async () => {
+  server = new BlobsServer({ directory: mkdtempSync(join(tmpdir(), "blobs-")), port: PORT, token: "tok" });
+  await server.start();
+  process.env.NETLIFY_BLOBS_CONTEXT = Buffer.from(JSON.stringify({ edgeURL: `http://localhost:${PORT}`, uncachedEdgeURL: `http://localhost:${PORT}`, siteID: "site", token: "tok", deployID: "deploy1" })).toString("base64");
+  process.env.DASHBOARD_PASSWORD = PW;
+  process.env.REFRESH_BUILD_HOOK = `http://localhost:${HOOK_PORT}/hook`;
+  globalThis.Netlify = { env: { get: k => process.env[k] } };
+  hook = http.createServer((q, r) => { hookCalls.push(q.url); r.end("ok"); }).listen(HOOK_PORT);
+  handler = (await import("../netlify/functions/refresh.mts")).default;
+});
+after(async () => { await server.stop(); hook.close(); });
+
+const call = async (path, { method = "GET", body, key = KEY, json } = {}) => {
+  const headers = { "x-refresh-key": key };
+  if (json) { headers["content-type"] = "application/json"; body = JSON.stringify(json); }
+  const req = new Request("https://site.test/api/refresh/" + path, { method, headers, body });
+  const waits = [];
+  const res = await handler(req, { params: {}, waitUntil: p => waits.push(p) });
+  await Promise.all(waits);
+  return res;
+};
+const FILES = ["location", "style", "mfp", "aged", "asr", "promo", "class_index", "store_index", "mfp_index"];
+const upload = async (id, bytes, v, chunk = 5) => {
+  const parts = Math.ceil(bytes.length / chunk);
+  for (let i = 0; i < parts; i++) assert.equal((await call(`upload?file=${id}&v=${v}&part=${i}`, { method: "PUT", body: bytes.subarray(i * chunk, (i + 1) * chunk) })).status, 200);
+  return { v, parts, size: bytes.length, name: id + ".xlsx" };
+};
+
+test("rejects calls without the right key", async () => {
+  assert.equal((await call("status", { key: "0".repeat(64) })).status, 401);
+  assert.equal((await call("status", { key: "nope" })).status, 401);
+});
+
+test("rejects bad uploads", async () => {
+  assert.equal((await call("upload?file=../etc&v=abcdefgh1&part=0", { method: "PUT", body: "x" })).status, 400);
+  assert.equal((await call("upload?file=location&v=ABC&part=0", { method: "PUT", body: "x" })).status, 400);
+});
+
+test("commit needs every required file, then triggers one rebuild", async () => {
+  const one = { location: await upload("location", Buffer.from("location-bytes-v1"), "aaaaaaaa1") };
+  let r = await call("commit", { method: "POST", json: { season: "Summer", week: "Week 19", files: one } });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).error, /Still needed/);
+  assert.equal(hookCalls.length, 0);
+
+  const files = {};
+  for (const id of FILES) files[id] = await upload(id, Buffer.from(`${id}-content-${id.length}`), "bbbbbbbb" + FILES.indexOf(id));
+  r = await call("commit", { method: "POST", json: { season: "Summer", week: "Week 19", files } });
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.ok(j.built && j.batch);
+  assert.equal(hookCalls.length, 1);
+  assert.match(hookCalls[0], /Summer%20Week%2019/);
+
+  const s = await (await call("status")).json();
+  assert.equal(s.week, "Week 19");
+  assert.equal(s.current.location.size, files.location.size);
+});
+
+test("a commit with a missing chunk is refused", async () => {
+  const f = await upload("promo", Buffer.from("0123456789"), "cccccccc1");
+  f.parts = 3; // only 2 were sent
+  const r = await call("commit", { method: "POST", json: { season: "Summer", week: "Week 20", files: { promo: f } } });
+  assert.equal(r.status, 409);
+});
+
+test("index files download intact; weekly files don't", async () => {
+  const r = await call("download?file=class_index");
+  assert.equal(r.status, 200);
+  assert.equal(Buffer.from(await r.arrayBuffer()).toString(), "class_index-content-11");
+  assert.equal((await call("download?file=location")).status, 400);
+});
+
+test("rejects a bad week", async () => {
+  assert.equal((await call("commit", { method: "POST", json: { season: "Summer", week: "19", files: {} } })).status, 400);
+});

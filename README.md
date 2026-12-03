@@ -120,3 +120,18 @@ The live site rebuilds itself from the dashboard's **Data refresh** page (passwo
 
 Netlify environment variables (scopes: builds and functions): `DASHBOARD_PASSWORD` (secret) and
 `REFRESH_BUILD_HOOK`. The repository must be linked to the Netlify site for the build hook to work.
+
+### Tests
+
+`bash tests/run.sh` (or `npm test`) builds the dashboard from synthetic data made by
+`tests/make_fixtures.py` (random, seeded, shaped like the real extracts), then runs:
+
+- `tests/dashboard.test.mjs` (Playwright):
+  - every tab renders with no script errors or NaN values;
+  - the toggles and the stock to sales columns work;
+  - the Excel exports are valid workbooks;
+  - the executive email has its sections in the agreed order;
+  - the password gate and the Data refresh tab work.
+- `tests/refresh-function.test.mjs`: checks the upload API against a local Blobs server. It covers auth, validation, commit with the build hook, chunk checks and index downloads.
+
+GitHub Actions runs them on every pull request and on every push to `main`.

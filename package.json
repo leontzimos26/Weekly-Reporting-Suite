@@ -5,5 +5,11 @@
   "dependencies": {
     "@netlify/blobs": "^11.1.12",
     "@netlify/functions": "^6.1.2"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  },
+  "scripts": {
+    "test": "bash tests/run.sh"
   }
 }

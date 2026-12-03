@@ -31,7 +31,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 header.mast { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--surface); border-bottom: 1px solid var(--line); }
 .mast-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-block: 12px 6px; }
-.logo { height: 22px; width: auto; align-self: center; display: block }
+.logo { height: 26px; width: auto; align-self: center; display: block }
 .logo-l { display: none }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .logo-d { display: none } :root:not([data-theme="light"]) .logo-l { display: block } }
 :root[data-theme="dark"] .logo-d { display: none } :root[data-theme="dark"] .logo-l { display: block }
@@ -210,7 +210,7 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
 <header class="mast">
   <div class="wrap">
     <div class="mast-top">
-      <img class="logo logo-d" src="__LOGO_DARK__" alt="Myer Group"><img class="logo logo-l" src="__LOGO_LIGHT__" alt="Myer Group">
+      <img class="logo logo-d" src="__LOGO_DARK__" alt="Myer"><img class="logo logo-l" src="__LOGO_LIGHT__" alt="Myer">
       <h1>Weekly Trading Dashboard</h1>
       <span class="period" id="period" hidden></span>
       <span class="sub" id="sub">Loading data…</span>

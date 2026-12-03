@@ -11,3 +11,4 @@ site/
 node_modules/
 .netlify/
 tests/out/
+.sample-data/

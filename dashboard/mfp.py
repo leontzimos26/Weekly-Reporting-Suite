@@ -116,3 +116,39 @@ def build_mfp(upload_path, index_path, cgs, asat, overrides=None):
     meta = {"n": int(len(u)), "weeks": weeks, "measures": [k for k, _c, _k in MEASURES],
             "stock": [k for k, _c, kind in MEASURES if kind == "stock"], "asat": asat_i}
     return cgs, meta, raw, table, u
+
+
+def read_aged(path, cgs):
+    """Aged Health extract (class group level): aged >6 months at cost, mix %, full price / clearance split.
+    Total stock is implied from each row's aged mix % so mixes can be re-aggregated."""
+    a = pd.read_excel(path, header=None, skiprows=2, engine="calamine")
+    a = a[pd.to_numeric(a[0], errors="coerce").notna() & (a[0].astype(str).str.strip() != "Total")].copy()
+    a[0] = a[0].astype(float).astype(int)
+    for c in range(2, 17):
+        a[c] = pd.to_numeric(a[c], errors="coerce").fillna(0.0)
+    imp = lambda n, m: np.where(a[m] != 0, a[n] / a[m].where(a[m] != 0, 1), 0.0)
+    known = {c["id"]: i for i, c in enumerate(cgs)}
+    mapped = sorted(c["id"] for c in cgs if c["tpc"] != "Unmapped")
+    rows, bridge_rows = [], []
+    for k, r in enumerate(a.itertuples(index=False)):
+        cid, desc = int(r[0]), str(r[1]).strip()
+        if cid not in known or cgs[known[cid]]["tpc"] == "Unmapped":
+            arr = np.array(mapped); near = cgs[known[int(arr[np.argmin(np.abs(arr - cid))])]]
+            h = {"tpc": near["tpc"], "mcat": "Unmapped (aged only)", "cat": "Unmapped (aged only)", "mix": infer_mix(desc, near["mix"])}
+            if cid in known:
+                cgs[known[cid]].update(h)
+            else:
+                cgs.append({"id": cid, "desc": desc, **h}); known[cid] = len(cgs) - 1
+            how = f"Inferred (nearest class group {near['id']})"
+        else:
+            how = "Class Group Index"
+        c = cgs[known[cid]]
+        bridge_rows.append({"Class Group ID": cid, "Aged health description": desc, "Bridged by": how, "TPC": c["tpc"],
+                            "Major category": c["mcat"], "Category": c["cat"], "Merchandise mix": c["mix"]})
+        rows.append(known[cid])
+    out = {"cg": rows,
+           "a_ly": a[2].round(2).tolist(), "a_ty": a[3].round(2).tolist(),
+           "s_ly": np.round(imp(2, 6), 2).tolist(), "s_ty": np.round(imp(3, 7), 2).tolist(),
+           "fa_ty": a[9].round(2).tolist(), "fa_ly": (a[9] - a[10]).round(2).tolist(), "fs_ty": np.round(imp(9, 12), 2).tolist(),
+           "ca_ty": a[13].round(2).tolist(), "ca_ly": (a[13] - a[14]).round(2).tolist(), "cs_ty": np.round(imp(13, 16), 2).tolist()}
+    return cgs, out, pd.DataFrame(bridge_rows)

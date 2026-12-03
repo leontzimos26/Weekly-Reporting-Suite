@@ -40,6 +40,7 @@ and this repository is public.
 | Location | Location subtotalled by store type (B&M etc.) then region; by region; or stores listed under cluster, store type, DJ index or fulfilment type. Fulfilment type adds fulfilment units (demand − sales) and % of demand, ranked by fulfilment units |
 | Merchandise | Class group subtotalled by TPC, merchandise mix and category; or TPC, major category, category, merchandise mix |
 | Top 10 styles (hidden for now; set `hidden: false` on the page in `template.html` to switch it back on) | Cards for the top 10 styles with a "Find on Myer" link (myer.com.au search on the style code) and, when a SerpApi key is set, the first Google Images result for Myer + style code + supplier colour |
+| Aged health | Aged stock over 6 months at cost (LY, TY, var), aged mix % of stock, and the full price / clearance split, by category, class group, TPC or merch mix (`--aged "Aged Health.xlsx"`) |
 | Category report | MFP: Sales, markdown %, deals, 2nd GP, GP %, intake and stock, columns LY / BD / CP / TY with $ and % variance to the chosen basis. Week, MTD, STD or YTD; total, regular or clearance; rows by category, class group, TPC or merch mix |
 | WSSI | The same MFP columns, one row per week with month and season subtotals; weeks up to the as-at week are shaded as actualised |
 | Swing report | Sales for the last 4 weeks and STD against the next 4 weeks and BTA (rest of the season), with the swing in variance % |

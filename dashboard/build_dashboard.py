@@ -274,6 +274,15 @@ def build(args):
             bridge_table.to_excel(args.mfp_bridge_out, index=False)
         print(f"mfp: {mfp_meta['n']:,} rows, as at {asat or 'not set'}, {(bridge_table['Bridged by'] != 'Class Group Index').sum()} class groups bridged outside the index")
 
+    # ---- Aged health (class group level) -------------------------------------
+    aged_h = None
+    if args.aged:
+        from mfp import read_aged
+        cgs, aged_h, aged_bridge = read_aged(args.aged, cgs)
+        if args.aged_bridge_out:
+            aged_bridge.to_excel(args.aged_bridge_out, index=False)
+        print(f"aged health: {len(aged_h['cg'])} class groups, {(aged_bridge['Bridged by'] != 'Class Group Index').sum()} bridged outside the index")
+
     meta = {
         "built": dt.date.today().isoformat(),
         "season": args.season or "",
@@ -286,6 +295,7 @@ def build(args):
         "colours": colours,
         "aged": aged,
         "mfp": mfp_meta,
+        "agedh": aged_h,
     }
 
     meta_json = json.dumps(meta, separators=(",", ":"))
@@ -329,5 +339,7 @@ if __name__ == "__main__":
     ap.add_argument("--mfp-asat", default="", help='as-at week code, e.g. "SH27 Wk18" (default: from --season/--week)')
     ap.add_argument("--mfp-bridge", default="", help="optional override workbook for MFP class group bridging")
     ap.add_argument("--mfp-bridge-out", default="", help="write the class group bridge used to this .xlsx")
+    ap.add_argument("--aged", default="", help="Aged Health workbook (class group level)")
+    ap.add_argument("--aged-bridge-out", default="", help="write the aged health class group bridge to this .xlsx")
     ap.add_argument("--artifact", action="store_true", help="omit the doctype wrapper (for claude.ai Artifact publishing)")
     build(ap.parse_args())

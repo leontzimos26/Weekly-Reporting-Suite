@@ -408,7 +408,7 @@ function mfRowsFor(view, blocks) {
   const total = {}; rows.forEach(r => addInto(total, r.a));
   return { rows, total };
 }
-function renderMfpTable(page, st, main, { title, cols, rows, total, extraBar, note, firstLabel }) {
+function renderMfpTable(page, st, main, { title, cols, rows, total, extraBar, note, firstLabel, mfpBars = true, top = "" }) {
   const view = page.views.find(v => v.id === st.view) || page.views[0];
   const col = cols.find(c => c.id === st.sort) || cols.find(c => /s_ty$/.test(c.id));
   const keyOf = st.sort === "label" ? r => r.label : r => { const v = col.f(r.a); return v === null ? -Infinity : v; };
@@ -426,10 +426,10 @@ function renderMfpTable(page, st, main, { title, cols, rows, total, extraBar, no
     if (r.sub) return `<tr class="sub d${r.depth}" data-path="${esc(r.path)}"><td class="first" ${pad} title="${esc(r.label)}"><button class="tog" aria-expanded="${r.open}" aria-label="${r.open ? "Collapse" : "Expand"} ${esc(r.label)}">${r.open ? "▾" : "▸"}</button>${esc(r.label)} <span class="cnt">${r.n}</span></td>${cellsHtml(cols, r.a)}</tr>`;
     return `<tr><td class="first" ${tree ? pad : ""} title="${esc(r.label)}">${esc(r.label)}</td>${cellsHtml(cols, r.a)}</tr>`;
   };
-  main.innerHTML = `<section class="card">
+  main.innerHTML = top + `<section class="card">
     <div class="toolbar"><h2>${title}</h2><label class="note">Rows by</label>${viewSeg}
       <input type="search" id="q" placeholder="Find ${esc(view.label.toLowerCase())}" value="${esc(st.q)}" aria-label="Find a row">
-      <span class="spacer"></span>${extraBar}${subSeg}${scopeSeg()}${vsSeg()}${unitSeg()}
+      <span class="spacer"></span>${extraBar}${subSeg}${mfpBars ? scopeSeg() + vsSeg() : ""}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
     <div class="tscroll"><table class="t">${headerHtml(cols, firstLabel || view.label, st)}<tbody>
       <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
@@ -493,6 +493,54 @@ function renderWssi(page, st, main) {
   $("#copy").onclick = copyTable; wireExport();
 }
 
+// ---------- Aged health ----------
+const AH = META.agedh || null;
+const AH_KEYS = ["a_ly", "a_ty", "s_ly", "s_ty", "fa_ly", "fa_ty", "fs_ty", "ca_ly", "ca_ty", "cs_ty"];
+const AH_COLS = [
+  { grp: "Aged over 6 months (cost)", id: "a_ly", label: "LY", f: a => a.a_ly, t: "$", ly: 1 },
+  { grp: "Aged over 6 months (cost)", id: "a_ty", label: "TY", f: a => a.a_ty, t: "$" },
+  { grp: "Aged over 6 months (cost)", id: "a_v", label: "Var $", f: a => a.a_ty - a.a_ly, t: "$", c: -1 },
+  { grp: "Aged over 6 months (cost)", id: "a_vp", label: "Var %", f: a => varp(a.a_ty, a.a_ly), t: "pct", c: -1 },
+  { grp: "Aged mix % of stock", id: "m_ly", label: "LY", f: a => div(a.a_ly, a.s_ly), t: "pct", ly: 1 },
+  { grp: "Aged mix % of stock", id: "m_ty", label: "TY", f: a => div(a.a_ty, a.s_ty), t: "pct" },
+  { grp: "Aged mix % of stock", id: "m_v", label: "Var", f: a => { const x = div(a.a_ty, a.s_ty), y = div(a.a_ly, a.s_ly); return x === null || y === null ? null : x - y; }, t: "pts", c: -1 },
+  { grp: "Full price aged", id: "fa_ly", label: "LY", f: a => a.fa_ly, t: "$", ly: 1 },
+  { grp: "Full price aged", id: "fa_ty", label: "TY", f: a => a.fa_ty, t: "$" },
+  { grp: "Full price aged", id: "fa_v", label: "Var $", f: a => a.fa_ty - a.fa_ly, t: "$", c: -1 },
+  { grp: "Full price aged", id: "fa_vp", label: "Var %", f: a => varp(a.fa_ty, a.fa_ly), t: "pct", c: -1 },
+  { grp: "Full price aged", id: "fm_ty", label: "Mix % TY", f: a => div(a.fa_ty, a.fs_ty), t: "pct" },
+  { grp: "Clearance aged", id: "ca_ly", label: "LY", f: a => a.ca_ly, t: "$", ly: 1 },
+  { grp: "Clearance aged", id: "ca_ty", label: "TY", f: a => a.ca_ty, t: "$" },
+  { grp: "Clearance aged", id: "ca_v", label: "Var $", f: a => a.ca_ty - a.ca_ly, t: "$", c: -1 },
+  { grp: "Clearance aged", id: "ca_vp", label: "Var %", f: a => varp(a.ca_ty, a.ca_ly), t: "pct", c: -1 },
+  { grp: "Clearance aged", id: "cm_ty", label: "Mix % TY", f: a => div(a.ca_ty, a.cs_ty), t: "pct" },
+];
+function renderAged(page, st, main) {
+  if (!AH) { main.innerHTML = `<div class="empty">The aged health data isn't in this build.</div>`; return; }
+  const view = page.views.find(v => v.id === st.view) || page.views[0];
+  const G = mfGroups(view), acc = new Map();
+  AH.cg.forEach((c, k) => {
+    if (!masks.cg[c]) return;
+    const g = G.groupOf(c); let o = acc.get(g); if (!o) { o = {}; AH_KEYS.forEach(x => o[x] = 0); acc.set(g, o); }
+    AH_KEYS.forEach(x => o[x] += AH[x][k]);
+  });
+  const rows = [...acc].map(([g, a]) => ({ label: G.names[g], g: G.rep[g], a })).filter(r => !isZero(r.a));
+  const total = {}; AH_KEYS.forEach(x => total[x] = 0); rows.forEach(r => addInto(total, r.a));
+  const cols = hideLY ? AH_COLS.filter(c => !c.ly) : AH_COLS;
+  if (!cols.find(c => c.id === st.sort) && st.sort !== "label") { st.sort = "a_ty"; st.dir = -1; }
+  const T = total, mx = div(T.a_ty, T.s_ty), mxl = div(T.a_ly, T.s_ly);
+  const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
+  const top = `<section class="kpis" aria-label="Aged health totals">${[
+    tile("Aged over 6 months", fmtBig(T.a_ty, "$"), `<span class="${cls(-(T.a_ty - T.a_ly))}">${pctTxt(varp(T.a_ty, T.a_ly))}</span> vs LY ${fmtBig(T.a_ly, "$")}`),
+    tile("Aged mix % of stock", fmt(mx, "pct"), mx !== null && mxl !== null ? `<span class="${cls(-(mx - mxl))}">${pts(mx - mxl)}</span> vs LY ${fmt(mxl, "pct")}` : ""),
+    tile("Full price aged", fmtBig(T.fa_ty, "$"), `${fmt(div(T.fa_ty, T.fs_ty), "pct")} of full price stock`),
+    tile("Clearance aged", fmtBig(T.ca_ty, "$"), `${fmt(div(T.ca_ty, T.cs_ty), "pct")} of clearance stock`),
+  ].join("")}</section>`;
+  const lySeg = `<span class="seg" role="group" aria-label="Last year columns"><button data-ly="0" aria-pressed="${!hideLY}">Show LY</button><button data-ly="1" aria-pressed="${hideLY}">Hide LY</button></span>`;
+  const note = `<p class="note" style="padding:8px 12px 12px">Aged health extract: stock older than 6 months at cost (WAC), national. Mix % is aged stock as a share of that class group's stock; stock is implied from each class group's reported mix, so grouped mixes can differ slightly from the source report's totals. Rising aged stock and mix are shown in red.</p>`;
+  renderMfpTable(page, st, main, { title: "Aged health", cols, rows, total, extraBar: lySeg, note, mfpBars: false, top });
+}
+
 // Executive summary: performance to forecast (CP), budget (BD) and LY
 let sumVs = "cp"; // executive summary: commentary to LY plus CP (latest forecast) or BD (budget)
 function mfSummaryHtml() {
@@ -554,6 +602,7 @@ const PAGES = [
       if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")"),
         levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
       return groupView(id, label, CGS, c => c[id]); }) },
+  { id: "aged-health", label: "Aged health", agedHealth: true, views: MF_VIEWS, hidden: !META.agedh },
   { id: "category", label: "Category report", mfp: "cat", views: MF_VIEWS, hidden: !MF },
   { id: "wssi", label: "WSSI", mfp: "wssi", hidden: !MF },
   { id: "swing", label: "Swing report", mfp: "swing", views: MF_VIEWS, hidden: !MF },
@@ -739,7 +788,7 @@ function topStyles(st) {
 const SUMMARY_KEYS = new Set(["tpc", "mix", "cat"]);
 function filterApplies(f) {
   if (current && current.summary) return SUMMARY_KEYS.has(f.key);
-  if (current && current.mfp) return f.ent === "cg";
+  if (current && (current.mfp || current.id === "aged-health")) return f.ent === "cg";
   if (current && current.styles) return !(f.ent === "loc" || f.key === "ncv");
   return true;
 }
@@ -1224,6 +1273,7 @@ function renderPage() {
   const page = current; const st = pageState[page.id];
   const main = $("#main");
   if (page.summary) return renderSummary(page, st, main);
+  if (page.agedHealth) return renderAged(page, st, main);
   if (page.mfp === "cat") return renderCategory(page, st, main);
   if (page.mfp === "wssi") return renderWssi(page, st, main);
   if (page.mfp === "swing") return renderSwing(page, st, main);

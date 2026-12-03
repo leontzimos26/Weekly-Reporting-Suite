@@ -14,13 +14,14 @@ cleans, encodes and compresses the data into the page.
 Usage:
   python build_dashboard.py --location "LOCATION INFO.xlsx" --style "STYLE INFO.xlsx" \
       --class-index "Class Group Index.xlsx" --store-index "Store Index.xlsx" \
-      --out weekly_dashboard.html [--week-label "Week 18"]
+      --out weekly_dashboard.html [--season "Summer 26" --week "Week 6"] [--password ... | env DASHBOARD_PASSWORD]
 """
 import argparse
 import base64
 import datetime as dt
 import gzip
 import json
+import os
 import pathlib
 
 import numpy as np
@@ -103,12 +104,21 @@ def to_int32(series, money):
     return vals.astype("<i4")
 
 
+def encrypt_payload(password, parts, iterations=250_000):
+    """AES-256-GCM over length-prefixed parts, key from PBKDF2-SHA256(password)."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+    from cryptography.hazmat.primitives import hashes
+    salt, iv = os.urandom(16), os.urandom(12)
+    key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=iterations).derive(password.encode())
+    blob = b"".join(len(p).to_bytes(4, "big") + p for p in parts)
+    data = AESGCM(key).encrypt(iv, blob, None)
+    e = lambda x: base64.b64encode(x).decode("ascii")
+    return {"salt": e(salt), "iv": e(iv), "iter": iterations, "data": e(data)}
+
+
 def data_uri(path):
     return "data:image/png;base64," + base64.b64encode(pathlib.Path(path).read_bytes()).decode("ascii")
-
-
-def b64gz(raw: bytes) -> str:
-    return base64.b64encode(gzip.compress(raw, 9)).decode("ascii")
 
 
 def build(args):
@@ -238,7 +248,8 @@ def build(args):
 
     meta = {
         "built": dt.date.today().isoformat(),
-        "weekLabel": args.week_label or "",
+        "season": args.season or "",
+        "week": args.week or args.week_label or "",
         "n": n,
         "metrics": [k for k, _, _ in FACT_METRICS],
         "scale": [scale_of(m) for _, _, m in FACT_METRICS],
@@ -248,13 +259,22 @@ def build(args):
         "aged": aged,
     }
 
+    meta_json = json.dumps(meta, separators=(",", ":"))
+    style_gz = gzip.compress(json.dumps(styles, separators=(",", ":")).encode(), 9, mtime=0)
+    fact_gz = gzip.compress(fact_raw, 9, mtime=0)
+    password = args.password or os.environ.get("DASHBOARD_PASSWORD", "")
     template = (HERE / "template.html").read_text(encoding="utf-8")
+    if password:  # encrypt everything; the page asks for the password before decoding
+        enc = encrypt_payload(password, [meta_json.encode(), fact_gz, style_gz])
+        template = (template.replace("/*__ENC__*/null", json.dumps(enc))
+                    .replace("/*__META__*/null", "null").replace('"__FACT_B64__"', '""').replace('"__STYLE_B64__"', '""'))
     html = (template
-            .replace("/*__META__*/null", json.dumps(meta, separators=(",", ":")).replace("</", "<\\/"))
-            .replace("__FACT_B64__", b64gz(fact_raw))
+            .replace("/*__ENC__*/null", "null")
+            .replace("/*__META__*/null", meta_json.replace("</", "<\\/"))
+            .replace("__FACT_B64__", base64.b64encode(fact_gz).decode("ascii"))
             .replace("__LOGO_DARK__", data_uri(HERE / "assets" / "myer-group-logo-dark.png"))
             .replace("__LOGO_LIGHT__", data_uri(HERE / "assets" / "myer-group-logo-light.png"))
-            .replace("__STYLE_B64__", b64gz(json.dumps(styles, separators=(",", ":")).encode())))
+            .replace("__STYLE_B64__", base64.b64encode(style_gz).decode("ascii")))
     if not args.artifact:  # standalone file: full document so browsers use standards mode
         html = "<!doctype html>\n<html lang=\"en\">\n" + html + "\n</html>\n"
     pathlib.Path(args.out).write_text(html, encoding="utf-8")
@@ -268,6 +288,9 @@ if __name__ == "__main__":
     ap.add_argument("--class-index", required=True)
     ap.add_argument("--store-index", required=True)
     ap.add_argument("--out", default="weekly_dashboard.html")
-    ap.add_argument("--week-label", default="")
+    ap.add_argument("--season", default="", help='e.g. "Summer 26"; shown in the header')
+    ap.add_argument("--week", default="", help='e.g. "Week 6"; shown in the header')
+    ap.add_argument("--week-label", default="", help=argparse.SUPPRESS)
+    ap.add_argument("--password", default="", help="encrypt the data behind a password (or set DASHBOARD_PASSWORD); never commit it")
     ap.add_argument("--artifact", action="store_true", help="omit the doctype wrapper (for claude.ai Artifact publishing)")
     build(ap.parse_args())

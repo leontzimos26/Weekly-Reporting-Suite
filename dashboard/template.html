@@ -154,6 +154,22 @@ details.defs ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; 
 .sumgrid ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.45 }
 .alerts ul { list-style: none; padding: 0 }
 .alerts li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline }
+.rf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 0 12px 12px }
+.rf-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; background: var(--surface); min-width: 0 }
+.rf-card h4 { margin: 0; font-size: 13.5px; display: flex; gap: 6px; align-items: center; justify-content: space-between }
+.rf-cur { font-size: 12px; color: var(--muted) }
+.rf-drop { border: 1.5px dashed var(--line); border-radius: 6px; padding: 14px 10px; text-align: center; color: var(--muted); font-size: 12.5px; cursor: pointer; background: var(--surface-2) }
+.rf-drop:hover, .rf-drop.over { border-color: var(--accent); color: var(--ink); background: var(--accent-soft) }
+.rf-drop.picked { border-style: solid; border-color: var(--accent); color: var(--ink) }
+.rf-drop input { display: none }
+.rf-bar { height: 6px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; overflow: hidden }
+.rf-bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s }
+.rf-bar.big { height: 10px }
+.rf-st { font-size: 12px; min-height: 16px }
+.rf-st.neg { color: var(--bad) } .rf-st.pos { color: var(--good) } .rf-st.warn { color: var(--warn) }
+.rf-foot { padding: 12px; display: grid; gap: 8px; border-top: 1px solid var(--line) }
+.rf-week { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.rf-week select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink) }
 .chip { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; letter-spacing: .02em; text-transform: none }
 .chip.high { background: var(--bad-soft); color: var(--bad) } .chip.med { background: var(--warn-soft); color: var(--warn) }
 .alerts .dim { color: var(--muted); font-size: 12px }
@@ -213,6 +229,7 @@ let STYLE_B64 = "__STYLE_B64__";
 let MFP_B64 = "__MFP_B64__";
 let ASR_B64 = "__ASR_B64__";
 const ENC = /*__ENC__*/null;
+let REFRESH_PW = null; // the gate password, in memory only: signs Data refresh uploads
 // Password gate: the data is AES-GCM encrypted with a key derived from the password,
 // so it cannot be read from the file without the password.
 async function unlockData() {
@@ -234,7 +251,7 @@ async function unlockData() {
   await new Promise(resolve => {
     document.getElementById("gate").onsubmit = async e => {
       e.preventDefault(); const err = document.getElementById("gerr"); err.textContent = "Checking…";
-      try { await tryPw(document.getElementById("gpw").value); main.innerHTML = `<div class="loading" id="loading">Loading data…</div>`; resolve(); }
+      try { await tryPw(document.getElementById("gpw").value); REFRESH_PW = document.getElementById("gpw").value; main.innerHTML = `<div class="loading" id="loading">Loading data…</div>`; resolve(); }
       catch { err.textContent = "That password isn't right."; }
     };
   });
@@ -932,6 +949,146 @@ function renderAsr(page, st, main) {
   wireExport();
 }
 
+// ---------- Data refresh ----------
+// Uploads go in 4 MB chunks to /api/refresh (Netlify function -> private Blobs), then "commit" points the
+// build at them and triggers a rebuild. Files not dropped keep their last upload.
+const RF_CHUNK = 4 * 1024 * 1024;
+const RF = { status: null, loading: false, err: "", picks: {}, prog: {}, msgs: {}, busy: false, phase: "", total: 0, note: "", season: null, week: null };
+async function rfKey() {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("weekly-dashboard-refresh:" + (REFRESH_PW || "")));
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function rfApi(path, opt = {}) {
+  const r = await fetch("/api/refresh/" + path, { ...opt, headers: { ...(opt.headers || {}), "x-refresh-key": await rfKey() } });
+  if (!r.ok) { let e = ""; try { e = (await r.json()).error; } catch {} throw new Error(e || `${r.status} ${r.statusText}`); }
+  return r;
+}
+const rfSize = n => n >= 1e6 ? nf1.format(n / 1e6) + " MB" : nf0.format(Math.max(1, n / 1e3)) + " KB";
+const rfWhen = s => { if (!s) return ""; const d = new Date(s); return d.toLocaleDateString("en-AU", { day: "numeric", month: "short" }) + " " + d.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" }); };
+const rfNorm = s => String(s).toLowerCase().replace(/\.xlsx$/, "").replace(/[^a-z0-9]/g, "");
+function rfSeasons() {
+  if (MF && MF.weeks && MF.weeks.length) {
+    const by = new Map(); MF.weeks.forEach(w => { if (!by.has(w.season)) by.set(w.season, new Set()); by.get(w.season).add(w.wk); });
+    return [...by].map(([s, ws]) => [s, [...ws].sort((a, b) => a - b)]);
+  }
+  const wk = Array.from({ length: 26 }, (_, i) => i + 1); return [["Summer", wk], ["Winter", wk]];
+}
+function rfDefaults() {
+  if (RF.season) return;
+  const S = rfSeasons(), cur = (META.season || "").split(" ")[0], n = +((META.week || "").match(/\d+/) || [0])[0];
+  const s = S.find(x => x[0].toLowerCase() === cur.toLowerCase()) || S[0];
+  RF.season = s[0]; RF.week = s[1].includes(n + 1) ? n + 1 : (s[1].includes(n) ? n : s[1][0]);
+}
+function rfSetBar(id, frac, msg, tone = "") {
+  RF.prog[id] = frac; if (msg !== undefined) RF.msgs[id] = [msg, tone];
+  const b = document.querySelector(`[data-rfbar="${id}"] > i`); if (b) b.style.width = Math.round(Math.min(1, frac) * 100) + "%";
+  const m = document.querySelector(`[data-rfmsg="${id}"]`); if (m && msg !== undefined) { m.textContent = msg; m.className = "rf-st " + tone; }
+}
+function renderRefresh(page, st, main) {
+  $("#filters").innerHTML = "";
+  if (!RF.status && !RF.loading && !RF.err) {
+    RF.loading = true;
+    rfApi("status").then(r => r.json()).then(s => { RF.status = s; }).catch(e => { RF.err = e.message; }).finally(() => { RF.loading = false; if (current === page) renderPage(); });
+  }
+  rfDefaults();
+  const S = rfSeasons(), weeks = (S.find(x => x[0] === RF.season) || S[0])[1];
+  const head = `<section class="card"><div class="toolbar"><h2>Data refresh</h2><span class="note">Drop this week's files, pick the week the report is for, then rebuild. Files you don't drop keep their last upload.</span></div></section>`;
+  if (RF.err && !RF.status) { main.innerHTML = head + `<section class="card"><p class="rf-st neg" style="padding:12px">${esc(RF.err === "Not authorised" ? "The refresh service didn't accept the password. The dashboard password needs to be saved in the Netlify environment first." : "The refresh service isn't reachable yet (" + RF.err + "). It runs on the Netlify site only.")}</p></section>`; return; }
+  if (!RF.status) { main.innerHTML = head + `<div class="loading">Checking the current files…</div>`; return; }
+  const { files, outputs, current: cur } = RF.status;
+  const card = (id, f) => { const c = cur[id], p = RF.picks[id], m = RF.msgs[id];
+    return `<div class="rf-card"><h4><span>${esc(f.name)}</span>${f.weekly ? `<span class="chip med">Weekly</span>` : `<span class="chip">Index${f.optional ? ", optional" : ""}</span>`}</h4>
+      <div class="rf-cur">${c ? `Current: ${esc(c.name)} · ${rfSize(c.size)} · uploaded ${esc(rfWhen(c.uploaded))}` : "Not uploaded yet"}</div>
+      <label class="rf-drop${p ? " picked" : ""}" data-rfdrop="${id}"><input type="file" accept=".xlsx" data-rfin="${id}" ${RF.busy ? "disabled" : ""}>${p ? `${esc(p.name)} · ${rfSize(p.size)}` : "Drop the file here or click to choose"}</label>
+      <div class="rf-bar" data-rfbar="${id}"><i style="width:${Math.round((RF.prog[id] || 0) * 100)}%"></i></div>
+      <div class="rf-st ${m ? m[1] : ""}" data-rfmsg="${id}">${m ? esc(m[0]) : ""}</div>
+      ${!f.weekly && c ? `<button class="btn" data-rfdl="${id}" title="Download the current file to edit and upload again">Download current</button>` : ""}</div>`; };
+  const ids = Object.keys(files), weekly = ids.filter(i => files[i].weekly), index = ids.filter(i => !files[i].weekly);
+  const stale = weekly.filter(i => !RF.picks[i]).map(i => files[i].name);
+  const n = Object.keys(RF.picks).length;
+  const outs = Object.entries(outputs).map(([id, nm]) => `<button class="btn" data-rfdl="${id}">${esc(nm)}</button>`).join(" ");
+  main.innerHTML = head + `<section class="card">
+    <div class="toolbar"><h2>Weekly files</h2><span class="note">These change every week.</span></div><div class="rf-grid">${weekly.map(i => card(i, files[i])).join("")}</div>
+    <div class="toolbar"><h2>Index files</h2><span class="note">Only upload these when the mapping changes. Download the current file, edit it and drop it back in.</span></div><div class="rf-grid">${index.map(i => card(i, files[i])).join("")}</div>
+    <div class="toolbar"><h2>Build outputs</h2><span class="note">Class group bridges from the live build, for checking the mapping.</span><span class="spacer"></span>${outs}</div>
+    <div class="rf-foot">
+      <div class="rf-week"><label for="rfSeason"><b>Report for</b></label>
+        <select id="rfSeason" ${RF.busy ? "disabled" : ""}>${S.map(([s]) => `<option ${s === RF.season ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>
+        <select id="rfWeek" aria-label="Week of season" ${RF.busy ? "disabled" : ""}>${weeks.map(w => `<option value="${w}" ${w === RF.week ? "selected" : ""}>Week ${w}</option>`).join("")}</select>
+        <span class="note">Live now: ${esc(periodLabel() || "not set")}${RF.status.committed ? ` · last refresh ${esc(rfWhen(RF.status.committed))}` : ""}</span></div>
+      ${stale.length && n ? `<div class="rf-st warn">Not replaced, so last week's version will be used: ${esc(stale.join(", "))}.</div>` : ""}
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="rfGo" ${RF.busy ? "disabled" : ""}>${n ? `Upload ${n} file${n > 1 ? "s" : ""} and rebuild` : "Rebuild with the current files"} for ${esc(RF.season)} week ${RF.week}</button>
+        ${RF.phase === "live" ? `<button class="btn" id="rfReload">Reload the dashboard</button>` : ""}</div>
+      <div class="rf-bar big" data-rfbar="all"><i style="width:${Math.round((RF.prog.all || 0) * 100)}%"></i></div>
+      <div class="rf-st ${RF.msgs.all ? RF.msgs.all[1] : ""}" data-rfmsg="all">${RF.msgs.all ? esc(RF.msgs.all[0]) : ""}</div>
+    </div></section>`;
+  const pick = (id, file) => {
+    if (!file) return;
+    if (!/\.xlsx$/i.test(file.name)) { rfSetBar(id, 0, "That isn't an .xlsx file.", "neg"); return; }
+    RF.picks[id] = file; RF.prog[id] = 0;
+    RF.msgs[id] = rfNorm(file.name) === rfNorm(files[id].name) ? ["Ready to upload", ""] : [`Ready. Check this is the right file: expected ${files[id].name}.`, "warn"];
+    renderPage();
+  };
+  $$("[data-rfin]").forEach(inp => inp.onchange = () => pick(inp.dataset.rfin, inp.files[0]));
+  $$("[data-rfdrop]").forEach(z => {
+    z.ondragover = e => { e.preventDefault(); z.classList.add("over"); };
+    z.ondragleave = () => z.classList.remove("over");
+    z.ondrop = e => { e.preventDefault(); z.classList.remove("over"); if (!RF.busy) pick(z.dataset.rfdrop, e.dataTransfer.files[0]); };
+  });
+  // a file dropped outside a drop area would otherwise open in the browser
+  main.ondragover = e => e.preventDefault(); main.ondrop = e => e.preventDefault();
+  $("#rfSeason").onchange = e => { RF.season = e.target.value; const w = (rfSeasons().find(x => x[0] === RF.season) || [0, [1]])[1]; if (!w.includes(RF.week)) RF.week = w[0]; renderPage(); };
+  $("#rfWeek").onchange = e => { RF.week = +e.target.value; renderPage(); };
+  $$("[data-rfdl]").forEach(b => b.onclick = async () => {
+    try { const r = await rfApi("download?file=" + encodeURIComponent(b.dataset.rfdl)); const bl = await r.blob();
+      const nm = (r.headers.get("content-disposition") || "").match(/filename="([^"]+)"/); const a = document.createElement("a");
+      a.href = URL.createObjectURL(bl); a.download = nm ? nm[1] : b.dataset.rfdl + ".xlsx"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (e) { toast("Download failed: " + e.message); }
+  });
+  if ($("#rfReload")) $("#rfReload").onclick = () => location.reload();
+  $("#rfGo").onclick = rfRun;
+}
+async function rfRun() {
+  RF.busy = true; RF.phase = "upload"; renderPage();
+  const picks = Object.entries(RF.picks), total = picks.reduce((a, [, f]) => a + f.size, 0) || 1; let done = 0;
+  const sent = {};
+  try {
+    for (const [id, file] of picks) {
+      const v = (Date.now().toString(36) + Math.random().toString(36).slice(2, 10)).replace(/[^a-z0-9]/g, "");
+      const parts = Math.ceil(file.size / RF_CHUNK);
+      for (let i = 0; i < parts; i++) {
+        const blob = file.slice(i * RF_CHUNK, Math.min(file.size, (i + 1) * RF_CHUNK));
+        for (let tries = 0; ; tries++) {
+          try { await rfApi(`upload?file=${id}&v=${v}&part=${i}`, { method: "PUT", body: blob, headers: { "content-type": "application/octet-stream" } }); break; }
+          catch (e) { if (tries >= 3) throw new Error(`${file.name}: ${e.message}`); await new Promise(r => setTimeout(r, 1500 * (tries + 1))); }
+        }
+        done += blob.size;
+        rfSetBar(id, (i + 1) / parts, `Uploading ${Math.round((i + 1) / parts * 100)}%`);
+        rfSetBar("all", 0.5 * done / total, `Uploading ${rfSize(done)} of ${rfSize(total)}`);
+      }
+      sent[id] = { v, parts, size: file.size, name: file.name };
+      rfSetBar(id, 1, "Uploaded", "pos");
+    }
+    rfSetBar("all", 0.5, "Saving and starting the rebuild…");
+    const r = await (await rfApi("commit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ season: RF.season, week: "Week " + RF.week, files: sent }) })).json();
+    RF.picks = {}; RF.status = null; RF.err = "";
+    if (!r.built) { RF.busy = false; RF.phase = ""; rfSetBar("all", 1, "Files saved, but the automatic rebuild isn't switched on yet, so ask Claude to rebuild.", "warn"); renderPage(); return; }
+    RF.phase = "build"; const t0 = Date.now(), EST = 4 * 60 * 1000;
+    rfSetBar("all", 0.5, "Rebuilding the dashboard. This usually takes 3 to 5 minutes; you can keep using this page.");
+    while (true) {
+      await new Promise(res => setTimeout(res, 10000));
+      const el = Date.now() - t0;
+      try { const b = await (await fetch("/build.json?t=" + Date.now(), { cache: "no-store" })).json(); if (b.batch === r.batch) break; } catch {}
+      if (el > 20 * 60 * 1000) throw new Error("The rebuild hasn't gone live after 20 minutes. It may have failed; check the Netlify deploy log or ask Claude.");
+      rfSetBar("all", 0.5 + 0.45 * Math.min(1, el / EST), `Rebuilding… ${Math.floor(el / 60000)}m ${Math.floor(el / 1000) % 60}s`);
+    }
+    RF.phase = "live"; RF.busy = false; RF.prog = { all: 1 };
+    RF.msgs = { all: [`Live: ${RF.season} week ${RF.week}. Reload the dashboard to see the new data.`, "pos"] }; renderPage();
+  } catch (e) {
+    RF.busy = false; RF.phase = ""; rfSetBar("all", RF.prog.all || 0, e.message, "neg"); renderPage();
+  }
+}
+
 // Executive summary: performance to forecast (CP), budget (BD) and LY
 let sumVs = "cp"; // executive summary: commentary to LY plus CP (latest forecast) or BD (budget)
 let lastMfSum = null;
@@ -999,12 +1156,14 @@ const PAGES = [
       return groupView(id, label, CGS, c => c[id]); }) },
   { id: "aged-health", label: "Aged health", agedHealth: true, views: MF_VIEWS, hidden: !META.agedh },
   { id: "asr", label: "ASR", asr: true },
+
   { id: "category", label: "Category report", mfp: "cat", views: MF_VIEWS, hidden: !MF },
   { id: "wssi", label: "WSSI", mfp: "wssi", hidden: !MF },
   { id: "swing", label: "Swing report", mfp: "swing", views: MF_VIEWS, hidden: !MF },
   { id: "promotions", label: "Promotions", promo: true, hidden: !META.promo },
   { id: "top-styles", label: "Top 100 styles", styles: true },
   { id: "top-10", label: "Top 10 styles", styles: true, top10: true, hidden: true }, // hidden: not ready yet; set hidden: false to switch back on
+  { id: "refresh", label: "Data refresh", refresh: true, hidden: !ENC }, // Netlify (encrypted) build only: needs the refresh function
 ];
 function groupView(id, label, arr, fn) {
   let cache = null;
@@ -1899,6 +2058,7 @@ function renderPage() {
   if (page.summary) return renderSummary(page, st, main);
   if (page.agedHealth) return renderAged(page, st, main);
   if (page.asr) return renderAsr(page, st, main);
+  if (page.refresh) return renderRefresh(page, st, main);
   if (page.promo) return renderPromo(page, st, main);
   if (page.mfp === "cat") return renderCategory(page, st, main);
   if (page.mfp === "wssi") return renderWssi(page, st, main);

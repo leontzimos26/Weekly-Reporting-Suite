@@ -1,0 +1,9 @@
+{
+  "name": "weekly-reporting-suite",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@netlify/blobs": "^11.1.12",
+    "@netlify/functions": "^6.1.2"
+  }
+}

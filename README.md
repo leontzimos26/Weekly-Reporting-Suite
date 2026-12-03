@@ -104,3 +104,19 @@ and the WSSI shading move with each refresh. TY is the working plan (actuals to 
 BD is budget and CP is the current plan (latest forecast). Class groups missing from the Class Group Index get an
 inferred hierarchy (TPC from the nearest class group ID, merch mix from the name prefix); `--mfp-bridge-out` writes
 the bridge used, and `--mfp-bridge` reads the same layout back as overrides.
+
+### Data refresh on Netlify
+
+The live site rebuilds itself from the dashboard's **Data refresh** page (password-protected builds only).
+
+- The page uploads each file in 4 MB chunks to `netlify/functions/refresh.mts`, which stores them in the
+  private Netlify Blobs store `refresh-data`. Nothing changes until the upload is committed.
+- Commit records the season and week, then calls the build hook in `REFRESH_BUILD_HOOK`.
+- The build runs `netlify/plugins/refresh-data` (pulls the files into `.refresh-data/`), then
+  `dashboard/netlify_build.py`, which publishes the encrypted page to `site/`. It refuses to publish
+  without `DASHBOARD_PASSWORD`.
+- Index files can be downloaded from the page, edited and uploaded again. The MFP and aged health class
+  group bridges from each build are downloadable too.
+
+Netlify environment variables (scopes: builds and functions): `DASHBOARD_PASSWORD` (secret) and
+`REFRESH_BUILD_HOOK`. The repository must be linked to the Netlify site for the build hook to work.

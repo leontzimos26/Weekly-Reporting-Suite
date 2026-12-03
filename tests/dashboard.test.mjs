@@ -1,0 +1,92 @@
+// Browser tests for the built dashboard (synthetic data only, see tests/make_fixtures.py).
+// Expects the builds from tests/run.sh: $OUT/plain.html (unencrypted) and $OUT/locked.html (password "test-password").
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright";
+
+const OUT = process.env.OUT || "tests/out";
+const PASSWORD = "test-password";
+let browser, page, errors;
+
+before(async () => {
+  browser = await chromium.launch();
+  page = await (await browser.newContext({ viewport: { width: 1400, height: 1000 }, acceptDownloads: true })).newPage();
+  errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto(`file://${process.cwd()}/${OUT}/plain.html`);
+  await page.waitForSelector("#email", { timeout: 60000 });
+});
+after(async () => { await browser?.close(); });
+
+const tabs = async () => page.$$eval("#tabs a", as => as.map(a => ({ id: a.getAttribute("href").slice(1), label: a.textContent })));
+const mainText = () => page.$eval("#main", m => m.innerText);
+const isXlsx = buf => buf[0] === 0x50 && buf[1] === 0x4b && buf.includes(Buffer.from("xl/worksheets/sheet1.xml"));
+
+test("every tab renders without errors or broken numbers", async () => {
+  const list = await tabs();
+  assert.ok(list.length >= 10, `expected the full set of tabs, got ${list.map(t => t.label)}`);
+  assert.ok(!list.some(t => t.id === "refresh"), "Data refresh is only for the password-protected build");
+  for (const t of list) {
+    await page.click(`#tabs a[href="#${t.id}"]`);
+    await page.waitForTimeout(400);
+    const txt = await mainText();
+    assert.ok(txt.trim().length > 50, `${t.label} is empty`);
+    assert.doesNotMatch(txt, /\bNaN\b|undefined|Infinity/, `${t.label} shows a broken value`);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("table views and toggles", async () => {
+  await page.click('#tabs a[href="#merchandise"]');
+  await page.click('[data-brands="1"]'); await page.waitForTimeout(300);
+  assert.match(await mainText(), /Brand [A-L]/, "brands listed under class groups");
+  for (const id of ["product-type", "brand", "location", "ncv"]) {
+    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);
+    assert.match(await mainText(), /% of stock/, `${id} has the stock to sales columns`);
+  }
+  await page.click('#tabs a[href="#asr"]');
+  for (const v of ["styles", "overview"]) { await page.click(`[data-asrv="${v}"]`); await page.waitForTimeout(300); }
+  assert.match(await mainText(), /By supplier/i);
+  assert.deepEqual(errors, []);
+});
+
+test("Excel exports are real workbooks", async () => {
+  for (const id of ["summary", "merchandise", "asr", "category"]) {
+    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);
+    const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+    const buf = readFileSync(await d.path());
+    assert.ok(isXlsx(buf), `${id} export is not an .xlsx`);
+  }
+});
+
+test("executive email builds with sections in the agreed order", async () => {
+  await page.click('#tabs a[href="#summary"]');
+  await page.click("#email");
+  await page.waitForSelector(".modal .mbody img");
+  const imgs = await page.$$eval(".modal .mbody img", is => is.length);
+  const txt = await page.$eval(".modal .mbody", m => m.innerText);
+  assert.ok(imgs >= 6, `only ${imgs} images`);
+  const order = ["Topline performance", "Top 10 brands", "Top 10 product types", "ASR", "Locations", "Aged inventory"].map(s => txt.indexOf(s));
+  assert.ok(order.every(i => i >= 0), "a section is missing: " + order);
+  assert.deepEqual([...order].sort((a, b) => a - b), order, "sections out of order");
+  assert.doesNotMatch(txt, /\bNaN\b|undefined/);
+  await page.click("#emClose");
+  assert.deepEqual(errors, []);
+});
+
+test("password gate and Data refresh tab", async () => {
+  const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.goto(`file://${process.cwd()}/${OUT}/locked.html`);
+  const html = readFileSync(`${OUT}/locked.html`, "utf8");
+  assert.ok(!html.includes("Brand A"), "data must not be readable in the encrypted file");
+  await p.fill("#gpw", "wrong"); await p.click("#gate button");
+  await p.waitForSelector("#gerr:has-text(\"isn't right\")");
+  await p.fill("#gpw", PASSWORD); await p.click("#gate button");
+  await p.waitForSelector('#tabs a[href="#refresh"]', { timeout: 60000 });
+  await p.click('#tabs a[href="#refresh"]'); await p.waitForTimeout(800);
+  // no refresh service from file://, so the page explains instead of failing
+  assert.match(await p.$eval("#main", m => m.innerText), /Data refresh/);
+  assert.deepEqual(errs, []);
+  await p.close();
+});

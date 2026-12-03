@@ -630,7 +630,7 @@ function exportExcel() {
 
 // ---------- top 10 styles with Myer look-up ----------
 const supplierColour = r => { const c = S.scols ? S.scols[r.scol] : ""; return c && !/^no supplier colour$/i.test(c) && c !== "(blank)" ? c : ""; };
-const myerUrl = r => "https://www.myer.com.au/search?query=" + encodeURIComponent((r.style + " " + supplierColour(r)).trim());
+const imgSearchUrl = r => "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(("Myer " + r.style + " " + supplierColour(r)).trim());
 const TOP10_COLS = [
   { grp: "Style", id: "style", label: "Style", f: r => r.style, t: "txt" },
   { grp: "Style", id: "desc", label: "Description", f: r => r.desc, t: "txt" },
@@ -644,7 +644,7 @@ const TOP10_COLS = [
   { grp: "Margin", id: "gpp", label: "GP %", f: r => div(sg(r, "gp"), sg(r, "s")), t: "pct" },
   { grp: "Stock", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
   { grp: "Stock", id: "sohr", label: "SOH $", f: r => r.a.sohr, t: "$" },
-  { grp: "Link", id: "url", label: "Myer search", f: r => myerUrl(r), t: "txt" },
+  { grp: "Link", id: "url", label: "Image search", f: r => imgSearchUrl(r), t: "txt" },
 ];
 function renderTop10(page, st, main) {
   const { rows, universe } = topStyles(st);
@@ -655,7 +655,7 @@ function renderTop10(page, st, main) {
       <div class="rank">${r.rank}</div>
       <div class="sbody"><div class="sbrand">${esc(BRANDS[r.brand])}</div><div class="sdesc" title="${esc(r.desc)}">${esc(r.desc)}</div>
         <div class="smeta">${esc(r.style)}${sc ? " · " + esc(sc) : ""} · ${esc(PTS[r.pt])}</div>
-        <a class="myer" href="${esc(myerUrl(r))}" target="_blank" rel="noopener noreferrer">Find on Myer ↗</a>
+        <a class="myer" href="${esc(imgSearchUrl(r))}" target="_blank" rel="noopener noreferrer">See images ↗</a>
         <dl>
           <div><dt>Sales $</dt><dd>${fmt(sg(r, "s"), "$")}</dd></div><div><dt>Units</dt><dd>${fmt(sg(r, "su"), "int")}</dd></div>
           <div><dt>Sell-thru</dt><dd>${fmt(div(sg(r, "wsu"), sg(r, "wsu") + r.a.wsohu), "pct")}</dd></div><div><dt>GP %</dt><dd>${fmt(div(sg(r, "gp"), sg(r, "s")), "pct")}</dd></div>
@@ -669,7 +669,7 @@ function renderTop10(page, st, main) {
       <span class="spacer"></span>${perSeg()}${unitSeg()}${exportBtns()}
       <span class="note">This year only, national. ${nf0.format(universe)} selling styles in this selection.</span></div>
     ${rows.length ? `<div class="scards">${rows.map(card).join("")}</div>` : `<div class="empty">No styles match these filters.</div>`}
-    <p class="note" style="padding:0 12px 12px">"Find on Myer" opens a myer.com.au search for the style code and supplier colour.</p>
+    <p class="note" style="padding:0 12px 12px">"See images" opens a Google Images search for Myer plus the style code and supplier colour.</p>
   </section>`;
   $("#rankBy").onchange = e => { st.rank = e.target.value; renderPage(); };
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });

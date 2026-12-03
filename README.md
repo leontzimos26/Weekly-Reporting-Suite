@@ -29,7 +29,7 @@ and this repository is public.
 | Product type | Product type |
 | Brand | Brand |
 | NCV cycle colour | Full price (No NCV) vs clearance (NCV colours), by colour or full cycle. This year only, with aged stock |
-| Location | Location subtotalled by store type (B&M etc.) then region; or region, cluster, store type, DJ index, fulfilment type |
+| Location | Location subtotalled by store type (B&M etc.) then region; by region; or stores listed under cluster, store type, DJ index or fulfilment type. Fulfilment type adds fulfilment units (demand − sales) and % of demand, ranked by fulfilment units |
 | Merchandise | Class group subtotalled by TPC, merchandise mix and category; or TPC, major category, category, merchandise mix |
 | Top 100 styles | Style (this year only), ranked by sales $, units or 2nd GP $ for the chosen period |
 

@@ -49,6 +49,10 @@ FACT_METRICS = [
     ("gp_h_ly", "2nd GP $ HTD LY", "dollars"),
     ("sohu", "SOH Un", False),
     ("sohu_ly", "SOH Un Comp LY", False),
+    ("dem", "Demand Un", False),
+    ("dem_ly", "Demand Un Comp LY", False),
+    ("dem_h", "Demand Un HTD", False),
+    ("dem_h_ly", "Demand Un HTD LY", False),
     # HTD and stock values are stored in whole dollars (cents add size, not insight)
     ("wac", "SOH WAC $", "dollars"),
     ("wac_ly", "SOH WAC $ Comp LY", "dollars"),

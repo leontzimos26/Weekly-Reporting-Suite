@@ -210,7 +210,11 @@ const PAGES = [
       const [id, label] = s.split(":");
       if (id === "loc") return { id, label, lookup: () => null, names: () => LOCS.map(l => l.name + " (" + l.id + ")"),
         levels: [i => STORE_TYPE[LOCS[i].type] || LOCS[i].type, i => LOCS[i].region], levelNames: "store type and region" };
-      return groupView(id, label, LOCS, l => l[id]); }) },
+      if (id === "region") return groupView(id, label, LOCS, l => l[id]);
+      // cluster / store type / DJ index / fulfilment: grouped, with the stores listed underneath
+      const attr = id === "type" ? (i => STORE_TYPE[LOCS[i].type] || LOCS[i].type) : (i => LOCS[i][id]);
+      return { id, label, lookup: () => null, names: () => LOCS.map(l => l.name + " (" + l.id + ")"),
+        levels: [attr], levelNames: label.toLowerCase(), ...(id === "fulfil" ? { extraCols: () => FF_COLS, defaultSort: "ff" } : {}) }; }) },
   { id: "merchandise", label: "Merchandise", dim: "cg", views: ["cg:Class group", "tpc:TPC", "mcat:Major category", "cat:Category", "mix:Merchandise mix"].map(s => {
       const [id, label] = s.split(":");
       if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")"),
@@ -243,6 +247,16 @@ function agedByColour() {
   }
   return out;
 }
+// Fulfilment units = demand units - sales units (Fulfilment type view on the Location page)
+const ffTY = a => g(a, "dem") - g(a, "su"), ffLY = a => g(a, "dem_ly") - g(a, "su_ly");
+const FF_COLS = [
+  { grp: "Fulfilment units", id: "ff_ly", label: "LY", f: ffLY, t: "int", ly: 1 },
+  { grp: "Fulfilment units", id: "ff", label: "TY", f: ffTY, t: "int" },
+  { grp: "Fulfilment units", id: "ff_v", label: "Var", f: a => ffTY(a) - ffLY(a), t: "int", c: 1 },
+  { grp: "Fulfilment units", id: "ff_vp", label: "Var %", f: a => varp(ffTY(a), ffLY(a)), t: "pct", c: 1 },
+  { grp: "Fulfilment units", id: "ffp_ly", label: "% of demand LY", f: a => div(ffLY(a), g(a, "dem_ly")), t: "pct", ly: 1 },
+  { grp: "Fulfilment units", id: "ffp", label: "% of demand TY", f: a => div(ffTY(a), g(a, "dem")), t: "pct" },
+];
 const storeFilterOn = () => FILTERS.some(f => f.ent === "loc" && sel[f.key]);
 const AGED_COLS = [
   { grp: "Aged stock > 6 mths", id: "aged", label: "SOH cost", f: a => a.aged ?? null, t: "$" },
@@ -303,8 +317,8 @@ const varp = (ty, ly) => (ly === 0) ? null : (ty - ly) / Math.abs(ly);
 let per = "wk";
 let hideLY = false;
 const PK = {
-  wk: { su: "su", su_ly: "su_ly", s: "s", s_ly: "s_ly", md: "md", md_ly: "md_ly", gp: "gp", gp_ly: "gp_ly", wsu: "w_su", wsu_ly: "w_su_ly" },
-  htd: { su: "su_h", su_ly: "su_h_ly", s: "sh", s_ly: "sh_ly", md: "mdh", md_ly: "mdh_ly", gp: "gp_h", gp_ly: "gp_h_ly", wsu: "w_su_h", wsu_ly: "w_su_h_ly" },
+  wk: { dem: "dem", dem_ly: "dem_ly", su: "su", su_ly: "su_ly", s: "s", s_ly: "s_ly", md: "md", md_ly: "md_ly", gp: "gp", gp_ly: "gp_ly", wsu: "w_su", wsu_ly: "w_su_ly" },
+  htd: { dem: "dem_h", dem_ly: "dem_h_ly", su: "su_h", su_ly: "su_h_ly", s: "sh", s_ly: "sh_ly", md: "mdh", md_ly: "mdh_ly", gp: "gp_h", gp_ly: "gp_h_ly", wsu: "w_su_h", wsu_ly: "w_su_h_ly" },
 };
 const SK = { wk: { su: "su", s: "s", md: "md", gp: "gp", wsu: "wsu" }, htd: { su: "suh", s: "sh", md: "mdh", gp: "gph", wsu: "wsuh" } };
 const g = (a, k) => a[PK[per][k]];
@@ -535,7 +549,8 @@ function renderPage() {
   }
   let cols = tyOnly ? COLS.filter(c => !c.ly && !/_vp?$/.test(c.id)) : hideLY ? COLS.filter(c => !c.ly) : COLS;
   if (showAged) cols = [...cols, ...AGED_COLS];
-  const col = cols.find(c => c.id === st.sort) || COLS.find(c => c.id === "s");
+  if (view.extraCols) { const x = view.extraCols(); cols = [...x.filter(c => !(hideLY && c.ly)), ...cols]; }
+  const col = cols.find(c => c.id === st.sort) || (view.extraCols || (() => []))().find(c => c.id === st.sort) || COLS.find(c => c.id === st.sort) || COLS.find(c => c.id === "s");
   const keyOf = st.sort === "label" ? r => r.label : r => { const v = col.f(r.a); return v === null ? -Infinity : v; };
   const sortFn = (x, y) => { const a = keyOf(x), b = keyOf(y); return (typeof a === "string" ? a.localeCompare(b, undefined, { numeric: true }) : a - b) * st.dir; };
   rows.sort(sortFn);
@@ -609,6 +624,7 @@ function defsHtml() {
   return `<details class="defs"><summary>How the numbers are worked out</summary><ul>
     <li>Use the Week / HTD switch to choose the period. Week is the week just finished; HTD (half to date) is season to date. LY is the same period last year. Stock on hand is always the closing position.</li>
     <li>Sell-thru = sales units ÷ (sales units + closing SOH units) for the chosen period, using wholesale class groups only (MEBs and National Brand). Concessions hold no stock data, so they are never part of a quoted sell-thru, including totals, subtotals and Top 100. A row that is all concession shows –.</li>
+    <li>Fulfilment units = demand units − sales units, for the chosen period. % of demand = fulfilment units ÷ demand units. Shown on the Location page's Fulfilment type view, ranked by fulfilment units.</li>
     <li>NCV: No NCV is full price; any NCV colour is clearance, and each colour is a clearance cycle (when clearance was taken). The NCV page shows this year only, because last year's sales sit under this year's NCV labels.</li>
     <li>Aged stock = SOH at cost aged over 6 months (Aged >6Mth SOH WAC $), from the style extract. % of SOH cost uses the style extract's SOH cost. It is national, so it shows only when no store filter is on, and only by colour or full price / clearance (the style extract has no NCV month).</li>
     <li>Subtotals (NCV: full price / clearance; Location: store type, then region; Merchandise: TPC, then merchandise mix, then category) can be switched off with Flat. Click a subtotal row to collapse or expand it.</li>
@@ -623,7 +639,11 @@ function defsHtml() {
 
 function wireTable(st) {
   $$("thead tr.c th").forEach(th => th.onclick = () => { const k = th.dataset.sort; if (st.sort === k) st.dir = -st.dir; else { st.sort = k; st.dir = k === "label" ? 1 : -1; } renderPage(); });
-  $$("[data-view]").forEach(b => b.onclick = () => { st.view = b.dataset.view; st.q = ""; st.collapsed.clear(); renderPage(); });
+  $$("[data-view]").forEach(b => b.onclick = () => {
+    st.view = b.dataset.view; st.q = ""; st.collapsed.clear();
+    const v = current.views.find(x => x.id === st.view);
+    if (v && v.defaultSort) { st.sort = v.defaultSort; st.dir = -1; } else if (/^ff/.test(st.sort)) { st.sort = "s"; st.dir = -1; }
+    renderPage(); });
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
   $$("[data-ly]").forEach(b => b.onclick = () => { hideLY = b.dataset.ly === "1"; renderPage(); });

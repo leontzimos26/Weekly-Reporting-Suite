@@ -953,6 +953,31 @@ function renderAsr(page, st, main) {
 // Uploads go in 4 MB chunks to /api/refresh (Netlify function -> private Blobs), then "commit" points the
 // build at them and triggers a rebuild. Files not dropped keep their last upload.
 const RF_CHUNK = 4 * 1024 * 1024;
+// Layout templates for the weekly files: the sheet name, the rows above the data and the exact headings
+// the build reads, in order. Blank heading cells are the description columns that sit next to an ID.
+const RF_MEAS = ["Avg Sales Un L4Wks", "Online Sales Un", "Sales Un", "Sales Un Comp LY", "Sales Un HTD", "Sales Un HTD LY", "2nd GP $", "2nd GP $ Comp LY", "2nd GP $ HTD", "2nd GP $ HTD LY",
+  "MD $", "MD $ LY", "MD $ HTD", "MD $ HTD LY", "Online Sales $", "Online Sales $ HTD", "Sales $", "Sales $ Comp LY", "Sales $ HTD", "Sales $ HTD LY", "SOH Un", "SOH Un Comp LY", "SOH WAC $", "SOH WAC $ Comp LY"];
+const RF_TEMPLATES = {
+  location: { sheet: "Location Detail", rows: [["Location Detail"], []], head: ["Location ID", "Location DESC", "Class Group ID", "Class Group DESC", "Brand ID", "Product Type ID", "NCV ID", ...RF_MEAS, "Demand Un", "Demand Un Comp LY", "Demand Un HTD", "Demand Un HTD LY"] },
+  style: { sheet: "Location Detail", rows: [["Location Detail"], []], head: ["Class Group", "", "Brand", "Supplier", "", "Clearance Cycle Label", "Style", "", "Product Type", "Primary Colour", "Supplier Colour", "Replen-Quintile", "Replenishment Ind", ...RF_MEAS, "SOH $", "SOH $ Comp LY", "Aged <6Mth SOH $", "Aged >6Mth SOH WAC $"] },
+  mfp: { sheet: "99.All Measures_1", rows: [["Australia"]], head: ["Label|Label", "Label|Label", "Label|Label", ...["Sls inc Conc R", "2nd GP inc Conc $", "Deals in 2nd GP $"].flatMap(m => ["WP", "LY", "BD", "CP"].map(v => `BU ${v} ${m}`)),
+    "BU WP Ttl MD R", "BU LY Ttl MD R", "BU CP Ttl MD R", "BU BD Ttl MD R", "BU WP Int C", "BU LY Int C", "BU CP Int C", "BU BD Int C", "BU WP CSOH C", "BU LY CSOH C", "BU BD CSOH C", "BU CP CSOH C"] },
+  aged: { sheet: "Data Cube Aged Stock WLCG - (L", rows: [["Class Group", "", "Aged Stock Over 6Mths", "", "", "", "Aged Stock Mix % (WAC)", "", "", "Full Priced", "", "", "", "Clearance"]],
+    head: ["", "", "LY", "TY", "var $", "var %", "LY Mix %", "TY Mix %", "var", "TY", "var $", "var %", "TY mix %", "TY", "var $", "var %", "TY mix %"] },
+  asr: { sheet: "Cube OOS Quintile LW Detail", rows: [], head: ["Style", "", "Location", "", "Quintile", "Class Group", "SOH $", "SOH Un", "SIT Un", "SOA Un", "SOO Un", "Sales Gross Un Last 13 Wks", "Repl Fcst Un (Next 13 Wk)", "Sku/Loc Count", "OOS Count"] },
+  promo: { sheet: "Sheet1", rows: [], head: ["Season", "Week", "Campaign", "Event Description", "Offer ID", "event_id", "OFFER name", "tpc_name", "business_name", "duration", "start_date", "end_date", "Offer status",
+    "run_in_store_if_not_external", "external_medium", "approval_only_in_store", "approval_selected_external", "add_item_required", "new_offer", "online", "exception", "store_availability", "store_distribution", "exclusions",
+    "terms_and_conditions", "three_pl_availability", "ndc_availability", "is_locked", "marketing_medium", "promo_id", "comp_id", "promo_load_by_date", "promo_loaded_by_user", "promo_approved_by_user", "submitted_by_user",
+    "submitted_by_role", "user_comments", "pricing_comments", "created_by", "created_at", "modified_by", "modified_at", "perc_est_sales_mix_offer_to_event", "perc_est_gp_mix_offer_to_event"] },
+};
+function rfTemplate(id, name) {
+  const T = RF_TEMPLATES[id]; if (!T) return;
+  const cell = (v, r) => v === "" ? null : { v, t: "txt", r };
+  const rows = [...T.rows.map(r => r.map(v => cell(v, "title"))), T.head.map(v => cell(v, "h"))];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(xlsxBlob(T.sheet, rows, { widths: T.head.map(h => Math.max(12, Math.min(34, h.length + 2))), freezeRow: rows.length }));
+  a.download = name.replace(/\.xlsx$/i, "") + " - template.xlsx"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 const RF = { status: null, loading: false, err: "", picks: {}, prog: {}, msgs: {}, busy: false, phase: "", total: 0, note: "", season: null, week: null };
 async function rfKey() {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("weekly-dashboard-refresh:" + (REFRESH_PW || "")));
@@ -1002,7 +1027,8 @@ function renderRefresh(page, st, main) {
       <label class="rf-drop${p ? " picked" : ""}" data-rfdrop="${id}"><input type="file" accept=".xlsx" data-rfin="${id}" ${RF.busy ? "disabled" : ""}>${p ? `${esc(p.name)} · ${rfSize(p.size)}` : "Drop the file here or click to choose"}</label>
       <div class="rf-bar" data-rfbar="${id}"><i style="width:${Math.round((RF.prog[id] || 0) * 100)}%"></i></div>
       <div class="rf-st ${m ? m[1] : ""}" data-rfmsg="${id}">${m ? esc(m[0]) : ""}</div>
-      ${!f.weekly && c ? `<button class="btn" data-rfdl="${id}" title="Download the current file to edit and upload again">Download current</button>` : ""}</div>`; };
+      ${!f.weekly && c ? `<button class="btn" data-rfdl="${id}" title="Download the current file to edit and upload again">Download current</button>` : ""}
+      ${f.weekly && RF_TEMPLATES[id] ? `<button class="btn" data-rftpl="${id}" title="The exact sheet name, rows and headings this file must have">Download template</button>` : ""}</div>`; };
   const ids = Object.keys(files), weekly = ids.filter(i => files[i].weekly), index = ids.filter(i => !files[i].weekly);
   const stale = weekly.filter(i => !RF.picks[i]).map(i => files[i].name);
   const n = Object.keys(RF.picks).length;
@@ -1045,6 +1071,7 @@ function renderRefresh(page, st, main) {
       a.href = URL.createObjectURL(bl); a.download = nm ? nm[1] : b.dataset.rfdl + ".xlsx"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     } catch (e) { toast("Download failed: " + e.message); }
   });
+  $$("[data-rftpl]").forEach(b => b.onclick = () => rfTemplate(b.dataset.rftpl, files[b.dataset.rftpl].name));
   if ($("#rfReload")) $("#rfReload").onclick = () => location.reload();
   $("#rfGo").onclick = rfRun;
 }

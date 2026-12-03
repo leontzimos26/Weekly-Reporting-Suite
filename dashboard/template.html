@@ -755,7 +755,9 @@ function renderAsr(page, st, main) {
 
 // Executive summary: performance to forecast (CP), budget (BD) and LY
 let sumVs = "cp"; // executive summary: commentary to LY plus CP (latest forecast) or BD (budget)
+let lastMfSum = null;
 function mfSummaryHtml() {
+  lastMfSum = null;
   if (!MFD || MF_A === null) return "";
   const X = sumVs, XN = X === "cp" ? "latest forecast" : "budget", XL = X === "cp" ? "forecast (CP)" : "budget (BD)";
   const cube = mfCube(() => 0, 1, "all");
@@ -786,6 +788,8 @@ function mfSummaryHtml() {
   const behind = tb.filter(x => x.v < 0).slice(0, 3), ahead = tb.filter(x => x.v > 0).reverse().slice(0, 3);
   if (behind.length) H.push(`Categories furthest behind ${XN} this week: ${behind.map(x => `${x.n} (${money(x.v)}, ${pctTxt(varp(x.o.s_ty, x.o["s_" + X]))}; ${pctTxt(varp(x.o.s_ty, x.o.s_ly))} to LY)`).join(", ")}.`);
   if (ahead.length) H.push(`Ahead of ${XN}: ${ahead.map(x => `${x.n} (${money(x.v)}, ${pctTxt(varp(x.o.s_ty, x.o["s_" + X]))}; ${pctTxt(varp(x.o.s_ty, x.o.s_ly))} to LY)`).join(", ")}.`);
+  lastMfSum = { X, XN, P, V, H, ms: [["Sales $", (o, k) => o["s_" + k], "$"], ["2nd GP $", (o, k) => o["gp_" + k], "$"], ["GP %", (o, k) => div(o["gp_" + k], o["s_" + k]), "r"],
+    ["Markdown %", (o, k) => div(o["md_" + k], o["s_" + k]), "r"], ["Intake at cost", (o, k) => o["in_" + k], "$"], ["Closing stock at cost", (o, k) => o["st_" + k], "$"]] };
   return `<section class="card"><div class="toolbar"><h2>Performance to ${XN} and LY</h2><span class="note">MFP, total regular + clearance, as at ${esc(mfWeekLabel(MF_A))}.</span><span class="spacer"></span><label class="note">Commentary to LY and</label>${mfSeg("svs", X, [["cp", "CP (latest forecast)"], ["bd", "Budget"]], "Compare to")}</div>
     <div class="sumgrid"><div class="hl"><h3>Headlines</h3><ul>${H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div><div class="alerts" style="min-width:0">${tbl}</div></div></section>`;
 }
@@ -1162,16 +1166,22 @@ const ptc = v => ({ text: v === null || !isFinite(v) ? "–" : pts(v), tone: cls
 const dif = (a, b) => a === null || b === null ? null : a - b;
 
 // Topline to forecast (MFP): table by TPC, a week-by-week chart and one comment per TPC.
+// One TPC in view (e.g. the TPC filter has one value): break the email tables down by category instead.
+const oneTpc = () => { const s = new Set(); CGS.forEach((c, i) => { if (masks.cg[i]) s.add(c.tpc); }); return s.size === 1 ? [...s][0] : null; };
 function emailForecast() {
   if (!MFD || MF_A === null) return null;
-  const tv = MF_VIEWS.find(v => v.id === "tpc"), G = mfGroups(tv), cube = mfCube(G.groupOf, G.names.length, "all");
+  const solo = oneTpc(), byCat = !!solo, gl = byCat ? "Category" : "TPC";
+  const tv = MF_VIEWS.find(v => v.id === (byCat ? "cat" : "tpc")), G = mfGroups(tv), cube = mfCube(G.groupOf, G.names.length, "all");
   const tc = mfCube(() => 0, 1, "all"), wk = mfWeeks("wk"), std = mfWeeks("std");
   const rows = G.names.map((n, gi) => ({ n, w: mfVal(cube, gi, wk), s: mfVal(cube, gi, std) })).filter(r => Math.abs(r.w.s_ty) + Math.abs(r.w.s_cp) + Math.abs(r.w.s_ly) >= 1000).sort((a, b) => b.w.s_ty - a.w.s_ty);
-  const T = { n: "Total apparel", w: mfVal(tc, 0, wk), s: mfVal(tc, 0, std) };
+  const T = { n: byCat ? solo + " total" : "Total apparel", w: mfVal(tc, 0, wk), s: mfVal(tc, 0, std) };
   const gpp = (o, k) => div(o["gp_" + k], o["s_" + k]);
-  const cells = (r, bold) => [{ text: r.n }, cellV(r.w.s_ty, "$"), pc(varp(r.w.s_ty, r.w.s_cp)), pc(varp(r.w.s_ty, r.w.s_bd)), pc(varp(r.w.s_ty, r.w.s_ly)),
-    cellV(gpp(r.w, "ty"), "pct"), ptc(dif(gpp(r.w, "ty"), gpp(r.w, "cp"))), cellV(r.s.s_ty, "$"), pc(varp(r.s.s_ty, r.s.s_cp)), pc(varp(r.s.s_ty, r.s.s_ly))];
-  const img = tablePng(`Total apparel to forecast · ${mfWeekLabel(MF_A)}`, [{ label: "TPC" }, { label: "Week sales" }, { label: "vs CP" }, { label: "vs BD" }, { label: "vs LY" }, { label: "GP %" }, { label: "GP vs CP" }, { label: "STD sales" }, { label: "STD vs CP" }, { label: "STD vs LY" }],
+  // week only: Sales, 2nd GP, closing stock and intake, each TY / plan / var $ / var %, plan = CP or budget per the summary toggle
+  const X = sumVs, XL = MFVL[X], XN = X === "cp" ? "forecast" : "budget";
+  const MS = [["s", "Sales"], ["gp", "GP"], ["st", "Stock"], ["in", "Intake"]];
+  const cells = r => [{ text: r.n }, ...MS.flatMap(([m]) => { const ty = r.w[m + "_ty"], x = r.w[m + "_" + X], d = ty - x;
+    return [cellV(ty, "$"), cellV(x, "$"), { text: money(d), tone: cls(m === "st" || m === "in" ? 0 : d) }, m === "st" || m === "in" ? { text: pctTxt(varp(ty, x)) } : pc(varp(ty, x))]; })];
+  const img = tablePng(`${byCat ? solo : "Total apparel"} to ${XN} (${XL}) · ${mfWeekLabel(MF_A)} · week`, [{ label: gl }, ...MS.flatMap(([, l]) => [{ label: l + " TY" }, { label: l + " " + XL }, { label: "Var $" }, { label: "Var %" }])],
     [...rows.map(r => ({ cells: cells(r) })), { kind: "total", cells: cells(T) }]);
   // season to date, week by week: sales variance % to CP
   // CP carries actuals for past weeks, so the weekly trend is shown against LY
@@ -1180,9 +1190,9 @@ function emailForecast() {
   // biggest category driver within each TPC (vs CP, week)
   const cv = MF_VIEWS[0], CG = mfGroups(cv), cc = mfCube(CG.groupOf, CG.names.length, "all");
   const cats = CG.names.map((n, gi) => ({ n, tpc: CGS[CG.rep[gi]].tpc, o: mfVal(cc, gi, wk) })).map(c => ({ ...c, v: c.o.s_ty - c.o.s_cp }));
-  const c = [`Total apparel sales ${fmtBig(T.w.s_ty, "$")} for the week: ${pctTxt(varp(T.w.s_ty, T.w.s_cp))} to latest forecast, ${pctTxt(varp(T.w.s_ty, T.w.s_bd))} to budget and ${pctTxt(varp(T.w.s_ty, T.w.s_ly))} to LY. Season to date ${pctTxt(varp(T.s.s_ty, T.s.s_cp))} to forecast and ${pctTxt(varp(T.s.s_ty, T.s.s_ly))} to LY.`];
+  const c = [`${T.n} sales ${fmtBig(T.w.s_ty, "$")} for the week: ${pctTxt(varp(T.w.s_ty, T.w.s_cp))} to latest forecast, ${pctTxt(varp(T.w.s_ty, T.w.s_bd))} to budget and ${pctTxt(varp(T.w.s_ty, T.w.s_ly))} to LY. Season to date ${pctTxt(varp(T.s.s_ty, T.s.s_cp))} to forecast and ${pctTxt(varp(T.s.s_ty, T.s.s_ly))} to LY.`];
   for (const r of rows) {
-    const d = cats.filter(x => x.tpc === r.n).sort((a, b) => Math.abs(b.v) - Math.abs(a.v))[0];
+    const d = byCat ? null : cats.filter(x => x.tpc === r.n).sort((a, b) => Math.abs(b.v) - Math.abs(a.v))[0];
     const gpv = dif(gpp(r.w, "ty"), gpp(r.w, "cp"));
     c.push(`${r.n}: ${fmtBig(r.w.s_ty, "$")}, ${pctTxt(varp(r.w.s_ty, r.w.s_cp))} to forecast and ${pctTxt(varp(r.w.s_ty, r.w.s_ly))} to LY` +
       `${gpv !== null ? `, GP % ${fmt(gpp(r.w, "ty"), "pct")} (${pts(gpv)} to forecast)` : ""}` +
@@ -1195,12 +1205,14 @@ function emailForecast() {
 function emailAged() {
   if (!AH) return null;
   const acc = new Map(), z = () => Object.fromEntries(AH_KEYS.map(k => [k, 0])), T = z();
-  AH.cg.forEach((c, k) => { if (!masks.cg[c]) return; const t = CGS[c].tpc; if (!acc.has(t)) acc.set(t, z()); const o = acc.get(t); AH_KEYS.forEach(x => { o[x] += AH[x][k]; T[x] += AH[x][k]; }); });
+  const solo = oneTpc();
+  AH.cg.forEach((c, k) => { if (!masks.cg[c]) return; const t = solo ? CGS[c].cat : CGS[c].tpc; if (!acc.has(t)) acc.set(t, z()); const o = acc.get(t); AH_KEYS.forEach(x => { o[x] += AH[x][k]; T[x] += AH[x][k]; }); });
   const rows = [...acc].map(([n, a]) => ({ n, a })).filter(r => r.a.a_ty || r.a.a_ly).sort((a, b) => b.a.a_ty - a.a.a_ty);
   const mix = (a, y) => div(a["a_" + y], a["s_" + y]);
-  const cells = r => [{ text: r.n }, cellV(r.a.a_ty, "$"), cellV(r.a.a_ly, "$"), { text: pctTxt(varp(r.a.a_ty, r.a.a_ly)), tone: cls(-varp(r.a.a_ty, r.a.a_ly)) },
+  const vpA = a => Math.abs(a.a_ly) >= 1000 ? varp(a.a_ty, a.a_ly) : null; // tiny LY bases give meaningless %
+  const cells = r => [{ text: r.n }, cellV(r.a.a_ty, "$"), cellV(r.a.a_ly, "$"), { text: pctTxt(vpA(r.a)), tone: cls(-vpA(r.a)) },
     cellV(mix(r.a, "ty"), "pct"), { text: dif(mix(r.a, "ty"), mix(r.a, "ly")) === null ? "–" : pts(dif(mix(r.a, "ty"), mix(r.a, "ly"))), tone: cls(-dif(mix(r.a, "ty"), mix(r.a, "ly"))) }];
-  const img = tablePng("Aged inventory over 6 months (cost)", [{ label: "TPC" }, { label: "Aged TY" }, { label: "Aged LY" }, { label: "Var %" }, { label: "Mix of stock" }, { label: "Mix vs LY" }],
+  const img = tablePng(`Aged inventory over 6 months (cost)${solo ? " · " + solo : ""}`, [{ label: solo ? "Category" : "TPC" }, { label: "Aged TY" }, { label: "Aged LY" }, { label: "Var %" }, { label: "Mix of stock" }, { label: "Mix vs LY" }],
     [...rows.map(r => ({ cells: cells(r) })), { kind: "total", cells: cells({ n: "Total", a: T }) }]);
   const worst = [...rows].sort((a, b) => (b.a.a_ty - b.a.a_ly) - (a.a.a_ty - a.a.a_ly))[0];
   const c = [`Aged stock over 6 months is ${fmtBig(T.a_ty, "$")} at cost, ${pctTxt(varp(T.a_ty, T.a_ly))} vs LY, and ${fmt(mix(T, "ty"), "pct")} of stock (${fmt(mix(T, "ly"), "pct")} LY). ${fmtBig(T.ca_ty, "$")} of it is already in clearance.`];
@@ -1443,8 +1455,23 @@ function exportExcel() {
   const rows = [[C(`Weekly Trading Dashboard · ${page.label} · ${perLabel}`, "txt", "title")], [C(activeFilterText(), "txt", "note")],
     [C(`${periodLabel() ? periodLabel() + " · " : ""}Data built ${META.built}`, "txt", "note")], []];
   let widths = [], freezeRow = 0, freezeCol = 0; const merges = [];
+  if (page.summary && lastMfSum) {
+    const M = lastMfSum, XL = MFVL[M.X];
+    rows.push([C(`Performance to ${M.XN} and LY`, "txt", "sec")]); M.H.forEach(h => rows.push([C(h)])); rows.push([]);
+    const r0 = rows.length + 1;
+    rows.push([C("", "txt", "hg"), ...M.P.flatMap(([l, ws]) => [C(`${l} · ${mfRange(ws)}`, "txt", "hg"), C("", "txt", "hg"), C("", "txt", "hg"), C("", "txt", "hg"), C("", "txt", "hg")])]);
+    M.P.forEach((_, i) => merges.push(`${xcol(1 + i * 5)}${r0}:${xcol(5 + i * 5)}${r0}`));
+    rows.push([C("Measure", "txt", "h"), ...M.P.flatMap(() => ["TY", XL, "vs " + XL, "LY", "vs LY"].map(h => C(h, "txt", "h")))]);
+    for (const [lbl, f, kind] of M.ms) rows.push([C(kind !== "r" && U() === "$000" ? lbl.replace(/ \$$/, "") + " ($000)" : lbl, "txt", "body"), ...M.V.flatMap(o => {
+      const ty = f(o, "ty"), x = f(o, M.X), ly = f(o, "ly");
+      if (kind === "r") return [C(ty, "pct", "body"), C(x, "pct", "body"), C(dif(ty, x), "pts", "body"), C(ly, "pct", "body"), C(dif(ty, ly), "pts", "body")];
+      const tt = U() === "$000" ? "$k" : "$";
+      return [C(ty, tt, "body"), C(x, tt, "body"), C(varp(ty, x), "pct", "body"), C(ly, tt, "body"), C(varp(ty, ly), "pct", "body")];
+    })]);
+    rows.push([]);
+  }
   if (page.summary && lastSummary) {
-    const D = lastSummary; widths = [16, 26, 30, 14, 14, 14, 14, 14];
+    const D = lastSummary; widths = [30, ...Array(20).fill(12)];
     rows.push([C("Highlights", "txt", "sec")]); D.H.forEach(h => rows.push([C(h)])); rows.push([]);
     rows.push([C("Alerts", "txt", "sec")], ["Severity", "Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
     D.A.forEach(a => rows.push([C(a.sev === "high" ? "High" : "Watch", "txt", a.sev), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]);
@@ -1453,7 +1480,6 @@ function exportExcel() {
       rs.forEach(r => rows.push([C(r.label, "txt", "body"), C(r.p.s, "$", "body"), C(r.p.v, "$", "body"), C(r.p.vp, "pct", "body"), C(div(r.p.gp, r.p.s), "pct", "body"), C(div(r.p.gply, r.p.sly), "pct", "body")]));
       rows.push([]);
     }
-    widths[0] = 30;
   } else if (lastTable) {
     const T = lastTable, hasGrp = T.cols.some(c => c.grp), k = U() === "$000";
     const tt = c => c.t === "$" && k ? "$k" : c.t;

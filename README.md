@@ -41,6 +41,7 @@ and this repository is public.
 | Merchandise | Class group subtotalled by TPC, merchandise mix and category; or TPC, major category, category, merchandise mix |
 | Top 10 styles (hidden for now; set `hidden: false` on the page in `template.html` to switch it back on) | Cards for the top 10 styles with a "Find on Myer" link (myer.com.au search on the style code) and, when a SerpApi key is set, the first Google Images result for Myer + style code + supplier colour |
 | ASR | Automatic replenishment from the ASR OOS extract (`--asr "ASR OOS.xlsx"`): OOS % (OOS count ÷ sku/loc count) and weeks cover (SOH units ÷ (next 13 wk forecast ÷ 13)) by quintile, category and store, plus style opportunities and overages bridged to the style data (sell rate = higher of STD and last 4 weeks average) |
+| Swing report risk | Below the swing table: last 4 weeks trend vs LY applied to the next 4 weeks and BTA, the gap to plan, and stock cover on the next 4 weeks plan, with at-risk and upside lists (thresholds stated on the page) |
 | Aged health | Aged stock over 6 months at cost (LY, TY, var), aged mix % of stock, and the full price / clearance split, by category, class group, TPC or merch mix (`--aged "Aged Health.xlsx"`) |
 | Category report | MFP: Sales, markdown %, deals, 2nd GP, GP %, intake and stock, columns LY / BD / CP / TY with $ and % variance to the chosen basis. Week, MTD, STD or YTD; total, regular or clearance; rows by category, class group, TPC or merch mix |
 | WSSI | The same MFP columns, one row per week with month and season subtotals; weeks up to the as-at week are shaded as actualised |
@@ -81,8 +82,12 @@ Merchandise and NCV pages; click a subtotal row to collapse it.
 
 ### Export
 
+Dollar values default to $000 (whole thousands) on every page except style-level data; the $ / $000 toggle switches back.
+
+The **executive email** covers topline performance to forecast with one comment per TPC, an aged inventory aside, top 10 product types and brands, NCV, regions, and the DJs combat plan (stores flagged `2026 Closure` in the Store Index's David Jones Index vs all B&M stores, plus the class groups beating their national trend there season to date).
+
 Every page has **Export to Excel** (a real .xlsx workbook of the page as filtered, built in the
-browser with no library: true number formats, column widths, subtotal shading, frozen headers and no merged cells) and **Print / PDF** (landscape print layout; pick
+browser with no library: true number formats, column widths, subtotal shading, frozen headers, with group headers merged and centred) and **Print / PDF** (landscape print layout; pick
 "Save as PDF" in the print dialog). Both work from the HTML file or a hosted copy; the claude.ai
 preview blocks downloads and printing.
 

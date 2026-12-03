@@ -300,6 +300,10 @@ def build(args):
         asr["styles"]["htd"] = sb["Sales Un HTD"].fillna(0).round().astype(int).tolist()
         asr["styles"]["l4"] = sb["Avg Sales Un L4Wks"].fillna(0).round(1).tolist()
         asr["styles"]["ssoh"] = sb["SOH Un"].fillna(0).round().astype(int).tolist()
+        sup = sty.assign(_k=sty["Style"].astype("int64").astype(str)).groupby("_k")["Supplier"].first().map(clean_str).reindex(codes).fillna("Unknown supplier")
+        supl = sorted(set(sup))
+        asr["suppliers"] = supl
+        asr["styles"]["sup"] = [supl.index(s) for s in sup]
         asr_gz = gzip.compress(json.dumps(asr, separators=(",", ":")).encode(), 9, mtime=0)
         print(f"asr: {len(asr['styles']['code']):,} styles, {len(asr['sq']['s']):,} style x quintile rows")
 

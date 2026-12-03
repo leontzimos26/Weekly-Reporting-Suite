@@ -1815,8 +1815,17 @@ document.addEventListener("click", e => {
   if (e.target.id === "resetAll") { for (const k in sel) delete sel[k]; closePop(); scheduleUpdate(); }
 });
 
+// The style pages keep their own filters, starting on MEBs and National Brand only (clear them with the filter bar).
+const STYLE_DEFAULT_SEL = { mix: ["MEBs", "National Brand"] };
+let otherSel = null, styleSel = null, onStyles = false;
+const snapSel = () => Object.fromEntries(Object.entries(sel).map(([k, v]) => [k, new Set(v)]));
+const putSel = o => { for (const k in sel) delete sel[k]; for (const k in o) sel[k] = new Set(o[k]); };
 function route() {
   const id = location.hash.slice(1); current = PAGES.find(p => p.id === id && !p.hidden) || PAGES[0];
+  if (!!current.styles !== onStyles) {
+    if (current.styles) { otherSel = snapSel(); putSel(styleSel || STYLE_DEFAULT_SEL); } else { styleSel = snapSel(); putSel(otherSel || {}); }
+    onStyles = !!current.styles;
+  }
   closePop(); if (F) { rebuildMasks(); renderPage(); } else renderTabs();
 }
 window.addEventListener("hashchange", route);

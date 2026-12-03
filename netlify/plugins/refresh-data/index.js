@@ -11,13 +11,26 @@ const NAMES = {
   mfp_index: "Index MFP.xlsx", mfp_bridge: "MFP Bridge Overrides.xlsx",
 };
 
-export const onPreBuild = async ({ utils }) => {
+// The page that's live now, read through the Netlify API (the public URL sits behind team login).
+const publishedPage = async (constants) => {
+  if (!constants.NETLIFY_API_TOKEN || !constants.SITE_ID) return null;
+  const api = `https://${constants.NETLIFY_API_HOST || "api.netlify.com"}/api/v1/sites/${constants.SITE_ID}`;
+  try {
+    const r = await fetch(`${api}/files/index.html`, { headers: { Authorization: `Bearer ${constants.NETLIFY_API_TOKEN}`, Accept: "application/vnd.bitballoon.v1.raw" } });
+    if (!r.ok) { console.log(`refresh-data: couldn't read the published page (${r.status})`); return null; }
+    const html = Buffer.from(await r.arrayBuffer());
+    return html.includes('const ENC = {"salt"') ? html : null;
+  } catch (e) { console.log(`refresh-data: couldn't read the published page (${e.message})`); return null; }
+};
+
+export const onPreBuild = async ({ utils, constants }) => {
   const store = getStore({ name: "refresh-data", consistency: "strong" });
   const m = await store.get("manifest.json", { type: "json" });
   if (!m || !m.files || !m.files.location) {
     // nothing uploaded yet: dashboard/netlify_build.py republishes the last published dashboard instead,
     // which onSuccess below keeps in the store (fetching the live page fails behind Netlify team login)
-    const live = await store.get("live/index.html", { type: "arrayBuffer" });
+    let live = await store.get("live/index.html", { type: "arrayBuffer" });
+    if (!live && process.env.CONTEXT === "production") live = await publishedPage(constants);
     if (live) {
       const dir = join(process.cwd(), ".refresh-data", "live");
       await mkdir(dir, { recursive: true });

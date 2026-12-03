@@ -38,6 +38,12 @@ header.mast { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
 @media print { .logo-d { display: block !important } .logo-l { display: none !important } }
 .mast h1 { font-size: 18px; margin: 0; letter-spacing: -.01em; text-wrap: balance }
 .mast .sub { color: var(--muted); font-size: 12.5px }
+.mast .period { align-self: center; font-size: 12.5px; font-weight: 600; padding: 2px 10px; border-radius: 10px; background: var(--total); color: var(--ink); white-space: nowrap }
+.gate { max-width: 360px; margin: 12vh auto; padding: 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); display: grid; gap: 12px }
+.gate h2 { margin: 0; font-size: 17px } .gate p { margin: 0; color: var(--muted); font-size: 13px }
+.gate input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); min-width: 0 }
+.gate button { font: inherit; font-weight: 600; padding: 8px 12px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer }
+.gate .err { color: var(--bad); min-height: 1.2em }
 nav.tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 nav.tabs a { flex: none; padding: 8px 12px 9px; color: var(--muted); text-decoration: none; font-weight: 500; border-bottom: 2px solid transparent; white-space: nowrap }
 nav.tabs a:hover { color: var(--ink) }
@@ -165,6 +171,7 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
     <div class="mast-top">
       <img class="logo logo-d" src="__LOGO_DARK__" alt="Myer Group"><img class="logo logo-l" src="__LOGO_LIGHT__" alt="Myer Group">
       <h1>Weekly Trading Dashboard</h1>
+      <span class="period" id="period" hidden></span>
       <span class="sub" id="sub">Loading data…</span>
     </div>
     <nav class="tabs" id="tabs" aria-label="Dashboard pages"></nav>
@@ -175,13 +182,41 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
 <div id="popHost"></div>
 
 <script>
-const META = /*__META__*/null;
-const FACT_B64 = "__FACT_B64__";
-const STYLE_B64 = "__STYLE_B64__";
+let META = /*__META__*/null;
+let FACT_B64 = "__FACT_B64__";
+let STYLE_B64 = "__STYLE_B64__";
+const ENC = /*__ENC__*/null;
+// Password gate: the data is AES-GCM encrypted with a key derived from the password,
+// so it cannot be read from the file without the password.
+async function unlockData() {
+  if (!ENC) return;
+  const b = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const tryPw = async pw => {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+    const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: b(ENC.salt), iterations: ENC.iter, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b(ENC.iv) }, key, b(ENC.data)));
+    const dv = new DataView(plain.buffer); let off = 0; const parts = [];
+    for (let k = 0; k < 3; k++) { const len = dv.getUint32(off); off += 4; parts.push(plain.subarray(off, off + len)); off += len; }
+    const b64 = u => { let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+    META = JSON.parse(new TextDecoder().decode(parts[0])); FACT_B64 = b64(parts[1]); STYLE_B64 = b64(parts[2]);
+  };
+  const main = document.getElementById("main");
+  main.innerHTML = `<form class="gate" id="gate"><h2>Enter password</h2><p>This dashboard is password protected.</p>
+    <input type="password" id="gpw" autocomplete="current-password" aria-label="Password" required autofocus>
+    <button type="submit">Open dashboard</button><div class="err" id="gerr" role="alert"></div></form>`;
+  await new Promise(resolve => {
+    document.getElementById("gate").onsubmit = async e => {
+      e.preventDefault(); const err = document.getElementById("gerr"); err.textContent = "Checking…";
+      try { await tryPw(document.getElementById("gpw").value); main.innerHTML = `<div class="loading" id="loading">Loading data…</div>`; resolve(); }
+      catch { err.textContent = "That password isn't right."; }
+    };
+  });
+}
 </script>
 <script>
-(() => {
+(async () => {
 "use strict";
+await unlockData();
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -561,7 +596,7 @@ function exportExcel() {
   if (framed) toast("Downloads may be blocked in the preview. If nothing downloads, use the Netlify site or the HTML file.");
   const page = current; const perLabel = per === "wk" ? "Week" : "HTD";
   let body = `<tr><td class="title" colspan="8">Weekly Trading Dashboard · ${esc(page.label)} · ${perLabel}</td></tr>
-    <tr><td colspan="8" class="sub">${esc(activeFilterText())}</td></tr><tr><td colspan="8" class="sub">Data built ${esc(META.built)}</td></tr><tr></tr>`;
+    <tr><td colspan="8" class="sub">${esc(activeFilterText())}</td></tr><tr><td colspan="8" class="sub">${periodLabel() ? esc(periodLabel()) + " · " : ""}Data built ${esc(META.built)}</td></tr><tr></tr>`;
   if (page.summary && lastSummary) {
     const D = lastSummary;
     body += `<tr><td class="sec" colspan="8">Highlights</td></tr>` + D.H.map(h => `<tr><td colspan="8">${esc(h)}</td></tr>`).join("") + `<tr></tr>`;
@@ -929,6 +964,7 @@ function route() {
 }
 window.addEventListener("hashchange", route);
 
+function periodLabel() { return [META.season, META.week || META.weekLabel].filter(Boolean).join(" · "); }
 async function boot() {
   route();
   try {
@@ -941,8 +977,9 @@ async function boot() {
       F.mets.push(a); off += 4 * n;
     }
     S = JSON.parse(new TextDecoder().decode(await gunzip(STYLE_B64)));
-    const wk = META.weekLabel ? META.weekLabel + " · " : "";
-    $("#sub").textContent = `${wk}Data built ${new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · ${nf0.format(n)} location rows · ${nf0.format(S.n)} selling styles`;
+    const pl = periodLabel();
+    if (pl) { $("#period").textContent = pl; $("#period").hidden = false; }
+    $("#sub").textContent = `Data built ${new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · ${nf0.format(n)} location rows · ${nf0.format(S.n)} selling styles`;
     rebuildMasks(); renderPage();
   } catch (err) {
     $("#main").innerHTML = `<div class="empty">The data could not be loaded (${esc(err.message)}). Open this file in a current version of Chrome, Edge, Safari or Firefox.</div>`;

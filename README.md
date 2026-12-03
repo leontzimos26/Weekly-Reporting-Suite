@@ -9,15 +9,22 @@ recalculates on the spot. The built file opens offline in any current browser.
 ### Build
 
 ```bash
-pip install pandas numpy python-calamine
+pip install pandas numpy python-calamine cryptography
 python dashboard/build_dashboard.py \
   --location "LOCATION INFO.xlsx" \
   --style "STYLE INFO.xlsx" \
   --class-index "Class Group Index.xlsx" \
   --store-index "Store Index.xlsx" \
-  --week-label "Week 18" \
+  --season "Summer 26" --week "Week 6" \
   --out weekly_dashboard.html
 ```
+
+`--season` and `--week` are shown in the dashboard header and on exports.
+
+**Password.** Set `DASHBOARD_PASSWORD` (or pass `--password`) to encrypt all of the data in the
+file with AES-256-GCM, using a key derived from the password (PBKDF2-SHA256). The page then asks
+for the password before it shows anything, and the numbers can't be read from the file without it.
+Keep the password out of this repository.
 
 The source data and the built HTML are git-ignored because they hold trading data
 and this repository is public.

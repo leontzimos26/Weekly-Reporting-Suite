@@ -39,6 +39,14 @@ header.mast { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
 .mast h1 { font-size: 18px; margin: 0; letter-spacing: -.01em; text-wrap: balance }
 .mast .sub { color: var(--muted); font-size: 12.5px }
 .mast .period { align-self: center; font-size: 12.5px; font-weight: 600; padding: 2px 10px; border-radius: 10px; background: var(--total); color: var(--ink); white-space: nowrap }
+.btn.pri { background: var(--accent); border-color: var(--accent); color: #fff }
+.modal { position: fixed; inset: 0; z-index: 50; background: rgba(10,20,25,.45); display: grid; place-items: start center; padding: 24px 12px; overflow: auto }
+.mbox { background: var(--surface); color: var(--ink); border-radius: 10px; width: min(980px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,.25) }
+.mhead { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); border-radius: 10px 10px 0 0 }
+.mhead h2 { margin: 0; font-size: 16px } .mhead .spacer { flex: 1 }
+.mbody { padding: 16px 20px; background: #fff; color: #17222b; border-radius: 0 0 10px 10px; overflow-x: auto }
+.mbody img { max-width: 100%; height: auto }
+@media print { .modal { display: none !important } }
 .gate { max-width: 360px; margin: 12vh auto; padding: 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); display: grid; gap: 12px }
 .gate h2 { margin: 0; font-size: 17px } .gate p { margin: 0; color: var(--muted); font-size: 13px }
 .gate input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); min-width: 0 }
@@ -141,6 +149,8 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
 .scards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 12px }
 .scard { position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); display: flex; flex-direction: column; min-width: 0 }
 .scard .rank { position: absolute; top: 10px; right: 10px; z-index: 1; background: var(--ink); color: var(--bg); font: 600 13px var(--font-data); padding: 2px 8px; border-radius: 10px }
+.scard .thumb { display: grid; place-items: center; height: 170px; background: #fff; border-bottom: 1px solid var(--line) }
+.scard .thumb img { max-width: 100%; max-height: 170px; object-fit: contain; display: block }
 .scard .pic { display: grid; place-items: center; aspect-ratio: 3 / 4; max-width: 100%; background: var(--surface-2); color: var(--accent); text-decoration: none; position: relative; overflow: hidden }
 .scard .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover }
 .scard .pic .ph { font-weight: 600; font-size: 13px }
@@ -556,11 +566,12 @@ function buildSummary() {
 
 function renderSummary(page, st, main) {
   const D = buildSummary(); lastSummary = D;
+  setTimeout(() => { const b = $("#email"); if (b) b.onclick = openEmail; });
   const perLabel = per === "wk" ? "Week" : "HTD";
   const mini = (title, rows) => `<div class="mini"><h4>${title}</h4>${rows.length ? `<table class="t sm"><thead><tr><th class="first">Name</th><th>Sales $</th><th>Var $</th><th>Var %</th><th>GP %</th><th>GP % LY</th></tr></thead><tbody>${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td><td>${fmt(r.p.s, "$")}</td><td class="${cls(r.p.v)}">${fmt(r.p.v, "$")}</td><td class="${cls(r.p.vp)}">${fmt(r.p.vp, "pct")}</td><td>${fmt(div(r.p.gp, r.p.s), "pct")}</td><td>${fmt(div(r.p.gply, r.p.sly), "pct")}</td></tr>`).join("")}</tbody></table>` : `<p class="note">None</p>`}</div>`;
   main.innerHTML = kpiHtml(D.t) + `
   <section class="card">
-    <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by TPC, merchandise mix and category above.</span><span class="spacer"></span>${perSeg()}${unitSeg()}${exportBtns()}</div>
+    <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by TPC, merchandise mix and category above.</span><span class="spacer"></span><button class="btn pri" id="email" title="Build the weekly executive email with pictures and commentary">Generate executive email</button>${perSeg()}${unitSeg()}${exportBtns()}</div>
     <div class="sumgrid">
       <div class="hl"><h3>Highlights</h3><ul>${D.H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div>
       <div class="alerts"><h3>Alerts <span class="chip high">${D.counts.high} high</span> <span class="chip med">${D.counts.med} watch</span></h3>
@@ -572,6 +583,157 @@ function renderSummary(page, st, main) {
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   wireExport();
+}
+
+// ---------- executive email ----------
+const DASH_URL = "https://weekly-trading-dashboard-lt.netlify.app";
+const EMAIL_FONT = "Segoe UI, Arial, Helvetica, sans-serif";
+// Draws a table to a PNG (2x for sharpness). cols: [{label, t, align}]; rows: [{cells, kind: ""|"sub"|"total"|"child"}]
+function tablePng(title, cols, rows) {
+  const S2 = 2, PADX = 10, RH = 26, HH = 30, TH = 34;
+  const cv = document.createElement("canvas"); const x = cv.getContext("2d");
+  const font = (w, sz) => `${w} ${sz}px ${EMAIL_FONT}`;
+  const widths = cols.map((c, j) => {
+    x.font = font(700, 12); let w = x.measureText(c.label).width;
+    for (const r of rows) { x.font = font(r.kind === "sub" || r.kind === "total" ? 700 : 400, 13); w = Math.max(w, x.measureText(String(r.cells[j].text)).width + (j === 0 && r.kind === "child" ? 14 : 0)); }
+    return Math.ceil(w) + PADX * 2;
+  });
+  const W = widths.reduce((a, b) => a + b, 0), H = TH + HH + RH * rows.length + 1;
+  cv.width = W * S2; cv.height = H * S2; x.scale(S2, S2);
+  x.fillStyle = "#ffffff"; x.fillRect(0, 0, W, H);
+  x.fillStyle = "#17222b"; x.font = font(700, 15); x.textBaseline = "middle"; x.fillText(title, 2, TH / 2);
+  x.fillStyle = "#0b6e69"; x.fillRect(0, TH, W, HH);
+  let cx = 0; x.font = font(700, 12); x.fillStyle = "#ffffff";
+  cols.forEach((c, j) => { x.textAlign = j === 0 ? "left" : "right"; x.fillText(c.label, j === 0 ? cx + PADX : cx + widths[j] - PADX, TH + HH / 2); cx += widths[j]; });
+  rows.forEach((r, i) => {
+    const y = TH + HH + i * RH;
+    x.fillStyle = r.kind === "total" ? "#dcefed" : r.kind === "sub" ? "#eef5f4" : i % 2 ? "#f7f9f9" : "#ffffff"; x.fillRect(0, y, W, RH);
+    x.fillStyle = "#d9e0e4"; x.fillRect(0, y + RH - 1, W, 1);
+    let cx = 0;
+    cols.forEach((c, j) => {
+      const cell = r.cells[j]; x.font = font(r.kind === "sub" || r.kind === "total" ? 700 : 400, 13);
+      x.fillStyle = cell.tone === "pos" ? "#1b7a3d" : cell.tone === "neg" ? "#b4342b" : "#17222b";
+      x.textAlign = j === 0 ? "left" : "right";
+      x.fillText(String(cell.text), j === 0 ? cx + PADX + (r.kind === "child" ? 14 : 0) : cx + widths[j] - PADX, y + RH / 2);
+      cx += widths[j];
+    });
+  });
+  return { src: cv.toDataURL("image/png"), w: W, h: H };
+}
+const cellV = (v, t) => ({ text: t === "$" ? fmtBig(v, "$") : t === "vp" ? pctTxt(v) : t === "pts" ? (v === null || !isFinite(v) ? "–" : pts(v)) : fmt(v, t), tone: (t === "vp" || t === "pts") ? cls(v) : "" });
+const PERF_COLS = [{ label: "Sales $", t: "$" }, { label: "Sales LY", t: "$" }, { label: "Var %", t: "vp" }, { label: "GP %", t: "pct" }, { label: "GP % var", t: "pts" }, { label: "MD %", t: "pct" }, { label: "Sell-thru", t: "pct" }];
+const perfCells = (label, p) => [{ text: label }, cellV(p.s, "$"), cellV(p.sly, "$"), cellV(p.vp, "vp"), cellV(div(p.gp, p.s), "pct"),
+  cellV(div(p.gp, p.s) !== null && div(p.gply, p.sly) !== null ? div(p.gp, p.s) - div(p.gply, p.sly) : null, "pts"), cellV(p.md, "pct"), cellV(p.st, "pct")];
+const listNames = rs => rs.map(r => `${r.label} (${pctTxt(r.p.vp)})`).join(", ").replace(/, ([^,]*)$/, " and $1");
+
+function buildEmail() {
+  const keepPer = per, keepUnit = unit; per = "wk"; unit = "$";
+  try {
+    const sections = [];
+    const tot = aggregate({ dim: "pt" }, SUM_PT).total, T = perf(tot);
+    const topSection = (title, dim, view, noun) => {
+      const R = aggregate({ dim }, view);
+      const rows = R.rows.map(r => ({ label: r.label, p: perf(r.a) })).sort((a, b) => b.p.s - a.p.s);
+      const top = rows.slice(0, 10), share = div(top.reduce((a, r) => a + r.p.s, 0), T.s);
+      const tt = top.reduce((a, r) => { a.s += r.p.s; a.sly += r.p.sly; return a; }, { s: 0, sly: 0 });
+      const img = tablePng(title, [{ label: noun }, ...PERF_COLS], [...top.map(r => ({ cells: perfCells(r.label, r.p) })), { kind: "total", cells: perfCells(`Total, all ${noun.toLowerCase()}s`, T) }]);
+      const ahead = top.filter(r => r.p.vp !== null && r.p.vp > 0), behind = top.filter(r => r.p.vp !== null && r.p.vp < 0);
+      const c = [];
+      c.push(`The top 10 ${noun.toLowerCase()}s delivered ${fmtBig(tt.s, "$")}, ${fmt(share, "pct")} of total sales, ${pctTxt(varp(tt.s, tt.sly))} vs LY. ${top[0] ? `${top[0].label} led at ${fmtBig(top[0].p.s, "$")} (${pctTxt(top[0].p.vp)} vs LY).` : ""}`);
+      if (ahead.length) c.push(`${ahead.length} of the 10 ${ahead.length === 1 ? "is" : "are"} ahead of LY. Strongest growth: ${listNames([...ahead].sort((a, b) => b.p.vp - a.p.vp).slice(0, 3))}.`);
+      if (behind.length) c.push(`Behind LY: ${listNames([...behind].sort((a, b) => a.p.vp - b.p.vp).slice(0, 3))}.`);
+      const gpMove = top.filter(r => div(r.p.gp, r.p.s) !== null && div(r.p.gply, r.p.sly) !== null).map(r => ({ r, d: div(r.p.gp, r.p.s) - div(r.p.gply, r.p.sly) })).sort((a, b) => a.d - b.d);
+      if (gpMove.length && gpMove[0].d <= -0.02) c.push(`Margin pressure in ${gpMove[0].r.label}: GP % ${fmt(div(gpMove[0].r.p.gp, gpMove[0].r.p.s), "pct")}, ${pts(gpMove[0].d)} vs LY${gpMove[0].r.p.md !== null ? ` with markdown at ${fmt(gpMove[0].r.p.md, "pct")}` : ""}.`);
+      const hiMd = top.filter(r => r.p.md !== null && r.p.mdly !== null && r.p.md - r.p.mdly >= 0.05).sort((a, b) => (b.p.md - b.p.mdly) - (a.p.md - a.p.mdly))[0];
+      if (hiMd && (!gpMove.length || hiMd !== gpMove[0].r)) c.push(`Markdown up in ${hiMd.label}: ${fmt(hiMd.p.md, "pct")} of sales, ${pts(hiMd.p.md - hiMd.p.mdly)} vs LY.`);
+      sections.push({ title, img, c });
+    };
+    topSection("Top 10 product types", "pt", SUM_PT, "Product type");
+    topSection("Top 10 brands", "brand", SUM_BR, "Brand");
+
+    // NCV: full price vs clearance, then clearance colours (TY only)
+    const ncvPage = PAGES.find(p => p.id === "ncv"), colourView = ncvPage.views.find(v => v.id === "colour");
+    const N = aggregate({ dim: "ncv" }, colourView);
+    const grp = { "Full price": { a: {}, kids: [] }, "Clearance": { a: {}, kids: [] } };
+    for (const r of N.rows) { const k = priceStatus(r.label); addInto(grp[k].a, r.a); grp[k].kids.push(r); }
+    const ts = g(N.total, "s");
+    const ncvCells = (label, a) => { const s = g(a, "s"); return [{ text: label }, cellV(s, "$"), cellV(div(s, ts), "pct"), cellV(g(a, "su"), "int"), cellV(div(g(a, "gp"), s), "pct"), cellV(div(g(a, "md"), s), "pct"), cellV(stTY(a), "pct"), cellV(a.wac, "$")]; };
+    const nrows = [];
+    for (const k of ["Full price", "Clearance"]) {
+      if (!grp[k].kids.length) continue;
+      nrows.push({ kind: "sub", cells: ncvCells(k, grp[k].a) });
+      if (k === "Clearance") for (const r of grp[k].kids.sort((a, b) => g(b.a, "s") - g(a.a, "s"))) nrows.push({ kind: "child", cells: ncvCells(r.label, r.a) });
+    }
+    nrows.push({ kind: "total", cells: ncvCells("Total", N.total) });
+    const nimg = tablePng("NCV performance (this year)", [{ label: "Price status" }, { label: "Sales $" }, { label: "Sales mix" }, { label: "Units" }, { label: "GP %" }, { label: "MD %" }, { label: "Sell-thru" }, { label: "SOH cost" }], nrows);
+    const fp = grp["Full price"].a, cl = grp["Clearance"].a, nc = [];
+    if (grp["Full price"].kids.length) nc.push(`Full price sales ${fmtBig(g(fp, "s"), "$")}, ${fmt(div(g(fp, "s"), ts), "pct")} of the week, at ${fmt(div(g(fp, "gp"), g(fp, "s")), "pct")} GP.`);
+    if (grp["Clearance"].kids.length) {
+      nc.push(`Clearance sales ${fmtBig(g(cl, "s"), "$")} (${fmt(div(g(cl, "s"), ts), "pct")} of sales) at ${fmt(div(g(cl, "gp"), g(cl, "s")), "pct")} GP and ${fmt(div(g(cl, "md"), g(cl, "s")), "pct")} markdown. Clearance stock at cost is ${fmtBig(cl.wac, "$")}, ${fmt(div(cl.wac, N.total.wac), "pct")} of SOH.`);
+      const big = grp["Clearance"].kids[0]; if (big) nc.push(`The largest clearance cycle this week was ${big.label} with ${fmtBig(g(big.a, "s"), "$")} in sales and sell-thru of ${fmt(stTY(big.a), "pct")}.`);
+    }
+    sections.push({ title: "NCV performance", img: nimg, c: nc });
+
+    // Regions (stores not listed)
+    const regView = PAGES.find(p => p.id === "location").views.find(v => v.id === "region");
+    const Rg = aggregate({ dim: "loc" }, regView);
+    const regs = Rg.rows.map(r => ({ label: r.label, p: perf(r.a) })).sort((a, b) => b.p.s - a.p.s);
+    const rimg = tablePng("Region performance", [{ label: "Region" }, ...PERF_COLS], [...regs.map(r => ({ cells: perfCells(r.label, r.p) })), { kind: "total", cells: perfCells("Total", perf(Rg.total)) }]);
+    const rc = [], ra = regs.filter(r => r.p.vp !== null && r.p.vp > 0), byVp = regs.filter(r => r.p.vp !== null).sort((a, b) => b.p.vp - a.p.vp);
+    rc.push(`Total sales ${fmtBig(T.s, "$")}, ${pctTxt(T.vp)} vs LY (${money(T.v)}). ${ra.length ? `${ra.length} of ${regs.length} regions ${ra.length === 1 ? "is" : "are"} ahead of LY` : `None of the ${regs.length} regions is ahead of LY`}.`);
+    if (byVp.length > 1) rc.push(`Strongest region: ${byVp[0].label} (${pctTxt(byVp[0].p.vp)}, ${money(byVp[0].p.v)}). Softest: ${byVp[byVp.length - 1].label} (${pctTxt(byVp[byVp.length - 1].p.vp)}, ${money(byVp[byVp.length - 1].p.v)}).`);
+    const gpp = div(T.gp, T.s), gpply = div(T.gply, T.sly);
+    rc.push(`GP % ${fmt(gpp, "pct")} vs ${fmt(gpply, "pct")} LY (${pts(gpp - gpply)}); markdown ${fmt(T.md, "pct")} vs ${fmt(T.mdly, "pct")} LY.`);
+    sections.push({ title: "Region performance", img: rimg, c: rc });
+
+    const pl = periodLabel(), filt = activeFilterText();
+    const subject = `Total Apparel weekly trading${pl ? " · " + pl : ""}`;
+    return { subject, sections, filt };
+  } finally { per = keepPer; unit = keepUnit; }
+}
+function emailHtml(E, cid) {
+  const p = s => `<p style="margin:0 0 10px;font:14px ${EMAIL_FONT};color:#17222b">${s}</p>`;
+  let h = `<div style="font:14px ${EMAIL_FONT};color:#17222b">` + p("Hi All,") + p("Trust that you enjoyed your weekend,") +
+    p("Please see attached the total apparel dashboard for the week.") +
+    p(`Link to the dashboard <a href="${DASH_URL}">${DASH_URL}</a>`);
+  E.sections.forEach((s, i) => {
+    h += `<img src="${cid ? "cid:img" + i + "@dashboard" : s.img.src}" width="${s.img.w}" height="${s.img.h}" alt="${esc(s.title)}" style="display:block;margin:18px 0 8px;max-width:100%;height:auto;border:0">`;
+    h += `<ul style="margin:0 0 6px 18px;padding:0;font:14px ${EMAIL_FONT};color:#17222b">${s.c.map(t => `<li style="margin:0 0 4px">${esc(t)}</li>`).join("")}</ul>`;
+  });
+  return h + "</div>";
+}
+function emlFile(E) {
+  const B = "----=_dash_" + Date.now().toString(36), wrap = s => s.replace(/.{1,76}/g, "$&\r\n");
+  const enc = s => "=?UTF-8?B?" + btoa(unescape(encodeURIComponent(s))) + "?=";
+  let out = `X-Unsent: 1\r\nSubject: ${enc(E.subject)}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary="${B}"; type="text/html"\r\n\r\n`;
+  out += `--${B}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n` + wrap(btoa(unescape(encodeURIComponent("<html><body>" + emailHtml(E, true) + "</body></html>")))) + "\r\n";
+  E.sections.forEach((s, i) => {
+    out += `--${B}\r\nContent-Type: image/png; name="section${i + 1}.png"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <img${i}@dashboard>\r\nContent-Disposition: inline; filename="section${i + 1}.png"\r\n\r\n` + wrap(s.img.src.split(",")[1]) + "\r\n";
+  });
+  return out + `--${B}--\r\n`;
+}
+function openEmail() {
+  let E; try { E = buildEmail(); } catch (e) { toast("The email couldn't be built: " + e.message); return; }
+  const host = document.createElement("div"); host.className = "modal";
+  host.innerHTML = `<div class="mbox" role="dialog" aria-modal="true" aria-label="Executive email">
+    <div class="mhead"><h2>Executive email</h2><span class="note">${esc(E.subject)}${E.filt ? " · " + esc(E.filt) : ""}</span><span class="spacer"></span>
+      <button class="btn pri" id="emEml" title="Opens in Outlook or Mail as a new message with the pictures in place">Download for Outlook</button>
+      <button class="btn" id="emCopy">Copy email</button><button class="btn" id="emClose" aria-label="Close">Close</button></div>
+    <div class="mbody">${emailHtml(E, false)}</div></div>`;
+  document.body.appendChild(host);
+  const close = () => host.remove();
+  host.onclick = e => { if (e.target === host) close(); };
+  $("#emClose", host).onclick = close;
+  $("#emEml", host).onclick = () => {
+    if (framed) toast("Downloads may be blocked in the preview. Use the Netlify site or the HTML file.");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([emlFile(E)], { type: "message/rfc822" }));
+    a.download = E.subject.replace(/[^\w\- ]+/g, " ").replace(/\s+/g, " ").trim() + ".eml"; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  };
+  $("#emCopy", host).onclick = async () => {
+    const html = emailHtml(E, false), text = $(".mbody", host).innerText;
+    try { await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]); toast("Email copied. Paste it into a new message."); }
+    catch { const r = document.createRange(); r.selectNodeContents($(".mbody", host)); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand("copy"); s.removeAllRanges(); toast("Email copied. Paste it into a new message."); }
+  };
 }
 
 // ---------- formatted export ----------
@@ -630,6 +792,7 @@ function exportExcel() {
 
 // ---------- top 10 styles with Myer look-up ----------
 const supplierColour = r => { const c = S.scols ? S.scols[r.scol] : ""; return c && !/^no supplier colour$/i.test(c) && c !== "(blank)" ? c : ""; };
+const myerUrl = r => "https://www.myer.com.au/search?query=" + encodeURIComponent(String(r.style));
 const imgSearchUrl = r => "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(("Myer " + r.style + " " + supplierColour(r)).trim());
 const TOP10_COLS = [
   { grp: "Style", id: "style", label: "Style", f: r => r.style, t: "txt" },
@@ -644,18 +807,19 @@ const TOP10_COLS = [
   { grp: "Margin", id: "gpp", label: "GP %", f: r => div(sg(r, "gp"), sg(r, "s")), t: "pct" },
   { grp: "Stock", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
   { grp: "Stock", id: "sohr", label: "SOH $", f: r => r.a.sohr, t: "$" },
-  { grp: "Link", id: "url", label: "Image search", f: r => imgSearchUrl(r), t: "txt" },
+  { grp: "Link", id: "url", label: "Myer search", f: r => myerUrl(r), t: "txt" },
 ];
 function renderTop10(page, st, main) {
   const { rows, universe } = topStyles(st);
   lastTable = { cols: TOP10_COLS, first: "Rank", rows: rows.map(r => [r.rank, ...TOP10_COLS.map(c => c.f(r))]), total: ["", ...TOP10_COLS.map(() => "")] };
   const card = r => {
-    const sc = supplierColour(r);
+    const sc = supplierColour(r); const im = (S.imgs || {})[r.style];
     return `<article class="scard">
       <div class="rank">${r.rank}</div>
+      ${im ? `<a class="thumb" href="${esc(im.link && /^https:/.test(im.link) ? im.link : imgSearchUrl(r))}" target="_blank" rel="noopener noreferrer"><img src="${esc(im.src)}" alt="${esc(r.desc)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.remove()"></a>` : ""}
       <div class="sbody"><div class="sbrand">${esc(BRANDS[r.brand])}</div><div class="sdesc" title="${esc(r.desc)}">${esc(r.desc)}</div>
         <div class="smeta">${esc(r.style)}${sc ? " · " + esc(sc) : ""} · ${esc(PTS[r.pt])}</div>
-        <a class="myer" href="${esc(imgSearchUrl(r))}" target="_blank" rel="noopener noreferrer">See images ↗</a>
+        <a class="myer" href="${esc(myerUrl(r))}" target="_blank" rel="noopener noreferrer">Find on Myer ↗</a>
         <dl>
           <div><dt>Sales $</dt><dd>${fmt(sg(r, "s"), "$")}</dd></div><div><dt>Units</dt><dd>${fmt(sg(r, "su"), "int")}</dd></div>
           <div><dt>Sell-thru</dt><dd>${fmt(div(sg(r, "wsu"), sg(r, "wsu") + r.a.wsohu), "pct")}</dd></div><div><dt>GP %</dt><dd>${fmt(div(sg(r, "gp"), sg(r, "s")), "pct")}</dd></div>
@@ -669,7 +833,7 @@ function renderTop10(page, st, main) {
       <span class="spacer"></span>${perSeg()}${unitSeg()}${exportBtns()}
       <span class="note">This year only, national. ${nf0.format(universe)} selling styles in this selection.</span></div>
     ${rows.length ? `<div class="scards">${rows.map(card).join("")}</div>` : `<div class="empty">No styles match these filters.</div>`}
-    <p class="note" style="padding:0 12px 12px">"See images" opens a Google Images search for Myer plus the style code and supplier colour.</p>
+    <p class="note" style="padding:0 12px 12px">${Object.keys(S.imgs || {}).length ? "Pictures are the first Google Images result for Myer plus the style code and supplier colour, found when the data was built, so check they match. " : ""}"Find on Myer" searches myer.com.au for the style code.</p>
   </section>`;
   $("#rankBy").onchange = e => { st.rank = e.target.value; renderPage(); };
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });

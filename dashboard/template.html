@@ -1153,6 +1153,56 @@ async function rfRun() {
 // Executive summary: performance to forecast (CP), budget (BD) and LY
 let sumVs = "cp"; // executive summary: commentary to LY plus CP (latest forecast) or BD (budget)
 let lastMfSum = null;
+
+// Trade by hierarchy (MFP): TPC > category > class group, week and season to date, against the summary's plan
+// (CP or BD) and LY. TPCs start collapsed; click a row to open it.
+const ttOpen = new Set();
+let lastTrade = null;
+function tradeTree() {
+  if (!MFD || MF_A === null) return null;
+  const view = MF_VIEWS.find(v => v.id === "cg"), G = mfGroups(view), cube = mfCube(G.groupOf, G.names.length, "all");
+  const wk = mfWeeks("wk"), std = mfWeeks("std"), live = new Set();
+  CGS.forEach((c, i) => { if (masks.cg[i]) live.add(G.groupOf(i)); });
+  const leaves = [...live].map(gi => { const c = CGS[G.rep[gi]]; return { n: G.names[gi], tpc: c.tpc, cat: c.cat, w: mfVal(cube, gi, wk), s: mfVal(cube, gi, std) }; })
+    .filter(r => !isZero(r.w) || !isZero(r.s));
+  const sum = rs => { const w = {}, s = {}; rs.forEach(r => { addInto(w, r.w); addInto(s, r.s); }); return { w, s }; };
+  const byS = (a, b) => b.w.s_ty - a.w.s_ty || b.s.s_ty - a.s.s_ty;
+  const group = (rs, k) => { const m = new Map(); rs.forEach(r => { if (!m.has(r[k])) m.set(r[k], []); m.get(r[k]).push(r); }); return [...m]; };
+  const tree = group(leaves, "tpc").map(([tpc, rs]) => ({ n: tpc, ...sum(rs), kids: group(rs, "cat").map(([cat, cs]) => ({ n: cat, ...sum(cs), kids: cs.sort(byS) })).sort(byS) })).sort(byS);
+  return { tree, T: sum(leaves), n: leaves.length };
+}
+function tradeHtml() {
+  const D = tradeTree(); lastTrade = D; if (!D) return "";
+  const X = sumVs, XL = MFVL[X];
+  const pc = (a, b) => { const v = varp(a, b); return `<td class="${cls(v)}">${pctTxt(v)}</td>`; };
+  const gp = o => div(o.gp_ty, o.s_ty), gpl = o => div(o.gp_ly, o.s_ly);
+  const cells = r => `<td class="gs">${fmtBig(r.w.s_ty, "$")}</td><td class="${cls(r.w.s_ty - r.w["s_" + X])}">${money(r.w.s_ty - r.w["s_" + X])}</td>${pc(r.w.s_ty, r.w["s_" + X])}${pc(r.w.s_ty, r.w.s_ly)}<td>${fmt(gp(r.w), "pct")}</td><td class="${cls(dif(gp(r.w), gpl(r.w)))}">${dif(gp(r.w), gpl(r.w)) === null ? "–" : pts(gp(r.w) - gpl(r.w))}</td>
+    <td class="gs">${fmtBig(r.s.s_ty, "$")}</td><td class="${cls(r.s.s_ty - r.s["s_" + X])}">${money(r.s.s_ty - r.s["s_" + X])}</td>${pc(r.s.s_ty, r.s["s_" + X])}${pc(r.s.s_ty, r.s.s_ly)}`;
+  const out = [];
+  for (const a of D.tree) {
+    const pa = a.n, oa = ttOpen.has(pa);
+    out.push(`<tr class="sub d0" data-tt="${esc(pa)}"><td class="first" title="${esc(a.n)}"><span class="tog">${oa ? "−" : "+"}</span>${esc(a.n)}<span class="cnt">${a.kids.length}</span></td>${cells(a)}</tr>`);
+    if (!oa) continue;
+    for (const b of a.kids) {
+      const pb = pa + "\u0001" + b.n, ob = ttOpen.has(pb);
+      out.push(`<tr class="sub d1" data-tt="${esc(pb)}"><td class="first" title="${esc(b.n)}" style="padding-left:22px"><span class="tog">${ob ? "−" : "+"}</span>${esc(b.n)}<span class="cnt">${b.kids.length}</span></td>${cells(b)}</tr>`);
+      if (ob) for (const c of b.kids) out.push(`<tr><td class="first" title="${esc(c.n)}" style="padding-left:52px">${esc(c.n)}</td>${cells(c)}</tr>`);
+    }
+  }
+  return `<section class="card" id="trade"><div class="toolbar"><h2>Trade by TPC, category and class group</h2><span class="note">MFP sales, ${esc(mfWeekLabel(MF_A))} and season to date, vs ${XL} and LY. Click a row to open it.</span><span class="spacer"></span><button class="btn" id="ttAll">${ttOpen.size ? "Collapse all" : "Expand all"}</button></div>
+    <div class="tscroll" style="max-height:640px"><table class="t sm"><thead><tr class="g"><th class="first"></th><th colspan="6" class="gs">Week · ${esc(mfRange(mfWeeks("wk")))}</th><th colspan="4" class="gs">Season to date · ${esc(mfRange(mfWeeks("std")))}</th></tr>
+    <tr class="c"><th class="first">TPC / category / class group</th><th class="gs">Sales TY</th><th>vs ${XL} $</th><th>vs ${XL} %</th><th>vs LY %</th><th>GP %</th><th>GP % vs LY</th><th class="gs">Sales TY</th><th>vs ${XL} $</th><th>vs ${XL} %</th><th>vs LY %</th></tr></thead>
+    <tbody><tr class="total"><td class="first">Total</td>${cells(D.T)}</tr>${out.join("")}</tbody></table></div></section>`;
+}
+function wireTrade() {
+  const host = $("#trade"); if (!host) return;
+  const redraw = () => { host.outerHTML = tradeHtml(); wireTrade(); };
+  host.querySelectorAll("tr[data-tt]").forEach(tr => tr.onclick = () => { const k = tr.dataset.tt; if (ttOpen.has(k)) { ttOpen.delete(k); for (const x of [...ttOpen]) if (x.startsWith(k + "\u0001")) ttOpen.delete(x); } else ttOpen.add(k); redraw(); });
+  const all = $("#ttAll"); if (all) all.onclick = () => {
+    if (ttOpen.size) ttOpen.clear(); else for (const a of lastTrade.tree) { ttOpen.add(a.n); for (const b of a.kids) ttOpen.add(a.n + "\u0001" + b.n); }
+    redraw();
+  };
+}
 function mfSummaryHtml() {
   lastMfSum = null;
   if (!MFD || MF_A === null) return "";
@@ -1627,10 +1677,10 @@ function otHtml(K) {
 
 function renderSummary(page, st, main) {
   const D = buildSummary(); lastSummary = D;
-  setTimeout(() => { const b = $("#email"); if (b) b.onclick = openEmail; $$("[data-svs]").forEach(x => x.onclick = () => { sumVs = x.dataset.svs; renderPage(); }); });
+  setTimeout(() => { wireTrade(); const b = $("#email"); if (b) b.onclick = openEmail; $$("[data-svs]").forEach(x => x.onclick = () => { sumVs = x.dataset.svs; renderPage(); }); });
   const perLabel = per === "wk" ? "Week" : "HTD";
   const mini = (title, rows) => `<div class="mini"><h4>${title}</h4>${rows.length ? `<table class="t sm"><thead><tr><th class="first">Name</th><th>Sales $</th><th>Var $</th><th>Var %</th><th>GP %</th><th>GP % LY</th></tr></thead><tbody>${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td><td>${fmt(r.p.s, "$")}</td><td class="${cls(r.p.v)}">${fmt(r.p.v, "$")}</td><td class="${cls(r.p.vp)}">${fmt(r.p.vp, "pct")}</td><td>${fmt(div(r.p.gp, r.p.s), "pct")}</td><td>${fmt(div(r.p.gply, r.p.sly), "pct")}</td></tr>`).join("")}</tbody></table>` : `<p class="note">None</p>`}</div>`;
-  main.innerHTML = mfSummaryHtml() + kpiHtml(D.t) + `
+  main.innerHTML = mfSummaryHtml() + tradeHtml() + kpiHtml(D.t) + `
   <section class="card">
     <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by TPC, merchandise mix and category above.</span><span class="spacer"></span><button class="btn pri" id="email" title="Build the weekly executive email with pictures and commentary">Generate executive email</button>${perSeg()}${unitSeg()}${exportBtns()}</div>
     <div class="sumgrid">
@@ -2041,6 +2091,16 @@ function exportExcel() {
       const tt = U() === "$000" ? "$k" : "$";
       return [C(ty, tt, "body"), C(x, tt, "body"), C(varp(ty, x), "pct", "body"), C(ly, tt, "body"), C(varp(ty, ly), "pct", "body")];
     })]);
+    rows.push([]);
+  }
+  if (page.summary && lastTrade) {
+    const X = sumVs, XL = MFVL[X], tt = U() === "$000" ? "$k" : "$";
+    rows.push([C("Trade by TPC, category and class group", "txt", "sec")]);
+    rows.push(["Level", "Name", "Week sales TY", `Week vs ${XL} $`, `Week vs ${XL} %`, "Week vs LY %", "Week GP %", "Week GP % vs LY (pts)", "STD sales TY", `STD vs ${XL} $`, `STD vs ${XL} %`, "STD vs LY %"].map(h => C(h, "txt", "h")));
+    const line = (lvl, r) => rows.push([C(lvl, "txt", "body"), C(r.n, "txt", "body"), C(r.w.s_ty, tt, "body"), C(r.w.s_ty - r.w["s_" + X], tt, "body"), C(varp(r.w.s_ty, r.w["s_" + X]), "pct", "body"), C(varp(r.w.s_ty, r.w.s_ly), "pct", "body"),
+      C(div(r.w.gp_ty, r.w.s_ty), "pct", "body"), C(dif(div(r.w.gp_ty, r.w.s_ty), div(r.w.gp_ly, r.w.s_ly)), "pts", "body"), C(r.s.s_ty, tt, "body"), C(r.s.s_ty - r.s["s_" + X], tt, "body"), C(varp(r.s.s_ty, r.s["s_" + X]), "pct", "body"), C(varp(r.s.s_ty, r.s.s_ly), "pct", "body")]);
+    line("Total", { n: "Total", ...lastTrade.T });
+    for (const a of lastTrade.tree) { line("TPC", a); for (const b of a.kids) { line("Category", b); for (const c of b.kids) line("Class group", c); } }
     rows.push([]);
   }
   if (page.summary && lastSummary) {

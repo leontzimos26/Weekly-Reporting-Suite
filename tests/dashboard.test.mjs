@@ -141,6 +141,21 @@ test("ASR tab has a supplier filter that narrows every ASR table", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("executive summary trade table drills from TPC to category to class group", async () => {
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  const rows = () => page.$$eval("#trade tbody tr", rs => rs.map(r => r.className.trim() || "leaf"));
+  const start = await rows();
+  assert.ok(start.length > 1 && start.slice(1).every(c => c === "sub d0"), "starts on TPCs only");
+  await page.click("#trade tr.sub.d0"); await page.waitForTimeout(200);
+  assert.ok((await rows()).includes("sub d1"), "a TPC opens to categories");
+  await page.click("#trade tr.sub.d1"); await page.waitForTimeout(200);
+  assert.ok((await rows()).includes("leaf"), "a category opens to class groups");
+  await page.click("#ttAll"); await page.waitForTimeout(200); // collapse all
+  assert.deepEqual([...new Set((await rows()).slice(1))], ["sub d0"]);
+  assert.doesNotMatch(await page.$eval("#trade", e => e.innerText), /NaN|undefined|Infinity/);
+  assert.deepEqual(errors, []);
+});
+
 test("Excel exports are real workbooks", async () => {
   for (const id of ["summary", "merchandise", "asr", "category"]) {
     await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);

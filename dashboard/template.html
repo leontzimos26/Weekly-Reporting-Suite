@@ -862,15 +862,16 @@ function asrByCat(styles) {
 // small single-series bar chart (SVG), value labels on bars, native tooltips
 function barSvg(title, items, fmtV, { w = 420, h = 190, max = null, ref = null, refLabel = "" } = {}) {
   const pad = { l: 8, r: 8, t: 22, b: 26 }, iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
-  const mx = max ?? (Math.max(...items.map(d => d.v ?? 0), ref ?? 0) * 1.12 || 1);
+  const mx = max ?? (Math.max(...items.map(d => d.v ?? 0), ref ?? 0) * 1.12 || 1); // missing values (null) draw no bar
+  const fv = v => v === null || v === undefined ? "n/a" : fmtV(v);
   const bw = Math.min(56, iw / items.length - 14), step = iw / items.length;
   const y = v => pad.t + ih - (Math.max(0, v) / mx) * ih;
   const bars = items.map((d, i) => {
-    const x = pad.l + step * i + (step - bw) / 2, yy = y(d.v ?? 0), hh = pad.t + ih - yy;
-    return `<g><title>${esc(d.label)}: ${esc(fmtV(d.v))}${d.tip ? " · " + esc(d.tip) : ""}</title>
-      <path d="M${x},${pad.t + ih} V${yy + Math.min(4, hh)} q0,-4 4,-4 h${bw - 8} q4,0 4,4 V${pad.t + ih} Z" fill="var(--accent)"></path>
+    const x = pad.l + step * i + (step - bw) / 2, yy = y(d.v ?? 0), hh = pad.t + ih - yy, miss = d.v === null || d.v === undefined;
+    return `<g><title>${esc(d.label)}: ${esc(fv(d.v))}${d.tip ? " · " + esc(d.tip) : ""}</title>
+      ${miss ? "" : `<path d="M${x},${pad.t + ih} V${yy + Math.min(4, hh)} q0,-4 4,-4 h${bw - 8} q4,0 4,4 V${pad.t + ih} Z" fill="var(--accent)"></path>`}
       <rect x="${x - 6}" y="${pad.t}" width="${bw + 12}" height="${ih}" fill="transparent"></rect>
-      <text x="${x + bw / 2}" y="${yy - 6}" text-anchor="middle" class="cv">${esc(fmtV(d.v))}</text>
+      <text x="${x + bw / 2}" y="${yy - 6}" text-anchor="middle" class="cv">${esc(fv(d.v))}</text>
       <text x="${x + bw / 2}" y="${h - 8}" text-anchor="middle" class="cl">${esc(d.label)}</text></g>`;
   }).join("");
   const refLine = ref !== null ? `<g><line x1="${pad.l}" x2="${w - pad.r}" y1="${y(ref)}" y2="${y(ref)}" class="cref"></line><title>${esc(refLabel)}</title></g>` : "";
@@ -882,9 +883,10 @@ function divSvg(title, items, fmtV, { w = 640, h = 200 } = {}) {
   const pad = { l: 8, r: 8, t: 26, b: 26 }, iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
   const vals = items.map(d => d.v ?? 0), mx = Math.max(0, ...vals), mn = Math.min(0, ...vals), span = (mx - mn) * 1.15 || 1;
   const y = v => pad.t + (mx * 1.075 - v) / span * ih, step = iw / items.length, bw = Math.min(40, step - 8);
-  const bars = items.map((d, i) => { const v = d.v ?? 0, x = pad.l + step * i + (step - bw) / 2, y0 = y(0), y1 = y(v);
-    return `<g><title>${esc(d.tip || d.label + ": " + fmtV(d.v))}</title><rect x="${x}" y="${Math.min(y0, y1)}" width="${bw}" height="${Math.max(1, Math.abs(y1 - y0))}" rx="2" fill="var(--accent)"></rect>
-      <text x="${x + bw / 2}" y="${v >= 0 ? y1 - 5 : y1 + 12}" text-anchor="middle" class="cv">${esc(fmtV(d.v))}</text><text x="${x + bw / 2}" y="${h - 8}" text-anchor="middle" class="cl">${esc(d.label)}</text></g>`; }).join("");
+  const fv = v => v === null || v === undefined ? "n/a" : fmtV(v); // missing values draw no bar
+  const bars = items.map((d, i) => { const v = d.v ?? 0, miss = d.v === null || d.v === undefined, x = pad.l + step * i + (step - bw) / 2, y0 = y(0), y1 = y(v);
+    return `<g><title>${esc(d.tip || d.label + ": " + fv(d.v))}</title>${miss ? "" : `<rect x="${x}" y="${Math.min(y0, y1)}" width="${bw}" height="${Math.max(1, Math.abs(y1 - y0))}" rx="2" fill="var(--accent)"></rect>`}
+      <text x="${x + bw / 2}" y="${v >= 0 ? y1 - 5 : y1 + 12}" text-anchor="middle" class="cv">${esc(fv(d.v))}</text><text x="${x + bw / 2}" y="${h - 8}" text-anchor="middle" class="cl">${esc(d.label)}</text></g>`; }).join("");
   return `<figure class="chart"><figcaption>${esc(title)}</figcaption><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(title)}"><line x1="${pad.l}" x2="${w - pad.r}" y1="${y(0)}" y2="${y(0)}" class="cax"></line>${bars}</svg></figure>`;
 }
 const wcTxt = v => v === null || !isFinite(v) ? "–" : nf1.format(v) + " wks";
@@ -1454,7 +1456,8 @@ function buildSummary() {
   // highlights
   const dir = v => v >= 0 ? "up" : "down";
   const H = [];
-  H.push(`Sales ${fmtBig(T.s, "$")}, ${dir(T.v)} ${pctTxt(Math.abs(T.vp ?? 0)).replace("+", "")} (${money(T.v)}) on LY ${fmtBig(T.sly, "$")}.`);
+  H.push(T.vp === null ? `Sales ${fmtBig(T.s, "$")} (${money(T.v)} on LY ${fmtBig(T.sly, "$")}; no LY base, so no % change).`
+    : `Sales ${fmtBig(T.s, "$")}, ${dir(T.v)} ${pctTxt(Math.abs(T.vp)).replace("+", "")} (${money(T.v)}) on LY ${fmtBig(T.sly, "$")}.`);
   H.push(`Units ${fmtBig(g(t, "su"))}, ${pctTxt(varp(g(t, "su"), g(t, "su_ly")))} vs LY. Wholesale sell-thru ${fmt(T.st, "pct")} vs ${fmt(T.stly, "pct")} LY.`);
   H.push(`2nd GP ${fmtBig(T.gp, "$")} (${pctTxt(varp(T.gp, T.gply))} vs LY). GP % ${fmt(div(T.gp, T.s), "pct")} vs ${fmt(div(T.gply, T.sly), "pct")} LY (${pts(div(T.gp, T.s) - div(T.gply, T.sly))}).`);
   H.push(`Markdown ${fmt(T.md, "pct")} of sales vs ${fmt(T.mdly, "pct")} LY (${pts(T.md - T.mdly)}).`);
@@ -1565,9 +1568,10 @@ function barPng(title, items, fmtV, { w = 640, h = 220, sub = "" } = {}) {
   items.forEach((d, i) => {
     const v = d.v ?? 0, cx = pad.l + step * i + step / 2, y0 = y(0), y1 = y(v);
     x.fillStyle = d.hl ? (v >= 0 ? "#1b7a3d" : "#b4342b") : (v >= 0 ? "#7fb894" : "#e09a93");
-    x.fillRect(cx - bw / 2, Math.min(y0, y1), bw, Math.max(1, Math.abs(y1 - y0)));
+    const miss = d.v === null || d.v === undefined; // missing values draw no bar
+    if (!miss) x.fillRect(cx - bw / 2, Math.min(y0, y1), bw, Math.max(1, Math.abs(y1 - y0)));
     x.fillStyle = "#17222b"; x.font = `600 11px ${EMAIL_FONT}`; x.textAlign = "center";
-    x.fillText(d.v === null ? "–" : fmtV(v), cx, v >= 0 ? y1 - 8 : y1 + 9);
+    x.fillText(miss ? "n/a" : fmtV(v), cx, v >= 0 ? y1 - 8 : y1 + 9);
     x.fillStyle = "#5a6975"; x.font = `400 11px ${EMAIL_FONT}`; x.fillText(d.label, cx, h - 12);
   });
   x.textAlign = "left";

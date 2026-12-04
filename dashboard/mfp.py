@@ -2,9 +2,8 @@
 
 Reads the MFP Upload extract (week x class group x regular/clearance, with
 WP/LY/BD/CP measures) and the MFP index (calendar: season, quarter, month, week).
-Class groups are bridged to the Class Group Index; ones it doesn't hold get an
-inferred hierarchy (nearest class group ID for TPC, name prefix for merch mix)
-which an optional override workbook can correct.
+Class groups are bridged to the Class Group Index. Ones it doesn't hold are shown as
+"Unmapped" (never guessed); the optional override workbook can map them.
 """
 import re
 
@@ -52,22 +51,15 @@ def read_upload(path):
     return u
 
 
-def infer_mix(desc, fallback):
-    d = " " + desc.upper() + " "
-    if d.startswith(" NB "):
-        return "National Brand"
-    if d.startswith(" PB "):
-        return "MEBs"
-    if d.startswith(" NT ") or re.search(r"CNC|CNSM|CONC", d):
-        return "Merchandise Concession"
-    return fallback
+# Class groups missing from the Class Group Index are reported as Unmapped rather than given a guessed hierarchy.
+def unmapped(src):
+    return {"tpc": "Unmapped", "mcat": f"Unmapped ({src} only)", "cat": f"Unmapped ({src} only)", "mix": "Unmapped"}
 
 
 def bridge(u, cgs, overrides=None):
     """Extend cgs (list of dicts from the Class Group Index) with MFP-only class groups.
     Returns (cgs, bridge_table)."""
     known = {c["id"]: c for c in cgs}
-    mapped = sorted(c["id"] for c in cgs if c["tpc"] != "Unmapped")
     act = u.groupby("cgid")[[c for _, c, _k in MEASURES]].apply(lambda d: d.abs().to_numpy().sum())
     descs = u.drop_duplicates("cgid").set_index("cgid")["cgdesc"]
     ov = {}
@@ -85,10 +77,7 @@ def bridge(u, cgs, overrides=None):
             if cid in ov:
                 h = ov[cid]; how = "Override"
             else:
-                arr = np.array(mapped); near = known[int(arr[np.argmin(np.abs(arr - cid))])]
-                h = {"tpc": near["tpc"], "mcat": "Unmapped (MFP only)", "cat": "Unmapped (MFP only)",
-                     "mix": infer_mix(desc, near["mix"])}
-                how = "Inferred (nearest class group " + str(near["id"]) + ")"
+                h = unmapped("MFP"); how = "Not in Class Group Index (unmapped)"
             if cid in known:
                 known[cid].update(h); c = known[cid]
             else:
@@ -128,18 +117,16 @@ def read_aged(path, cgs):
         a[c] = pd.to_numeric(a[c], errors="coerce").fillna(0.0)
     imp = lambda n, m: np.where(a[m] != 0, a[n] / a[m].where(a[m] != 0, 1), 0.0)
     known = {c["id"]: i for i, c in enumerate(cgs)}
-    mapped = sorted(c["id"] for c in cgs if c["tpc"] != "Unmapped")
     rows, bridge_rows = [], []
     for k, r in enumerate(a.itertuples(index=False)):
         cid, desc = int(r[0]), str(r[1]).strip()
         if cid not in known or cgs[known[cid]]["tpc"] == "Unmapped":
-            arr = np.array(mapped); near = cgs[known[int(arr[np.argmin(np.abs(arr - cid))])]]
-            h = {"tpc": near["tpc"], "mcat": "Unmapped (aged only)", "cat": "Unmapped (aged only)", "mix": infer_mix(desc, near["mix"])}
+            h = unmapped("aged")
             if cid in known:
                 cgs[known[cid]].update(h)
             else:
                 cgs.append({"id": cid, "desc": desc, **h}); known[cid] = len(cgs) - 1
-            how = f"Inferred (nearest class group {near['id']})"
+            how = "Not in Class Group Index (unmapped)"
         else:
             how = "Class Group Index"
         c = cgs[known[cid]]
@@ -181,10 +168,8 @@ def read_asr(path, cgs):
     out = out.dropna(subset=["style", "loc", "cg"])
     out[["style", "loc", "cg"]] = out[["style", "loc", "cg"]].astype(int)
     known = {c["id"]: i for i, c in enumerate(cgs)}
-    mapped = sorted(c["id"] for c in cgs if c["tpc"] != "Unmapped")
     for cid in sorted(set(out["cg"]) - {c for c in known if cgs[known[c]]["tpc"] != "Unmapped"}):
-        arr = np.array(mapped); near = cgs[known[int(arr[np.argmin(np.abs(arr - cid))])]]
-        h = {"tpc": near["tpc"], "mcat": "Unmapped (ASR only)", "cat": "Unmapped (ASR only)", "mix": near["mix"]}
+        h = unmapped("ASR")
         if cid in known:
             cgs[known[cid]].update(h)
         else:

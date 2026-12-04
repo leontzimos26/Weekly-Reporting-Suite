@@ -75,6 +75,20 @@ test("executive summary explains class group / brand alerts", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("executive summary lists ASR out of stock alerts by quintile, product type and location", async () => {
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  const txt = await page.$$eval(".alerts", es => es.map(e => e.innerText).join("\n"));
+  assert.match(txt, /ASR alerts/);
+  assert.match(txt, /Quintiles A and B are flagged over 5%/);
+  const items = await page.$$eval(".alerts li", ls => ls.map(l => l.innerText).filter(x => x.startsWith("OOS")));
+  for (const x of items) {
+    const m = x.match(/(Quintile|Product type|Location)\s+(.+?)\s*:\s*([\d.]+)% out of stock .* over the ([\d.]+)% limit/);
+    assert.ok(m, x); assert.ok(+m[3] > +m[4], x);
+    if (m[1] === "Quintile") assert.equal(+m[4], ["A", "B"].includes(m[2]) ? 5 : 7, x);
+  }
+  assert.deepEqual(errors, []);
+});
+
 test("Excel exports are real workbooks", async () => {
   for (const id of ["summary", "merchandise", "asr", "category"]) {
     await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);

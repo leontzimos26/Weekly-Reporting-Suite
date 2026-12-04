@@ -840,11 +840,11 @@ function asrByQuintile() {
   }
   return rows.filter(r => r.a.skuloc || r.a.sohu || r.a.s13);
 }
-function asrByLoc() {
-  const lq = ASR.lq, tpcSel = sel.tpc, rows = ASR.locs.name.map((n, i) => ({ label: n + " (" + ASR.locs.id[i] + ")", a: asrZero() }));
+function asrByLoc(q = asrQ) {
+  const lq = ASR.lq, mc = masks.cg, rows = ASR.locs.name.map((n, i) => ({ label: n + " (" + ASR.locs.id[i] + ")", id: ASR.locs.id[i], a: asrZero() }));
   for (let k = 0; k < lq.l.length; k++) {
-    if (tpcSel && !tpcSel.has(ASR.tpcs[lq.t[k]])) continue;
-    if (asrQ !== "all" && ASR.q[lq.q[k]] !== asrQ) continue;
+    if (!mc[lq.c[k]]) continue;
+    if (q !== "all" && ASR.q[lq.q[k]] !== q) continue;
     const r = rows[lq.l[k]]; for (const x of ASR_K) r.a[x] += lq[x][k];
   }
   return rows.filter(r => r.a.skuloc);
@@ -968,7 +968,7 @@ function renderAsr(page, st, main) {
     main.innerHTML = head + kp + `<section class="card"><div class="toolbar"><h2>Overview</h2><span class="note">Quintiles as supplied (A = fastest sellers). OOS % = OOS count ÷ sku/loc count. Weeks cover = SOH units ÷ (next 13 wk forecast ÷ 13).</span></div>
     ${charts}<h3 class="sec">${qt.title}</h3>${qt.html}</section>
   <section class="card"><div class="toolbar"><h2>Drill down</h2><span class="spacer"></span><span class="note">The quintile filter applies to the category, supplier and store lists. Export to Excel downloads the supplier list.</span></div>
-    <h3 class="sec">${ct.title}</h3>${ct.html}<h3 class="sec">${spt.title}</h3>${spt.html}<h3 class="sec">${lt.title}</h3>${lt.html}<p class="note" style="padding:4px 12px">The store view follows the TPC filter only.</p></section>`;
+    <h3 class="sec">${ct.title}</h3>${ct.html}<h3 class="sec">${spt.title}</h3>${spt.html}<h3 class="sec">${lt.title}</h3>${lt.html}</section>`;
   } else {
     lastTable = styleExport;
     main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Style highlights and lowlights</h2><span class="note">${nf0.format(matched)} of ${nf0.format(enriched.length)} ASR styles matched to the style data. STD rate = season-to-date units ÷ ${W ?? "?"} weeks; sell rate = the higher of STD rate and last 4 weeks average, from the style data (all locations).</span></div>
@@ -1440,6 +1440,41 @@ const pts = v => (v > 0 ? "+" : "") + nf1.format(v * 100) + " pts";
 const money = v => (v < 0 ? "-" : v > 0 ? "+" : "") + fmtBig(Math.abs(v), "$");
 let lastSummary = null;
 
+// ASR out of stock alerts, from the ASR extract only (OOS count / sku-loc count), within the summary's merchandise
+// filters: quintiles A and B over 5%, C, D, E and no quintile over 7%; product types (from the style data) and
+// B&M stores and online over 7%.
+const OOS_LIMIT = { A: 0.05, B: 0.05, other: 0.07, loc: 0.07 };
+const oosLimit = q => OOS_LIMIT[q] ?? OOS_LIMIT.other;
+const qName = q => q === "No quintile" ? "NA (no quintile)" : q;
+function oosAlerts() {
+  if (!ASR) return [];
+  const out = [], line = a => `${fmt(asrOos(a), "pct")} out of stock (${nf0.format(a.oos)} of ${nf0.format(a.skuloc)} sku/locs)`;
+  for (const r of asrByQuintile()) {
+    const p = asrOos(r.a), lim = oosLimit(r.label);
+    if (p !== null && p > lim) out.push({ sev: "med", dim: "Quintile", label: qName(r.label), msg: `${line(r.a)}, over the ${fmt(lim, "pct")} limit`, impact: p - lim });
+  }
+  if (ASR.styles.pt) { // product type comes from the style data, matched on style number
+    const st = ASR.styles, sq = ASR.sq, m = new Map();
+    for (let k = 0; k < sq.s.length; k++) {
+      const s = sq.s[k]; if (!masks.cg[st.cg[s]]) continue;
+      const pt = st.pt[s], o = m.get(pt) || { oos: 0, skuloc: 0 }; o.oos += sq.oos[k]; o.skuloc += sq.skuloc[k]; m.set(pt, o);
+    }
+    for (const [pt, a] of m) {
+      const p = asrOos(a);
+      if (p !== null && p > OOS_LIMIT.loc) out.push({ sev: "med", dim: "Product type", label: pt < 0 ? "Not in style data" : PTS[pt], msg: `${line(a)}, over the ${fmt(OOS_LIMIT.loc, "pct")} limit`, impact: a.oos - OOS_LIMIT.loc * a.skuloc });
+    }
+  }
+  const key = new Set(LOCS.filter(l => ["BNM STORES", "ONLINE STORE"].includes(l.type)).map(l => l.id));
+  for (const r of asrByLoc("all")) {
+    if (!key.has(r.id)) continue;
+    const p = asrOos(r.a);
+    if (p !== null && p > OOS_LIMIT.loc) out.push({ sev: "med", dim: "Location", label: r.label, msg: `${line(r.a)}, over the ${fmt(OOS_LIMIT.loc, "pct")} limit`, impact: r.a.oos - OOS_LIMIT.loc * r.a.skuloc });
+  }
+  // quintiles first (A to NA), then product types and locations by sku/locs out of stock beyond the limit
+  const qo = d => ({ Quintile: 0, "Product type": 1, Location: 2 })[d.dim];
+  return out.sort((a, b) => qo(a) - qo(b) || (qo(a) ? b.impact - a.impact : a.label.localeCompare(b.label)));
+}
+
 // Class group / brand alerts: class groups in the ASR extract (within the selection) whose MFP sales TY are under or over
 // plan, weighted 70% on variance to CP and 30% on variance to LY. Where one brand is over 99% of the class group's
 // sales (location data, same period), the class group is that brand, so the brand is named with the same variance.
@@ -1541,7 +1576,8 @@ function buildSummary() {
   A.push(...asrAlerts());
   // ASR under/overage alerts lead each severity band
   A.sort((a, b) => (a.sev === b.sev ? 0 : a.sev === "high" ? -1 : 1) || (b.asr || 0) - (a.asr || 0) || b.impact - a.impact);
-  return { t, T, H, A, M, counts: { high: A.filter(a => a.sev === "high").length, med: A.filter(a => a.sev === "med").length } };
+  const O = oosAlerts();
+  return { t, T, H, A, M, O, counts: { high: A.filter(a => a.sev === "high").length, med: A.filter(a => a.sev === "med").length } };
 }
 
 function renderSummary(page, st, main) {
@@ -1556,7 +1592,11 @@ function renderSummary(page, st, main) {
       <div class="hl"><h3>Highlights</h3><ul>${D.H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div>
       <div class="alerts"><h3>Alerts <span class="chip high">${D.counts.high} high</span> <span class="chip med">${D.counts.med} watch</span></h3>
         ${D.A.length ? `<ul>${D.A.slice(0, 14).map(a => `<li><span class="chip ${a.sev}">${a.sev === "high" ? "High" : "Watch"}</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("")}</ul>${D.A.length > 14 ? `<p class="note">${D.A.length - 14} more alerts. Export to see all of them.</p>` : ""}` : `<p class="note">No alerts for this selection.</p>`}
-        <p class="note">Alerts flag sales down 15%+ (high at 25%), GP % down 3+ pts (high at 6), markdown % up 5+ pts, and stock at cost up 10%+ while sales fall. Product types and brands under 0.5% / 0.3% of sales are left out.${ASR && MF ? ` Class group / brand alerts (listed first) use MFP sales for class groups in the ASR extract: under or over by 10%+ (high at 20%) on a weighted variance (70% CP, 30% LY: weighted $ variance over the weighted CP and LY sales), ${per === "wk" ? "for the week" : "season to date"}, for class groups at 0.5%+ of those sales. Where one brand is over 99% of a class group's sales, that brand is named.` : ""}</p></div>
+        <p class="note">Alerts flag sales down 15%+ (high at 25%), GP % down 3+ pts (high at 6), markdown % up 5+ pts, and stock at cost up 10%+ while sales fall. Product types and brands under 0.5% / 0.3% of sales are left out.${ASR && MF ? ` Class group / brand alerts (listed first) use MFP sales for class groups in the ASR extract: under or over by 10%+ (high at 20%) on a weighted variance (70% CP, 30% LY: weighted $ variance over the weighted CP and LY sales), ${per === "wk" ? "for the week" : "season to date"}, for class groups at 0.5%+ of those sales. Where one brand is over 99% of a class group's sales, that brand is named.` : ""}</p>
+        ${ASR ? `<h3 style="margin-top:14px">ASR alerts <span class="chip med">${D.O.length} out of stock</span></h3>
+        ${D.O.length ? `<ul>${["Quintile", "Product type", "Location"].map(dim => { const l = D.O.filter(a => a.dim === dim), n = dim === "Quintile" ? 6 : 5;
+          return l.slice(0, n).map(a => `<li><span class="chip med">OOS</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("") + (l.length > n ? `<li class="note">${l.length - n} more ${dim === "Location" ? "locations" : "product types"} over the limit. Export to see all of them.</li>` : ""); }).join("")}</ul>` : `<p class="note">No out of stock alerts for this selection.</p>`}
+        <p class="note">ASR alerts use the ASR extract: out of stock % is OOS count over sku/loc count, across the selected TPC, mix and category. Quintiles A and B are flagged over 5%, and C, D, E and NA (no quintile) over 7%. Product types (looked up from the style data by style number) and B&M stores and online are flagged over 7%, largest number of out of stock sku/locs over the limit first.</p>` : ""}</div>
     </div>
   </section>
   ${["Location", "Product type", "Brand"].map(k => `<section class="card"><div class="toolbar"><h2>${k} performance</h2><span class="note">Top and bottom 5 by sales $ variance to LY${k === "Location" ? " (stores and online)" : ""}</span></div><div class="minis">${mini("Biggest gains", D.M[k].up)}${mini("Biggest declines", D.M[k].down)}</div></section>`).join("")}`;
@@ -1962,6 +2002,8 @@ function exportExcel() {
     rows.push([C("Highlights", "txt", "sec")]); D.H.forEach(h => rows.push([C(h)])); rows.push([]);
     rows.push([C("Alerts", "txt", "sec")], ["Severity", "Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
     D.A.forEach(a => rows.push([C(a.sev === "high" ? "High" : "Watch", "txt", a.sev), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]);
+    if (ASR) { rows.push([C("ASR alerts (out of stock)", "txt", "sec")], ["Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
+      D.O.forEach(a => rows.push([C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]); }
     for (const k of ["Location", "Product type", "Brand"]) for (const [nm, rs] of [["Biggest gains", D.M[k].up], ["Biggest declines", D.M[k].down]]) {
       rows.push([C(`${k}: ${nm}`, "txt", "sec")], ["Name", "Sales $", "Var $", "Var %", "GP %", "GP % LY"].map(h => C(h, "txt", "h")));
       rs.forEach(r => rows.push([C(r.label, "txt", "body"), C(r.p.s, "$", "body"), C(r.p.v, "$", "body"), C(r.p.vp, "pct", "body"), C(div(r.p.gp, r.p.s), "pct", "body"), C(div(r.p.gply, r.p.sly), "pct", "body")]));

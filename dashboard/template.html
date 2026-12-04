@@ -1440,6 +1440,58 @@ const pts = v => (v > 0 ? "+" : "") + nf1.format(v * 100) + " pts";
 const money = v => (v < 0 ? "-" : v > 0 ? "+" : "") + fmtBig(Math.abs(v), "$");
 let lastSummary = null;
 
+// ASR class group alerts: class groups in the ASR extract (within the selection) whose MFP sales TY are under or over
+// plan, weighted 70% on variance to CP and 30% on variance to LY. Where one brand is over 99% of the class group's
+// sales (location data, same period), the class group is that brand, so the brand is named with the same variance.
+const ASR_W = { cp: 0.7, ly: 0.3 }, ASR_ALERT = { watch: 0.10, high: 0.20, minShare: 0.005 }, ASR_BRAND = 0.99;
+function asrAlerts() {
+  if (!ASR || !MF || MF_A === null) return [];
+  const st = ASR.styles, sq = ASR.sq, mc = masks.cg, oos = new Map();
+  for (let k = 0; k < sq.s.length; k++) {
+    const c = st.cg[sq.s[k]]; if (!mc[c]) continue;
+    const o = oos.get(c) || { oos: 0, skuloc: 0 }; o.oos += sq.oos[k]; o.skuloc += sq.skuloc[k]; oos.set(c, o);
+  }
+  if (!oos.size) return [];
+  const view = MF_VIEWS.find(v => v.id === "cg"), G = mfGroups(view), cube = mfCube(G.groupOf, G.names.length, "all");
+  const wks = mfWeeks(per === "wk" ? "wk" : "std"), byG = new Map();
+  for (const c of oos.keys()) { const gi = G.groupOf(c); if (!byG.has(gi)) byG.set(gi, []); byG.get(gi).push(c); }
+  const rows = [...byG].map(([gi, cs]) => ({ gi, cs, w: mfVal(cube, gi, wks) }));
+  const base = rows.reduce((a, r) => a + Math.max(Math.abs(r.w.s_ty), Math.abs(r.w.s_cp), Math.abs(r.w.s_ly)), 0) || 1;
+  // brand sales per class group from the location data, under the same filters and period
+  const cgSet = new Set(rows.flatMap(r => r.cs)), bs = new Map();
+  { const { loc, cg, brand, pt, ncv, n } = F, j = MI[PK[per].s], col = F.mets[j], sc = SCALE[j];
+    const ml = masks.loc, mb = masks.brand, mp = masks.pt, mn = masks.ncv;
+    for (let i = 0; i < n; i++) {
+      const c = cg[i]; if (!cgSet.has(c) || !mc[c] || !ml[loc[i]] || !mb[brand[i]] || !mp[pt[i]] || !mn[ncv[i]]) continue;
+      const gi = G.groupOf(c); let m = bs.get(gi); if (!m) bs.set(gi, m = new Map());
+      m.set(brand[i], (m.get(brand[i]) || 0) + col[i] / sc);
+    } }
+  const out = [], pct = v => nf0.format(Math.abs(v) * 100) + "%";
+  for (const r of rows) {
+    const { s_ty: ty, s_cp: cp, s_ly: ly } = r.w;
+    if (Math.max(Math.abs(ty), Math.abs(cp), Math.abs(ly)) / base < ASR_ALERT.minShare) continue;
+    const vc = varp(ty, cp), vl = varp(ty, ly);
+    if (vc === null && vl === null) continue;
+    // weights apply to the bases that exist; a missing base is said, never filled in
+    const wc = vc === null ? 0 : ASR_W.cp, wl = vl === null ? 0 : ASR_W.ly, ws = wc + wl;
+    // weighted $ variance over the weighted base, so a near-zero LY can't swamp the CP variance
+    const impact = ((ty - cp) * wc + (ty - ly) * wl) / ws, score = div(impact, (Math.abs(cp) * wc + Math.abs(ly) * wl) / ws);
+    if (score === null) continue;
+    if (Math.abs(score) < ASR_ALERT.watch) continue;
+    const under = score < 0, o = oos.get(r.cs[0]) && r.cs.reduce((a, c) => ({ oos: a.oos + oos.get(c).oos, skuloc: a.skuloc + oos.get(c).skuloc }), { oos: 0, skuloc: 0 });
+    const part = (v, base, k) => v === null ? "no " + k : Math.abs(v) > 10 ? `${money(ty - base)} on ${k} of only ${fmtBig(base, "$")}`
+      : `${pct(v)} ${v < 0 ? "under" : "over"} ${k} (${money(ty - base)})`;
+    const parts = [part(vc, cp, "CP"), part(vl, ly, "LY")];
+    let msg = `${under ? "Underage" : "Overage"}: sales ${fmtBig(ty, "$")} are ${parts.join(", ")}; weighted ${under ? "-" : "+"}${pct(score)} (${money(impact)})${ws < 1 ? (vc === null ? " (LY only)" : " (CP only)") : ""}.`;
+    const ao = div(o.oos, o.skuloc); if (ao !== null) msg += ` ASR out of stock ${fmt(ao, "pct")}.`;
+    const m = bs.get(r.gi); let brand = null;
+    if (m) { const tot = [...m.values()].reduce((a, v) => a + v, 0); if (tot > 0) for (const [b, v] of m) if (v / tot > ASR_BRAND) brand = { name: BRANDS[b], share: v / tot }; }
+    if (brand) msg += ` ${brand.name} is ${fmt(brand.share, "pct")} of its sales, so ${brand.name} ${under ? "missed" : "beat"} forecast by the same ${pct(score)} (${money(impact)}).`;
+    out.push({ sev: Math.abs(score) >= ASR_ALERT.high ? "high" : "med", dim: "ASR class group", label: G.names[r.gi] + (brand ? ` (${brand.name})` : ""), msg, impact: Math.abs(impact), asr: 1 });
+  }
+  return out;
+}
+
 function buildSummary() {
   const Lr = aggregate({ dim: "loc" }, SUM_LOC), Pr = aggregate({ dim: "pt" }, SUM_PT), Br = aggregate({ dim: "brand" }, SUM_BR);
   const t = Lr.total, T = perf(t);
@@ -1486,7 +1538,9 @@ function buildSummary() {
     if (p.md !== null && p.mdly !== null && p.md - p.mdly >= 0.05) A.push({ sev: "med", dim, label: r.label, msg: `Markdown ${fmt(p.md, "pct")}, ${pts(p.md - p.mdly)} vs LY`, impact: Math.abs(p.s * (p.md - p.mdly)) });
     if (p.wvp !== null && p.wvp >= 0.10 && p.vp !== null && p.vp < 0) A.push({ sev: "med", dim, label: r.label, msg: `Stock at cost ${pctTxt(p.wvp)} while sales ${pctTxt(p.vp)}`, impact: Math.abs(p.v) });
   }
-  A.sort((a, b) => (a.sev === b.sev ? 0 : a.sev === "high" ? -1 : 1) || b.impact - a.impact);
+  A.push(...asrAlerts());
+  // ASR under/overage alerts lead each severity band
+  A.sort((a, b) => (a.sev === b.sev ? 0 : a.sev === "high" ? -1 : 1) || (b.asr || 0) - (a.asr || 0) || b.impact - a.impact);
   return { t, T, H, A, M, counts: { high: A.filter(a => a.sev === "high").length, med: A.filter(a => a.sev === "med").length } };
 }
 
@@ -1502,7 +1556,7 @@ function renderSummary(page, st, main) {
       <div class="hl"><h3>Highlights</h3><ul>${D.H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div>
       <div class="alerts"><h3>Alerts <span class="chip high">${D.counts.high} high</span> <span class="chip med">${D.counts.med} watch</span></h3>
         ${D.A.length ? `<ul>${D.A.slice(0, 14).map(a => `<li><span class="chip ${a.sev}">${a.sev === "high" ? "High" : "Watch"}</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("")}</ul>${D.A.length > 14 ? `<p class="note">${D.A.length - 14} more alerts. Export to see all of them.</p>` : ""}` : `<p class="note">No alerts for this selection.</p>`}
-        <p class="note">Alerts flag sales down 15%+ (high at 25%), GP % down 3+ pts (high at 6), markdown % up 5+ pts, and stock at cost up 10%+ while sales fall. Product types and brands under 0.5% / 0.3% of sales are left out.</p></div>
+        <p class="note">Alerts flag sales down 15%+ (high at 25%), GP % down 3+ pts (high at 6), markdown % up 5+ pts, and stock at cost up 10%+ while sales fall. Product types and brands under 0.5% / 0.3% of sales are left out.${ASR && MF ? ` ASR class group alerts (listed first) use MFP sales for class groups in the ASR extract: under or over by 10%+ (high at 20%) on a weighted variance (70% CP, 30% LY: weighted $ variance over the weighted CP and LY sales), ${per === "wk" ? "for the week" : "season to date"}, for class groups at 0.5%+ of those sales. Where one brand is over 99% of a class group's sales, that brand is named.` : ""}</p></div>
     </div>
   </section>
   ${["Location", "Product type", "Brand"].map(k => `<section class="card"><div class="toolbar"><h2>${k} performance</h2><span class="note">Top and bottom 5 by sales $ variance to LY${k === "Location" ? " (stores and online)" : ""}</span></div><div class="minis">${mini("Biggest gains", D.M[k].up)}${mini("Biggest declines", D.M[k].down)}</div></section>`).join("")}`;

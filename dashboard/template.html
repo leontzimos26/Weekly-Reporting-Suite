@@ -1579,11 +1579,15 @@ const dif = (a, b) => a === null || b === null ? null : a - b;
 
 // Topline to forecast (MFP): table by TPC, a week-by-week chart and one comment per TPC.
 // One TPC in view (e.g. the TPC filter has one value): break the email tables down by category instead.
-const oneTpc = () => { const s = new Set(); CGS.forEach((c, i) => { if (masks.cg[i]) s.add(c.tpc); }); return s.size === 1 ? [...s][0] : null; };
+const oneOf = k => { const s = new Set(); CGS.forEach((c, i) => { if (masks.cg[i]) s.add(c[k]); }); return s.size === 1 ? [...s][0] : null; };
+const oneTpc = () => oneOf("tpc"), oneCat = () => oneOf("cat");
+// Email drill level: all TPCs; one TPC -> its categories; one category -> its class groups
+const emailLevel = () => { const cat = oneCat(); if (cat) return { solo: cat, view: "cg", label: "Class group", plural: "class groups" };
+  const tpc = oneTpc(); return tpc ? { solo: tpc, view: "cat", label: "Category", plural: "categories" } : { solo: null, view: "tpc", label: "TPC", plural: "TPCs" }; };
 function emailForecast() {
   if (!MFD || MF_A === null) return null;
-  const solo = oneTpc(), byCat = !!solo, gl = byCat ? "Category" : "TPC";
-  const tv = MF_VIEWS.find(v => v.id === (byCat ? "cat" : "tpc")), G = mfGroups(tv), cube = mfCube(G.groupOf, G.names.length, "all");
+  const L = emailLevel(), solo = L.solo, byCat = !!solo, gl = L.label;
+  const tv = MF_VIEWS.find(v => v.id === L.view), G = mfGroups(tv), cube = mfCube(G.groupOf, G.names.length, "all");
   const tc = mfCube(() => 0, 1, "all"), wk = mfWeeks("wk"), std = mfWeeks("std");
   const rows = G.names.map((n, gi) => ({ n, w: mfVal(cube, gi, wk), s: mfVal(cube, gi, std) })).filter(r => Math.abs(r.w.s_ty) + Math.abs(r.w.s_cp) + Math.abs(r.w.s_ly) >= 1000).sort((a, b) => b.w.s_ty - a.w.s_ty);
   const T = { n: byCat ? solo + " total" : "Total apparel", w: mfVal(tc, 0, wk), s: mfVal(tc, 0, std) };
@@ -1625,7 +1629,7 @@ function emailForecast() {
       `${sx && d && Math.abs(d.v) >= 1000 && Math.sign(d.v) === Math.sign(sx[1].d) ? `. Biggest driver ${d.n} (${money(d.v)})` : ""}.`);
   }
   const quiet = rows.filter(r => !matRows.some(o => o.r === r)).map(r => r.n);
-  if (quiet.length) c.push(`${matRows.length ? "Everything else" : `All ${byCat ? "categories" : "TPCs"}`} (${quiet.join(", ")}) ${quiet.length === 1 ? "is" : "are"} within tolerance of ${XW}: under 3% or under ${fmtBig(matFloor("s"), "$")}.`);
+  if (quiet.length) c.push(`${matRows.length ? "Everything else" : `All ${L.plural}`} (${quiet.join(", ")}) ${quiet.length === 1 ? "is" : "are"} within tolerance of ${XW}: under 3% or under ${fmtBig(matFloor("s"), "$")}.`);
   return { title: "Topline performance to forecast", imgs: [img, img2, chart], c };
 }
 
@@ -1633,14 +1637,14 @@ function emailForecast() {
 function emailAged() {
   if (!AH) return null;
   const acc = new Map(), z = () => Object.fromEntries(AH_KEYS.map(k => [k, 0])), T = z();
-  const solo = oneTpc();
-  AH.cg.forEach((c, k) => { if (!masks.cg[c]) return; const t = solo ? CGS[c].cat : CGS[c].tpc; if (!acc.has(t)) acc.set(t, z()); const o = acc.get(t); AH_KEYS.forEach(x => { o[x] += AH[x][k]; T[x] += AH[x][k]; }); });
+  const L = emailLevel(), solo = L.solo;
+  AH.cg.forEach((c, k) => { if (!masks.cg[c]) return; const t = L.view === "cg" ? CGS[c].id + " " + CGS[c].desc : L.view === "cat" ? CGS[c].cat : CGS[c].tpc; if (!acc.has(t)) acc.set(t, z()); const o = acc.get(t); AH_KEYS.forEach(x => { o[x] += AH[x][k]; T[x] += AH[x][k]; }); });
   const rows = [...acc].map(([n, a]) => ({ n, a })).filter(r => r.a.a_ty || r.a.a_ly).sort((a, b) => b.a.a_ty - a.a.a_ty);
   const mix = (a, y) => div(a["a_" + y], a["s_" + y]);
   const vpA = a => Math.abs(a.a_ly) >= 1000 ? varp(a.a_ty, a.a_ly) : null; // tiny LY bases give meaningless %
   const cells = r => [{ text: r.n }, cellV(r.a.a_ty, "$"), cellV(r.a.a_ly, "$"), { text: pctTxt(vpA(r.a)), tone: cls(-vpA(r.a)) },
     cellV(mix(r.a, "ty"), "pct"), { text: dif(mix(r.a, "ty"), mix(r.a, "ly")) === null ? "–" : pts(dif(mix(r.a, "ty"), mix(r.a, "ly"))), tone: cls(-dif(mix(r.a, "ty"), mix(r.a, "ly"))) }];
-  const img = tablePng(`Aged inventory over 6 months (cost)${solo ? " · " + solo : ""}`, [{ label: solo ? "Category" : "TPC" }, { label: "Aged TY" }, { label: "Aged LY" }, { label: "Var %" }, { label: "Mix of stock" }, { label: "Mix vs LY" }],
+  const img = tablePng(`Aged inventory over 6 months (cost)${solo ? " · " + solo : ""}`, [{ label: L.label }, { label: "Aged TY" }, { label: "Aged LY" }, { label: "Var %" }, { label: "Mix of stock" }, { label: "Mix vs LY" }],
     [...rows.map(r => ({ cells: cells(r) })), { kind: "total", cells: cells({ n: "Total", a: T }) }]);
   const worst = [...rows].sort((a, b) => (b.a.a_ty - b.a.a_ly) - (a.a.a_ty - a.a.a_ly))[0];
   const c = [`Aged stock over 6 months is ${fmtBig(T.a_ty, "$")} at cost, ${pctTxt(varp(T.a_ty, T.a_ly))} vs LY, and ${fmt(mix(T, "ty"), "pct")} of stock (${fmt(mix(T, "ly"), "pct")} LY). ${fmtBig(T.ca_ty, "$")} of it is already in clearance.`];

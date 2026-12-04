@@ -90,6 +90,22 @@ test("executive email builds with sections in the agreed order", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("executive email drills to class groups when one category is selected", async () => {
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
+  await page.click('.fbtn[data-f="cat"]'); await page.waitForSelector("#popList li");
+  await page.hover("#popList li:nth-child(1)");
+  const cat = await page.$eval("#popList li:nth-child(1) .only", b => b.dataset.only);
+  await page.click("#popList li:nth-child(1) .only"); await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+  await page.click("#email"); await page.waitForSelector(".modal .mbody img");
+  const txt = await page.$eval(".modal .mbody", m => m.innerText);
+  assert.ok(txt.includes(`Topline: ${cat} total`), "topline is for the one category");
+  assert.doesNotMatch(txt, /All (categories|TPCs)/);
+  assert.doesNotMatch(txt, /\bNaN\b|undefined/);
+  await page.click("#emClose");
+  await page.click('.fbtn[data-f="cat"]'); await page.waitForSelector("#popAll"); await page.click("#popAll"); await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+  assert.deepEqual(errors, []);
+});
+
 test("password gate and Data refresh tab", async () => {
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/locked.html`);

@@ -89,6 +89,17 @@ test("executive summary lists ASR out of stock alerts by quintile, product type 
   assert.deepEqual(errors, []);
 });
 
+test("executive summary shows Key overtrade ranked by extra dollars", async () => {
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  const txt = await page.$$eval("section.card", cs => cs.map(c => c.innerText).find(x => x.startsWith("Key overtrade")) || "");
+  assert.match(txt, /Ahead of CP/); assert.match(txt, /Ahead of LY/); assert.match(txt, /Week growth ahead of season trend/);
+  assert.doesNotMatch(txt, /NaN|undefined|Infinity/);
+  const extra = await page.$$eval(".ot table", ts => ts.map(t => [...t.querySelectorAll("tbody tr")].map(r => r.cells[2].textContent)));
+  const num = s => { const m = s.replace(/[+$,]/g, "").match(/([\d.]+)([km]?)/); return m ? +m[1] * ({ k: 1e3, m: 1e6 }[m[2]] || 1) : NaN; };
+  for (const col of extra) for (let i = 1; i < col.length; i++) assert.ok(num(col[i - 1]) >= num(col[i]), "ranked by extra $");
+  assert.deepEqual(errors, []);
+});
+
 test("Excel exports are real workbooks", async () => {
   for (const id of ["summary", "merchandise", "asr", "category"]) {
     await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);

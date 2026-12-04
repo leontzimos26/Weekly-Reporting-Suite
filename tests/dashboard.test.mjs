@@ -66,10 +66,10 @@ test("filter 'only' selects just the hovered item", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("executive summary explains ASR class group alerts", async () => {
+test("executive summary explains class group / brand alerts", async () => {
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
   const txt = await page.$$eval(".alerts", es => es.map(e => e.innerText).join("\n"));
-  assert.match(txt, /ASR class group alerts \(listed first\)/);
+  assert.match(txt, /Class group \/ brand alerts \(listed first\)/);
   assert.match(txt, /70% CP, 30% LY/);
   assert.doesNotMatch(txt, /NaN|undefined|Infinity/);
   assert.deepEqual(errors, []);

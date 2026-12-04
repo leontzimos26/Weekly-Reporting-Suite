@@ -66,6 +66,29 @@ test("filter 'only' selects just the hovered item", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("filters hold across tabs", async () => {
+  const pick = async (key, nth) => {
+    await page.click(`.fbtn[data-f="${key}"]`); await page.waitForSelector("#popList li");
+    await page.hover(`#popList li:nth-child(${nth})`); const v = await page.$eval(`#popList li:nth-child(${nth}) .only`, b => b.dataset.only);
+    await page.click(`#popList li:nth-child(${nth}) .only`); await page.keyboard.press("Escape"); await page.waitForTimeout(300); return v;
+  };
+  const val = key => page.$eval(`.fbtn[data-f="${key}"] .v`, e => e.textContent).catch(() => null);
+  await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(300);
+  const tpc = await pick("tpc", 1), reg = await pick("region", 1);
+  // a class group tab keeps the TPC and holds the store filter for later
+  await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(300);
+  assert.equal(await val("tpc"), tpc); assert.equal(await val("region"), null);
+  assert.match(await page.$eval("#filters .kept", e => e.textContent), /Region/);
+  // the style page keeps the TPC too, plus its own MEBs / National Brand default
+  await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(300);
+  assert.equal(await val("tpc"), tpc); assert.equal(await val("mix"), "2 selected");
+  // back on a tab with store filters, both are applied again and the style default is gone
+  await page.click('#tabs a[href="#location"]'); await page.waitForTimeout(300);
+  assert.equal(await val("tpc"), tpc); assert.equal(await val("region"), reg); assert.equal(await val("mix"), "All");
+  await page.click("#resetAll"); await page.waitForTimeout(300);
+  assert.deepEqual(errors, []);
+});
+
 test("executive summary explains class group / brand alerts", async () => {
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
   const txt = await page.$$eval(".alerts", es => es.map(e => e.innerText).join("\n"));

@@ -85,6 +85,7 @@ nav.tabs a:focus-visible, button:focus-visible, input:focus-visible, select:focu
 .fbtn:disabled { opacity: .45; cursor: not-allowed }
 .fbtn .caret { width: 0; height: 0; border: 4px solid transparent; border-top-color: currentColor; margin-top: 4px; opacity: .6 }
 .reset { font: inherit; font-size: 13px; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 5px 4px; text-decoration: underline; text-underline-offset: 2px }
+.kept { font-size: 12px; color: var(--muted); padding: 5px 4px; align-self: center }
 .pop { position: fixed; z-index: 50; width: min(320px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
   box-shadow: 0 10px 30px rgba(0,0,0,.18); display: flex; flex-direction: column; max-height: min(420px, 70vh) }
 .pop .ph { padding: 10px; border-bottom: 1px solid var(--line); display: grid; gap: 8px }
@@ -2018,14 +2019,15 @@ function renderTabs() {
 function renderFilters() {
   const groups = ["Merchandise", "Store", "Product"];
   const anyOn = FILTERS.some(f => sel[f.key]);
-  const applies = filterApplies;
+  const applies = filterApplies, kept = FILTERS.filter(f => sel[f.key] && !applies(f));
   $("#filters").innerHTML = groups.map(g => {
     const fs = FILTERS.filter(f => f.group === g && applies(f)); if (!fs.length) return "";
     return `<div class="fgroup"><span class="glabel">${g}</span>${fs.map(f => {
       const s = sel[f.key];
       const v = !s ? "All" : s.size === 1 ? [...s][0] : s.size + " selected";
       return `<button class="fbtn ${s ? "on" : ""}" data-f="${f.key}">${esc(f.label)}: <span class="v">${esc(v)}</span><span class="caret"></span></button>`;
-    }).join("")}</div>`; }).join("") + (FILTERS.some(f => sel[f.key] && applies(f)) ? `<button class="reset" id="resetAll">Reset filters</button>` : "");
+    }).join("")}</div>`; }).join("") + (FILTERS.some(f => sel[f.key] && applies(f)) ? `<button class="reset" id="resetAll">Reset filters</button>` : "")
+    + (kept.length ? `<span class="kept" title="${esc(kept.map(f => f.label + ": " + [...sel[f.key]].join(", ")).join("\n"))}">${esc(kept.map(f => f.label).join(", "))} kept for other tabs (not in this tab's data)</span>` : "");
 }
 let popKey = null;
 function openPop(key, btn) {
@@ -2050,6 +2052,7 @@ function openPop(key, btn) {
   const apply = () => {
     if (holder && holder.size === opts.length) holder = null;
     if (holder === null) delete sel[key]; else sel[key] = new Set(holder);
+    if (key === "mix") styleMix = "user";
     count(); scheduleUpdate();
   };
   draw();
@@ -2323,19 +2326,21 @@ function toast(msg) { const t = document.createElement("div"); t.className = "to
 
 document.addEventListener("click", e => {
   const b = e.target.closest(".fbtn"); if (b && !b.disabled) { if (popKey === b.dataset.f) closePop(); else openPop(b.dataset.f, b); return; }
-  if (e.target.id === "resetAll") { for (const k in sel) delete sel[k]; closePop(); scheduleUpdate(); }
+  if (e.target.id === "resetAll") { for (const k in sel) delete sel[k]; if (current && current.styles) styleMix = "user"; closePop(); scheduleUpdate(); }
 });
 
-// The style pages keep their own filters, starting on MEBs and National Brand only (clear them with the filter bar).
-const STYLE_DEFAULT_SEL = { mix: ["MEBs", "National Brand"] };
-let otherSel = null, styleSel = null, onStyles = false;
-const snapSel = () => Object.fromEntries(Object.entries(sel).map(([k, v]) => [k, new Set(v)]));
-const putSel = o => { for (const k in sel) delete sel[k]; for (const k in o) sel[k] = new Set(o[k]); };
+// One set of filters for every tab. A tab shows and applies only the filters its data supports; the others are kept
+// and apply again on the tabs that have them. The style pages start on MEBs and National Brand when no merchandise
+// mix is chosen; that default stays on the style pages unless it is changed there.
+const STYLE_DEFAULT_MIX = ["MEBs", "National Brand"];
+let styleMix = "default"; // "default" until the merchandise mix is changed by hand, then "user"
+const sameSet = (s, arr) => !!s && s.size === arr.length && arr.every(x => s.has(x));
 function route() {
-  const id = location.hash.slice(1); current = PAGES.find(p => p.id === id && !p.hidden) || PAGES[0];
-  if (!!current.styles !== onStyles) {
-    if (current.styles) { otherSel = snapSel(); putSel(styleSel || STYLE_DEFAULT_SEL); } else { styleSel = snapSel(); putSel(otherSel || {}); }
-    onStyles = !!current.styles;
+  const id = location.hash.slice(1); const prev = current; current = PAGES.find(p => p.id === id && !p.hidden) || PAGES[0];
+  if (styleMix === "default") {
+    if (current.styles && !(prev && prev.styles) && !sel.mix) { sel.mix = new Set(STYLE_DEFAULT_MIX); styleMix = "auto"; }
+  } else if (styleMix === "auto" && !current.styles) {
+    if (sameSet(sel.mix, STYLE_DEFAULT_MIX)) delete sel.mix; styleMix = "default";
   }
   closePop(); if (F) { rebuildMasks(); renderPage(); } else renderTabs();
 }

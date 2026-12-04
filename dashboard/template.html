@@ -302,6 +302,7 @@ const FILTERS = [
   { key: "price", label: "Full price / clearance", group: "Product", ent: "colour", get: i => priceStatus(COLOURS[i]) },
   { key: "colour", label: "NCV colour", group: "Product", ent: "colour", get: i => COLOURS[i] },
   { key: "ncv", label: "NCV cycle", group: "Product", ent: "ncv", get: i => NCVS[i].name },
+  { key: "sup", label: "Supplier", group: "Product", ent: "sup", get: i => ASR.suppliers[i] }, // ASR tab only: supplier from the style data
 ];
 function priceStatus(colour) { return colour === "No NCV" ? "Full price" : "Clearance"; }
 const ENT_SIZE = { cg: CGS.length, loc: LOCS.length, brand: BRANDS.length, pt: PTS.length, colour: COLOURS.length, ncv: NCVS.length };
@@ -336,7 +337,7 @@ function rebuildMasks() {
   masksBySig.set(sig, masks);
 }
 function buildMasks() {
-  masks = { cg: entityMask("cg"), loc: entityMask("loc"), brand: entityMask("brand"), pt: entityMask("pt"), colour: entityMask("colour"), ncvOnly: entityMask("ncv") };
+  masks = { cg: entityMask("cg"), loc: entityMask("loc"), brand: entityMask("brand"), pt: entityMask("pt"), colour: entityMask("colour"), ncvOnly: entityMask("ncv"), sup: entityMask("sup") };
   const nm = new Uint8Array(NCVS.length);
   for (let i = 0; i < NCVS.length; i++) nm[i] = masks.ncvOnly[i] && masks.colour[NCVS[i].colour] ? 1 : 0;
   masks.ncv = nm;
@@ -823,7 +824,7 @@ function asrStdRate(code) {
 function asrStyles() {
   const st = ASR.styles, sq = ASR.sq, n = st.code.length, acc = Array.from({ length: n }, () => null);
   for (let k = 0; k < sq.s.length; k++) {
-    const s = sq.s[k]; if (!masks.cg[st.cg[s]]) continue;
+    const s = sq.s[k]; if (!masks.cg[st.cg[s]] || (st.sup && !masks.sup[st.sup[s]])) continue;
     if (asrQ !== "all" && ASR.q[sq.q[k]] !== asrQ) continue;
     const o = acc[s] || (acc[s] = { ...asrZero(), qs: new Set() });
     for (const x of ASR_K) o[x] += sq[x][k]; o.qs.add(ASR.q[sq.q[k]]);
@@ -835,7 +836,7 @@ function asrStyles() {
 function asrByQuintile() {
   const st = ASR.styles, sq = ASR.sq, rows = ASR.q.map(q => ({ label: q, a: asrZero(), styles: new Set() }));
   for (let k = 0; k < sq.s.length; k++) {
-    if (!masks.cg[st.cg[sq.s[k]]]) continue;
+    if (!masks.cg[st.cg[sq.s[k]]] || (st.sup && !masks.sup[st.sup[sq.s[k]]])) continue;
     const r = rows[sq.q[k]]; for (const x of ASR_K) r.a[x] += sq[x][k]; r.styles.add(sq.s[k]);
   }
   return rows.filter(r => r.a.skuloc || r.a.sohu || r.a.s13);
@@ -843,7 +844,7 @@ function asrByQuintile() {
 function asrByLoc(q = asrQ) {
   const lq = ASR.lq, mc = masks.cg, rows = ASR.locs.name.map((n, i) => ({ label: n + " (" + ASR.locs.id[i] + ")", id: ASR.locs.id[i], a: asrZero() }));
   for (let k = 0; k < lq.l.length; k++) {
-    if (!mc[lq.c[k]]) continue;
+    if (!mc[lq.c[k]] || (lq.p && !masks.sup[lq.p[k]])) continue;
     if (q !== "all" && ASR.q[lq.q[k]] !== q) continue;
     const r = rows[lq.l[k]]; for (const x of ASR_K) r.a[x] += lq[x][k];
   }
@@ -1419,6 +1420,7 @@ function topStyles(st) {
 // ---------- executive summary ----------
 const SUMMARY_KEYS = new Set(["tpc", "mix", "cat"]);
 function filterApplies(f) {
+  if (f.ent === "sup") return !!(current && current.asr && ASR && ASR.suppliers);
   if (current && current.summary) return SUMMARY_KEYS.has(f.key);
   if (current && (current.mfp || current.id === "aged-health" || current.asr || current.promo)) return f.ent === "cg";
   if (current && current.styles) return !(f.ent === "loc" || f.key === "ncv");
@@ -1479,6 +1481,46 @@ function oosAlerts() {
 // plan, weighted 70% on variance to CP and 30% on variance to LY. Where one brand is over 99% of the class group's
 // sales (location data, same period), the class group is that brand, so the brand is named with the same variance.
 const ASR_W = { cp: 0.7, ly: 0.3 }, ASR_ALERT = { watch: 0.10, high: 0.20, minShare: 0.005 }, ASR_BRAND = 0.99;
+// Class groups that are one brand: brand sales per class group from the location data, under the same filters and
+// period; a brand over 99% of a class group's sales is named for it. Returns Map(group index -> { name, share }).
+function cgBrands(G, cgSet) {
+  const bs = new Map(), mc = masks.cg;
+  const { loc, cg, brand, pt, ncv, n } = F, j = MI[PK[per].s], col = F.mets[j], sc = SCALE[j];
+  const ml = masks.loc, mb = masks.brand, mp = masks.pt, mn = masks.ncv;
+  for (let i = 0; i < n; i++) {
+    const c = cg[i]; if (!mc[c] || (cgSet && !cgSet.has(c)) || !ml[loc[i]] || !mb[brand[i]] || !mp[pt[i]] || !mn[ncv[i]]) continue;
+    const gi = G.groupOf(c); let m = bs.get(gi); if (!m) bs.set(gi, m = new Map());
+    m.set(brand[i], (m.get(brand[i]) || 0) + col[i] / sc);
+  }
+  const out = new Map();
+  for (const [gi, m] of bs) { const tot = [...m.values()].reduce((a, v) => a + v, 0); if (tot > 0) for (const [b, v] of m) if (v / tot > ASR_BRAND) out.set(gi, { name: BRANDS[b], share: v / tot }); }
+  return out;
+}
+
+// Key overtrade: class groups (MFP) trading ahead, ranked by incremental $. Three lenses: ahead of CP, ahead of LY
+// (both for the summary period), and the week's growth on LY ahead of the season-to-date growth on LY (extra $ =
+// week LY sales x the gap in growth rates; the week must be growing). Each needs 5%+ (5+ pts for the trend).
+const OT_MIN = 0.05, OT_TOP = 8;
+function keyOvertrade() {
+  if (!MF || MF_A === null) return null;
+  const view = MF_VIEWS.find(v => v.id === "cg"), G = mfGroups(view), cube = mfCube(G.groupOf, G.names.length, "all");
+  const wP = mfWeeks(per === "wk" ? "wk" : "std"), wW = mfWeeks("wk"), wS = mfWeeks("std");
+  const live = new Set(); CGS.forEach((c, i) => { if (masks.cg[i]) live.add(G.groupOf(i)); });
+  const rows = [...live].map(gi => ({ gi, p: mfVal(cube, gi, wP), w: mfVal(cube, gi, wW), s: mfVal(cube, gi, wS) }));
+  const brandOf = cgBrands(G, null);
+  const name = gi => { const b = brandOf.get(gi); return G.names[gi] + (b ? ` (${b.name})` : ""); };
+  const cp = [], ly = [], tr = [];
+  for (const r of rows) {
+    const vc = varp(r.p.s_ty, r.p.s_cp), vl = varp(r.p.s_ty, r.p.s_ly);
+    if (vc !== null && vc >= OT_MIN) cp.push({ label: name(r.gi), s: r.p.s_ty, x: r.p.s_ty - r.p.s_cp, p: vc });
+    if (vl !== null && vl >= OT_MIN) ly.push({ label: name(r.gi), s: r.p.s_ty, x: r.p.s_ty - r.p.s_ly, p: vl });
+    const gw = varp(r.w.s_ty, r.w.s_ly), gs = varp(r.s.s_ty, r.s.s_ly);
+    if (gw !== null && gs !== null && gw > 0 && gw - gs >= OT_MIN) tr.push({ label: name(r.gi), s: r.w.s_ty, x: r.w.s_ly * (gw - gs), p: gw, ps: gs });
+  }
+  const top = l => l.filter(r => r.x > 0).sort((a, b) => b.x - a.x).slice(0, OT_TOP);
+  return { cp: top(cp), ly: top(ly), tr: top(tr) };
+}
+
 function asrAlerts() {
   if (!ASR || !MF || MF_A === null) return [];
   const st = ASR.styles, sq = ASR.sq, mc = masks.cg, oos = new Map();
@@ -1492,15 +1534,7 @@ function asrAlerts() {
   for (const c of oos.keys()) { const gi = G.groupOf(c); if (!byG.has(gi)) byG.set(gi, []); byG.get(gi).push(c); }
   const rows = [...byG].map(([gi, cs]) => ({ gi, cs, w: mfVal(cube, gi, wks) }));
   const base = rows.reduce((a, r) => a + Math.max(Math.abs(r.w.s_ty), Math.abs(r.w.s_cp), Math.abs(r.w.s_ly)), 0) || 1;
-  // brand sales per class group from the location data, under the same filters and period
-  const cgSet = new Set(rows.flatMap(r => r.cs)), bs = new Map();
-  { const { loc, cg, brand, pt, ncv, n } = F, j = MI[PK[per].s], col = F.mets[j], sc = SCALE[j];
-    const ml = masks.loc, mb = masks.brand, mp = masks.pt, mn = masks.ncv;
-    for (let i = 0; i < n; i++) {
-      const c = cg[i]; if (!cgSet.has(c) || !mc[c] || !ml[loc[i]] || !mb[brand[i]] || !mp[pt[i]] || !mn[ncv[i]]) continue;
-      const gi = G.groupOf(c); let m = bs.get(gi); if (!m) bs.set(gi, m = new Map());
-      m.set(brand[i], (m.get(brand[i]) || 0) + col[i] / sc);
-    } }
+  const brandOf = cgBrands(G, new Set(rows.flatMap(r => r.cs)));
   const out = [], pct = v => nf0.format(Math.abs(v) * 100) + "%";
   for (const r of rows) {
     const { s_ty: ty, s_cp: cp, s_ly: ly } = r.w;
@@ -1519,8 +1553,7 @@ function asrAlerts() {
     const parts = [part(vc, cp, "CP"), part(vl, ly, "LY")];
     let msg = `${under ? "Underage" : "Overage"}: sales ${fmtBig(ty, "$")} are ${parts.join(", ")}; weighted ${under ? "-" : "+"}${pct(score)} (${money(impact)})${ws < 1 ? (vc === null ? " (LY only)" : " (CP only)") : ""}.`;
     const ao = div(o.oos, o.skuloc); if (ao !== null) msg += ` ASR out of stock ${fmt(ao, "pct")}.`;
-    const m = bs.get(r.gi); let brand = null;
-    if (m) { const tot = [...m.values()].reduce((a, v) => a + v, 0); if (tot > 0) for (const [b, v] of m) if (v / tot > ASR_BRAND) brand = { name: BRANDS[b], share: v / tot }; }
+    const brand = brandOf.get(r.gi) || null;
     if (brand) msg += ` ${brand.name} is ${fmt(brand.share, "pct")} of its sales, so ${brand.name} ${under ? "missed" : "beat"} forecast by the same ${pct(score)} (${money(impact)}).`;
     out.push({ sev: Math.abs(score) >= ASR_ALERT.high ? "high" : "med", dim: "Class group / brand", label: G.names[r.gi] + (brand ? ` (${brand.name})` : ""), msg, impact: Math.abs(impact), asr: 1 });
   }
@@ -1577,7 +1610,18 @@ function buildSummary() {
   // ASR under/overage alerts lead each severity band
   A.sort((a, b) => (a.sev === b.sev ? 0 : a.sev === "high" ? -1 : 1) || (b.asr || 0) - (a.asr || 0) || b.impact - a.impact);
   const O = oosAlerts();
-  return { t, T, H, A, M, O, counts: { high: A.filter(a => a.sev === "high").length, med: A.filter(a => a.sev === "med").length } };
+  const K = keyOvertrade();
+  return { t, T, H, A, M, O, K, counts: { high: A.filter(a => a.sev === "high").length, med: A.filter(a => a.sev === "med").length } };
+}
+
+function otHtml(K) {
+  const perL = per === "wk" ? "the week" : "season to date";
+  const tbl = (title, rows, hdr, cellP) => `<div class="mini"><h4>${title}</h4>${rows.length ? `<table class="t sm"><thead><tr><th class="first">Class group (brand)</th><th>Sales $</th><th>Extra $</th>${hdr}</tr></thead><tbody>${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td><td>${fmtBig(r.s, "$")}</td><td class="pos">${money(r.x)}</td>${cellP(r)}</tr>`).join("")}</tbody></table>` : `<p class="note">None for this selection.</p>`}</div>`;
+  return `<section class="card"><div class="toolbar"><h2>Key overtrade</h2><span class="note">Positive opportunities: class groups trading ahead, ranked by extra $</span></div>
+    <div class="minis ot">${tbl(`Ahead of CP · ${perL}`, K.cp, "<th>vs CP</th>", r => `<td class="pos">${fmt(r.p, "pct")}</td>`)}
+    ${tbl(`Ahead of LY · ${perL}`, K.ly, "<th>vs LY</th>", r => `<td class="pos">${fmt(r.p, "pct")}</td>`)}
+    ${tbl("Week growth ahead of season trend", K.tr, "<th>Week vs LY</th><th>STD vs LY</th>", r => `<td class="pos">${fmt(r.p, "pct")}</td><td>${fmt(r.ps, "pct")}</td>`)}</div>
+    <p class="note" style="padding:0 12px 12px">From the MFP extract at class group level, for the selected TPC, mix and category. Ahead of CP and ahead of LY list class groups 5%+ ahead, by sales $ over CP or LY. Week growth ahead of season trend lists class groups growing on LY this week by 5+ pts more than their season-to-date growth on LY; extra $ is this week's LY sales times that gap. A brand is named where it is over 99% of the class group's sales. Top ${OT_TOP} of each.</p></section>`;
 }
 
 function renderSummary(page, st, main) {
@@ -1599,6 +1643,7 @@ function renderSummary(page, st, main) {
         <p class="note">ASR alerts use the ASR extract: out of stock % is OOS count over sku/loc count, across the selected TPC, mix and category. Quintiles A and B are flagged over 5%, and C, D, E and NA (no quintile) over 7%. Product types (looked up from the style data by style number) and B&M stores and online are flagged over 7%, largest number of out of stock sku/locs over the limit first.</p>` : ""}</div>
     </div>
   </section>
+  ${D.K ? otHtml(D.K) : ""}
   ${["Location", "Product type", "Brand"].map(k => `<section class="card"><div class="toolbar"><h2>${k} performance</h2><span class="note">Top and bottom 5 by sales $ variance to LY${k === "Location" ? " (stores and online)" : ""}</span></div><div class="minis">${mini("Biggest gains", D.M[k].up)}${mini("Biggest declines", D.M[k].down)}</div></section>`).join("")}`;
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
@@ -2002,6 +2047,10 @@ function exportExcel() {
     rows.push([C("Highlights", "txt", "sec")]); D.H.forEach(h => rows.push([C(h)])); rows.push([]);
     rows.push([C("Alerts", "txt", "sec")], ["Severity", "Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
     D.A.forEach(a => rows.push([C(a.sev === "high" ? "High" : "Watch", "txt", a.sev), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]);
+    if (D.K) for (const [nm, l, k] of [["Key overtrade: ahead of CP", D.K.cp, "vs CP"], ["Key overtrade: ahead of LY", D.K.ly, "vs LY"], ["Key overtrade: week growth ahead of season trend", D.K.tr, "Week vs LY"]]) {
+      rows.push([C(nm, "txt", "sec")], ["Class group (brand)", "Sales $", "Extra $", k, ...(l === D.K.tr ? ["STD vs LY"] : [])].map(h => C(h, "txt", "h")));
+      l.forEach(r => rows.push([C(r.label, "txt", "body"), C(r.s, "$"), C(r.x, "$"), C(r.p, "pct"), ...(l === D.K.tr ? [C(r.ps, "pct")] : [])])); rows.push([]);
+    }
     if (ASR) { rows.push([C("ASR alerts (out of stock)", "txt", "sec")], ["Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
       D.O.forEach(a => rows.push([C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]); }
     for (const k of ["Location", "Product type", "Brand"]) for (const [nm, rs] of [["Biggest gains", D.M[k].up], ["Biggest declines", D.M[k].down]]) {
@@ -2452,7 +2501,7 @@ async function boot() {
     const [sRaw, mRaw, aRaw] = await Promise.all([gunzip(STYLE_B64), MF && MFP_B64 ? gunzip(MFP_B64) : null, ASR_B64 ? gunzip(ASR_B64) : null]);
     S = JSON.parse(new TextDecoder().decode(sRaw));
     if (mRaw) MFD = decodeMFP(mRaw);
-    if (aRaw) ASR = JSON.parse(new TextDecoder().decode(aRaw));
+    if (aRaw) { ASR = JSON.parse(new TextDecoder().decode(aRaw)); if (ASR.suppliers) ENT_SIZE.sup = ASR.suppliers.length; }
     FACT_B64 = STYLE_B64 = MFP_B64 = ASR_B64 = ""; // free the packed copies
     const pl = periodLabel();
     if (pl) { $("#period").textContent = pl; $("#period").hidden = false; }

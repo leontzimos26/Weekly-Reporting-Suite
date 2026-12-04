@@ -309,6 +309,18 @@ def build(args):
         supl = sorted(set(sup))
         asr["suppliers"] = supl
         asr["styles"]["sup"] = [supl.index(s) for s in sup]
+        # product type from the style data (the ASR extract has none); -1 = style not in the style data
+        spt = sty.assign(_k=sty["Style"].astype("int64").astype(str)).groupby("_k")["pt"].first().reindex(codes)
+        pt_ix = {v: i for i, v in enumerate(pts)}
+        asr["styles"]["pt"] = [pt_ix.get(v, -1) if isinstance(v, str) else -1 for v in spt]
+        # store view by supplier too, so the ASR supplier filter applies to it: location x class group x quintile x supplier
+        from mfp import ASR_COLS
+        keys = [k for k, _ in ASR_COLS]
+        s_sup = dict(zip(asr["styles"]["code"], asr["styles"]["sup"]))
+        l_ix = {l: i for i, l in enumerate(asr["locs"]["id"])}
+        lq = _a.assign(sp=_a["style"].map(s_sup)).groupby(["loc", "ci", "qi", "sp"])[keys].sum().reset_index()
+        asr["lq"] = {"l": lq["loc"].map(l_ix).tolist(), "c": lq["ci"].astype(int).tolist(), "q": lq["qi"].tolist(), "p": lq["sp"].astype(int).tolist(),
+                     **{k: (np.round(lq[k].to_numpy(), 1).tolist() if k in ("sohr", "f13") else lq[k].to_numpy().astype(int).tolist()) for k in keys}}
         asr_gz = gzip.compress(json.dumps(asr, separators=(",", ":")).encode(), 9, mtime=0)
         print(f"asr: {len(asr['styles']['code']):,} styles, {len(asr['sq']['s']):,} style x quintile rows")
 

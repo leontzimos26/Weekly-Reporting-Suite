@@ -98,6 +98,49 @@ test("executive summary explains class group / brand alerts", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("executive summary lists ASR out of stock alerts by quintile, product type and location", async () => {
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  const txt = await page.$$eval(".alerts", es => es.map(e => e.innerText).join("\n"));
+  assert.match(txt, /ASR alerts/);
+  assert.match(txt, /Quintiles A and B are flagged over 5%/);
+  const items = await page.$$eval(".alerts li", ls => ls.map(l => l.innerText).filter(x => x.startsWith("OOS")));
+  for (const x of items) {
+    const m = x.match(/(Quintile|Product type|Location)\s+(.+?)\s*:\s*([\d.]+)% out of stock .* over the ([\d.]+)% limit/);
+    assert.ok(m, x); assert.ok(+m[3] > +m[4], x);
+    if (m[1] === "Quintile") assert.equal(+m[4], ["A", "B"].includes(m[2]) ? 5 : 7, x);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("executive summary shows Key overtrade ranked by extra dollars", async () => {
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  const txt = await page.$$eval("section.card", cs => cs.map(c => c.innerText).find(x => x.startsWith("Key overtrade")) || "");
+  assert.match(txt, /Ahead of CP/); assert.match(txt, /Ahead of LY/); assert.match(txt, /Week growth ahead of season trend/);
+  assert.doesNotMatch(txt, /NaN|undefined|Infinity/);
+  const extra = await page.$$eval(".ot table", ts => ts.map(t => [...t.querySelectorAll("tbody tr")].map(r => r.cells[2].textContent)));
+  const num = s => { const m = s.replace(/[+$,]/g, "").match(/([\d.]+)([km]?)/); return m ? +m[1] * ({ k: 1e3, m: 1e6 }[m[2]] || 1) : NaN; };
+  for (const col of extra) for (let i = 1; i < col.length; i++) assert.ok(num(col[i - 1]) >= num(col[i]), "ranked by extra $");
+  assert.deepEqual(errors, []);
+});
+
+test("ASR tab has a supplier filter that narrows every ASR table", async () => {
+  await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(400);
+  const kpi = () => page.$eval(".kpis", e => e.innerText);
+  const before = await kpi();
+  await page.click('.fbtn[data-f="sup"]'); await page.waitForSelector("#popList li");
+  await page.hover("#popList li:nth-child(1)"); const sup = await page.$eval("#popList li:nth-child(1) .only", b => b.dataset.only);
+  await page.click("#popList li:nth-child(1) .only"); await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+  assert.notEqual(await kpi(), before, "totals follow the supplier filter");
+  const sups = await page.$$eval("table.asr", ts => { const t = ts.find(x => x.querySelector("th.first")?.textContent === "Supplier"); return t ? [...t.querySelectorAll("tbody tr:not(.total) td.first")].map(td => td.textContent) : []; });
+  assert.deepEqual(sups, [sup]);
+  // the supplier filter is only on the ASR tab
+  await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(300);
+  assert.equal(await page.$('.fbtn[data-f="sup"]'), null);
+  await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(300);
+  await page.click("#resetAll"); await page.waitForTimeout(300);
+  assert.deepEqual(errors, []);
+});
+
 test("Excel exports are real workbooks", async () => {
   for (const id of ["summary", "merchandise", "asr", "category"]) {
     await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);

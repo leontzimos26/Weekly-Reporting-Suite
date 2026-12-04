@@ -184,8 +184,7 @@ def read_asr(path, cgs):
     locs = out.groupby("loc").agg(name=("locname", "first")).reset_index()
     l_ix = {l: i for i, l in enumerate(locs["loc"])}
     out["tpc"] = out["ci"].map(lambda i: cgs[int(i)]["tpc"])
-    tpcs = sorted(out["tpc"].unique())
-    lq = out.groupby(["loc", "tpc", "qi"])[keys].sum().reset_index()
+    lq = out.groupby(["loc", "ci", "qi"])[keys].sum().reset_index()
     def pack(frame):
         d = {}
         for k in keys:
@@ -196,5 +195,5 @@ def read_asr(path, cgs):
            "styles": {"code": styles["style"].tolist(), "desc": styles["desc"].tolist(), "cg": styles["ci"].astype(int).tolist()},
            "sq": {"s": sq["style"].map(s_ix).tolist(), "q": sq["qi"].tolist(), **pack(sq)},
            "locs": {"id": locs["loc"].tolist(), "name": locs["name"].tolist()},
-           "tpcs": tpcs, "lq": {"l": lq["loc"].map(l_ix).tolist(), "t": lq["tpc"].map({t: i for i, t in enumerate(tpcs)}).tolist(), "q": lq["qi"].tolist(), **pack(lq)}}
+           "lq": {"l": lq["loc"].map(l_ix).tolist(), "c": lq["ci"].astype(int).tolist(), "q": lq["qi"].tolist(), **pack(lq)}}
     return cgs, asr, out

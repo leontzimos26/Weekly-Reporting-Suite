@@ -302,6 +302,7 @@ const FILTERS = [
   { key: "price", label: "Full price / clearance", group: "Product", ent: "colour", get: i => priceStatus(COLOURS[i]) },
   { key: "colour", label: "NCV colour", group: "Product", ent: "colour", get: i => COLOURS[i] },
   { key: "ncv", label: "NCV cycle", group: "Product", ent: "ncv", get: i => NCVS[i].name },
+  { key: "sup", label: "Supplier", group: "Product", ent: "sup", get: i => ASR.suppliers[i] }, // ASR tab only: supplier from the style data
 ];
 function priceStatus(colour) { return colour === "No NCV" ? "Full price" : "Clearance"; }
 const ENT_SIZE = { cg: CGS.length, loc: LOCS.length, brand: BRANDS.length, pt: PTS.length, colour: COLOURS.length, ncv: NCVS.length };
@@ -336,7 +337,7 @@ function rebuildMasks() {
   masksBySig.set(sig, masks);
 }
 function buildMasks() {
-  masks = { cg: entityMask("cg"), loc: entityMask("loc"), brand: entityMask("brand"), pt: entityMask("pt"), colour: entityMask("colour"), ncvOnly: entityMask("ncv") };
+  masks = { cg: entityMask("cg"), loc: entityMask("loc"), brand: entityMask("brand"), pt: entityMask("pt"), colour: entityMask("colour"), ncvOnly: entityMask("ncv"), sup: entityMask("sup") };
   const nm = new Uint8Array(NCVS.length);
   for (let i = 0; i < NCVS.length; i++) nm[i] = masks.ncvOnly[i] && masks.colour[NCVS[i].colour] ? 1 : 0;
   masks.ncv = nm;
@@ -823,7 +824,7 @@ function asrStdRate(code) {
 function asrStyles() {
   const st = ASR.styles, sq = ASR.sq, n = st.code.length, acc = Array.from({ length: n }, () => null);
   for (let k = 0; k < sq.s.length; k++) {
-    const s = sq.s[k]; if (!masks.cg[st.cg[s]]) continue;
+    const s = sq.s[k]; if (!masks.cg[st.cg[s]] || (st.sup && !masks.sup[st.sup[s]])) continue;
     if (asrQ !== "all" && ASR.q[sq.q[k]] !== asrQ) continue;
     const o = acc[s] || (acc[s] = { ...asrZero(), qs: new Set() });
     for (const x of ASR_K) o[x] += sq[x][k]; o.qs.add(ASR.q[sq.q[k]]);
@@ -835,7 +836,7 @@ function asrStyles() {
 function asrByQuintile() {
   const st = ASR.styles, sq = ASR.sq, rows = ASR.q.map(q => ({ label: q, a: asrZero(), styles: new Set() }));
   for (let k = 0; k < sq.s.length; k++) {
-    if (!masks.cg[st.cg[sq.s[k]]]) continue;
+    if (!masks.cg[st.cg[sq.s[k]]] || (st.sup && !masks.sup[st.sup[sq.s[k]]])) continue;
     const r = rows[sq.q[k]]; for (const x of ASR_K) r.a[x] += sq[x][k]; r.styles.add(sq.s[k]);
   }
   return rows.filter(r => r.a.skuloc || r.a.sohu || r.a.s13);
@@ -843,7 +844,7 @@ function asrByQuintile() {
 function asrByLoc(q = asrQ) {
   const lq = ASR.lq, mc = masks.cg, rows = ASR.locs.name.map((n, i) => ({ label: n + " (" + ASR.locs.id[i] + ")", id: ASR.locs.id[i], a: asrZero() }));
   for (let k = 0; k < lq.l.length; k++) {
-    if (!mc[lq.c[k]]) continue;
+    if (!mc[lq.c[k]] || (lq.p && !masks.sup[lq.p[k]])) continue;
     if (q !== "all" && ASR.q[lq.q[k]] !== q) continue;
     const r = rows[lq.l[k]]; for (const x of ASR_K) r.a[x] += lq[x][k];
   }
@@ -1419,6 +1420,7 @@ function topStyles(st) {
 // ---------- executive summary ----------
 const SUMMARY_KEYS = new Set(["tpc", "mix", "cat"]);
 function filterApplies(f) {
+  if (f.ent === "sup") return !!(current && current.asr && ASR && ASR.suppliers);
   if (current && current.summary) return SUMMARY_KEYS.has(f.key);
   if (current && (current.mfp || current.id === "aged-health" || current.asr || current.promo)) return f.ent === "cg";
   if (current && current.styles) return !(f.ent === "loc" || f.key === "ncv");
@@ -2499,7 +2501,7 @@ async function boot() {
     const [sRaw, mRaw, aRaw] = await Promise.all([gunzip(STYLE_B64), MF && MFP_B64 ? gunzip(MFP_B64) : null, ASR_B64 ? gunzip(ASR_B64) : null]);
     S = JSON.parse(new TextDecoder().decode(sRaw));
     if (mRaw) MFD = decodeMFP(mRaw);
-    if (aRaw) ASR = JSON.parse(new TextDecoder().decode(aRaw));
+    if (aRaw) { ASR = JSON.parse(new TextDecoder().decode(aRaw)); if (ASR.suppliers) ENT_SIZE.sup = ASR.suppliers.length; }
     FACT_B64 = STYLE_B64 = MFP_B64 = ASR_B64 = ""; // free the packed copies
     const pl = periodLabel();
     if (pl) { $("#period").textContent = pl; $("#period").hidden = false; }

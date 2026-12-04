@@ -100,6 +100,24 @@ test("executive summary shows Key overtrade ranked by extra dollars", async () =
   assert.deepEqual(errors, []);
 });
 
+test("ASR tab has a supplier filter that narrows every ASR table", async () => {
+  await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(400);
+  const kpi = () => page.$eval(".kpis", e => e.innerText);
+  const before = await kpi();
+  await page.click('.fbtn[data-f="sup"]'); await page.waitForSelector("#popList li");
+  await page.hover("#popList li:nth-child(1)"); const sup = await page.$eval("#popList li:nth-child(1) .only", b => b.dataset.only);
+  await page.click("#popList li:nth-child(1) .only"); await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+  assert.notEqual(await kpi(), before, "totals follow the supplier filter");
+  const sups = await page.$$eval("table.asr", ts => { const t = ts.find(x => x.querySelector("th.first")?.textContent === "Supplier"); return t ? [...t.querySelectorAll("tbody tr:not(.total) td.first")].map(td => td.textContent) : []; });
+  assert.deepEqual(sups, [sup]);
+  // the supplier filter is only on the ASR tab
+  await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(300);
+  assert.equal(await page.$('.fbtn[data-f="sup"]'), null);
+  await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(300);
+  await page.click("#resetAll"); await page.waitForTimeout(300);
+  assert.deepEqual(errors, []);
+});
+
 test("Excel exports are real workbooks", async () => {
   for (const id of ["summary", "merchandise", "asr", "category"]) {
     await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);

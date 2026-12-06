@@ -41,6 +41,9 @@ test("table views and toggles", async () => {
   await page.click('#tabs a[href="#merchandise"]');
   await page.click('[data-brands="1"]'); await page.waitForTimeout(300);
   assert.match(await mainText(), /Brand [A-L]/, "brands listed under class groups");
+  // a class group with only one brand doesn't list it: every run of brand rows has at least two
+  const runs = await page.$$eval("#main tbody tr", trs => { const out = []; let n = 0; for (const tr of trs) { if (tr.classList.contains("brand")) n++; else { if (n) out.push(n); n = 0; } } if (n) out.push(n); return out; });
+  assert.ok(runs.length && runs.every(n => n > 1), runs.join(","));
   for (const id of ["product-type", "brand", "location", "ncv"]) {
     await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);
     assert.match(await mainText(), /% of stock/, `${id} has the stock to sales columns`);
@@ -232,7 +235,48 @@ test("Excel exports are real workbooks", async () => {
     const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
     const buf = readFileSync(await d.path());
     assert.ok(isXlsx(buf), `${id} export is not an .xlsx`);
+    assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_[^_]+_Apparel\.xlsx$/, d.suggestedFilename());
   }
+});
+
+test("Excel export name: Weekly Trade WkNN_tab_TPC_mix_category", async () => {
+  const pick = async (key, nth) => {
+    await page.click(`.fbtn[data-f="${key}"]`); await page.waitForSelector("#popList li");
+    await page.hover(`#popList li:nth-child(${nth})`); const v = await page.$eval(`#popList li:nth-child(${nth}) .only`, b => b.dataset.only);
+    await page.click(`#popList li:nth-child(${nth}) .only`); await page.keyboard.press("Escape"); await page.waitForTimeout(300); return v;
+  };
+  const clean = s => s.replace(/[\\/:*?"<>|_]+/g, " ").replace(/\s+/g, " ").trim();
+  await page.click('#tabs a[href="#category"]'); await page.waitForTimeout(300);
+  const tpc = await pick("tpc", 1), mix = await pick("mix", 1), cat = await pick("cat", 1);
+  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  assert.equal(d.suggestedFilename(), `Weekly Trade Wk18_Category report_${clean(tpc)}_${clean(mix)}_${clean(cat)}.xlsx`);
+  await page.click("#resetAll"); await page.waitForTimeout(300);
+});
+
+test("Excel exports style the label column like the rest of its row (fill, border, bold) on every page", async () => {
+  const pages = await page.$$eval("#tabs a", as => as.map(a => a.getAttribute("href").slice(1)));
+  let checked = 0;
+  for (const id of pages) {
+    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);
+    if (id === "summary" || !(await page.$("#xls"))) continue; // the summary's alert rows colour the severity cell on purpose
+    const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+    const s = readFileSync(await d.path()).toString("latin1");
+    const xfs = [...s.slice(s.indexOf("<cellXfs")).matchAll(/<xf [^>]*fontId="(\d+)" fillId="(\d+)" borderId="(\d+)"/g)].map(m => m.slice(1, 4).join("/"));
+    const sheet = s.slice(s.indexOf("<sheetData>"), s.indexOf("</sheetData>"));
+    for (const row of sheet.match(/<row [^>]*>.*?<\/row>/g) || []) {
+      const st = [...row.matchAll(/<c r="([A-Z]+)\d+" s="(\d+)"/g)].map(m => [m[1], xfs[+m[2]]]);
+      if (st.length < 3 || st[0][0] !== "A" || st[1][0] !== "B") continue;
+      assert.equal(st[0][1].split("/")[1], st[1][1].split("/")[1], `${id}: label fill differs from its row`);
+      checked++;
+    }
+    assert.doesNotMatch(sheet, /<t xml:space="preserve"> /, `${id}: a label keeps its leading spaces instead of an indent`);
+  }
+  assert.ok(checked > 100, `only ${checked} rows checked`);
+  // WSSI: actualised weeks are shaded and the period rows styled, as on screen
+  await page.click('#tabs a[href="#wssi"]'); await page.waitForTimeout(300);
+  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const s = readFileSync(await d.path()).toString("latin1");
+  assert.match(s, /<i\/>/); assert.match(s, /FFF3F5F6/);
 });
 
 test("executive email builds with sections in the agreed order", async () => {
@@ -367,9 +411,18 @@ test("a wide table's left-right scrollbar stays at the bottom of the window", as
   await p.close();
 });
 
-test("WSSI: quarter, season to date, balance to achieve and LFL totals under the Year row", async () => {
+test("WSSI: quarter, season to date, balance to achieve and LFL totals placed inline", async () => {
   await page.click('#tabs a[href="#wssi"]'); await page.waitForTimeout(500);
   const labels = await page.$$eval("#main table.wssi tbody tr.wsum td.first", t => t.map(x => x.textContent));
+  const all = await page.$$eval("#main table.wssi tbody tr td.first", t => t.map(x => x.textContent.trim()));
+  const at = re => all.findIndex(l => re.test(l));
+  // season to date and balance to achieve straight after the as-at week
+  assert.ok(/as at$/.test(all[at(/^Season to date/) - 1]) && at(/^Balance to achieve/) === at(/^Season to date/) + 1, all.join(" / "));
+  // each quarter after its last week or month; Winter LFL, then the Winter total, then Year LFL
+  // (the fixture's quarters end mid-month, so a quarter follows its last week; real quarters end on a month total)
+  for (let i = 0; i < all.length; i++) if (/^Qtr \d /.test(all[i])) assert.match(all[i - 1], / total$|^\w+ Wk\d+/, all[i]);
+  const wt = all.findIndex(l => /^Winter .* total$/.test(l));
+  assert.ok(wt > 0 && /^Winter LFL/.test(all[wt - 1]) && /^Year LFL/.test(all[wt + 1]), all.slice(wt - 2, wt + 2).join(" / "));
   assert.ok(labels.some(l => /^Qtr 1 /.test(l)) && labels.some(l => /^Qtr 4 /.test(l)), labels.join(" / "));
   assert.ok(labels.some(l => l.startsWith("Season to date")) && labels.some(l => l.startsWith("Balance to achieve")), labels.join(" / "));
   assert.ok(labels.some(l => l.startsWith("Winter LFL")) && labels.some(l => l.startsWith("Year LFL")), labels.join(" / "));

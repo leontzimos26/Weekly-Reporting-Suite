@@ -169,7 +169,7 @@ test("executive summary: headline tiles first, DJs closure line in the Headlines
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
   assert.equal(await page.$eval("#main > *", e => e.className), "kpis");
   const [heads, hl] = await page.$$eval(".sumgrid .hl ul", u => u.map(e => e.innerText));
-  assert.match(heads, /DJs closure stores \(\d+\): sales \$/);
+  assert.match(heads, /DJs store performance vs LY this week: closing locations \(\d+ stores, 2026 closures\) \$[^;]+; shared DJ locations \(\d+ stores\)[^;]+; other locations \(\d+ stores\)/);
   assert.doesNotMatch(heads, /NaN|undefined|Infinity/);
   assert.doesNotMatch(hl, /NaN|undefined|Infinity/);
   assert.deepEqual(errors, []);

@@ -1267,7 +1267,8 @@ function mfSummaryHtml() {
     `Closing stock at cost ${fmtBig(w.st_ty, "$")}, ${pctTxt(varp(w.st_ty, w["st_" + X]))} to ${XN} and ${pctTxt(varp(w.st_ty, w.st_ly))} to LY.`,
   ];
   const dj = djsPerf();
-  if (dj) H.push(`DJs closure stores (${dj.n}): sales ${fmtBig(dj.C.s, "$")} this week, ${pctTxt(dj.C.vp)} vs LY against ${pctTxt(dj.R.vp)} for the other B&M stores (${pts(dif(dj.C.vp, dj.R.vp))}) and ${pctTxt(dj.N.vp)} for all B&M stores. Season to date ${pctTxt(dj.Ch.vp)} vs ${pctTxt(dj.Rh.vp)} for the other stores (${pts(dif(dj.Ch.vp, dj.Rh.vp))}).`);
+  if (dj) { const g = (k, x = "") => `(${dj[k].n} stores${x}) ${fmtBig(dj[k].w.s, "$")}, ${pctTxt(dj[k].w.vp)}`;
+    H.push(`DJs store performance vs LY this week: closing locations ${g("C", ", 2026 closures")}; shared DJ locations ${g("S")}; other locations ${g("O")}. Season to date: closing ${pctTxt(dj.C.h.vp)}, shared ${pctTxt(dj.S.h.vp)}, other ${pctTxt(dj.O.h.vp)}.`); }
   // categories furthest from forecast this week
   const cv = MF_VIEWS[0], G = mfGroups(cv), cc = mfCube(G.groupOf, G.names.length, "all");
   const cats = G.names.map((n, g) => ({ n, o: mfVal(cc, g, mfWeeks("wk")) })).filter(x => x.o["s_" + X] > 0).map(x => ({ ...x, v: x.o.s_ty - x.o["s_" + X] }));
@@ -1674,16 +1675,24 @@ function newBrands(rows) {
   if (fast.length) s += ` Fastest selling: ${fast.map(r => `${r.label} (${fmt(r.p.st, "pct")} sell-thru${vsF(r)})`).join(", ")}.`;
   return s;
 }
-// DJs closure stores vs the other B&M stores and all B&M stores, for the period and season to date
+// DJs: B&M stores split by the Store Index's David Jones flag. Closing = "2026 Closure", shared = "DJs Store",
+// other = the rest of the B&M stores. For the week and season to date.
+const DJ_SHARED = "DJs Store";
 function djsPerf() {
-  const cl = LOCS.map(l => l.dj === DJ_CLOSE), bm = LOCS.map(l => l.type === "BNM STORES");
-  if (!cl.some(Boolean)) return null;
-  const keep = masks, notCl = bm.map((b, i) => b && !cl[i]);
+  const bm = LOCS.map(l => l.type === "BNM STORES");
+  const G = { C: LOCS.map(l => l.dj === DJ_CLOSE), S: LOCS.map(l => l.dj === DJ_SHARED), O: LOCS.map((l, i) => bm[i] && l.dj !== DJ_CLOSE && l.dj !== DJ_SHARED) };
+  if (!G.C.some(Boolean)) return null;
+  const keep = masks;
   const run = locOk => { masks = { ...keep, loc: Uint8Array.from(keep.loc, (m, i) => m && locOk[i] ? 1 : 0) }; try { return aggregate({ dim: "loc" }, SUM_LOC); } finally { masks = keep; } };
-  const C = run(cl), N = run(bm), Rr = run(notCl);
-  const n = C.rows.length; if (!n) return null;
-  const out = { n }, kp = per;
-  try { per = "wk"; Object.assign(out, { C: perf(C.total), N: perf(N.total), R: perf(Rr.total) }); per = "htd"; Object.assign(out, { Ch: perf(C.total), Rh: perf(Rr.total) }); } finally { per = kp; }
+  const A = Object.fromEntries(Object.entries(G).map(([k, ok]) => [k, run(ok)]));
+  if (!A.C.rows.length) return null;
+  const out = {}, kp = per;
+  try {
+    for (const k of Object.keys(A)) {
+      per = "wk"; const w = perf(A[k].total); per = "htd"; const h = perf(A[k].total);
+      out[k] = { n: A[k].rows.length, w, h };
+    }
+  } finally { per = kp; }
   return out;
 }
 function buildSummary() {
@@ -1954,13 +1963,14 @@ function emailDjs() {
   if (!cl.some(Boolean)) return null;
   const keep = masks;
   const run = (locOk, page, view) => { masks = { ...keep, loc: Uint8Array.from(keep.loc, (m, i) => m && locOk[i] ? 1 : 0) }; try { return aggregate(page, view); } finally { masks = keep; } };
-  const notCl = bm.map((b, i) => b && !cl[i]);
-  const C = run(cl, { dim: "loc" }, SUM_LOC), N = run(bm, { dim: "loc" }, SUM_LOC), R = run(notCl, { dim: "loc" }, SUM_LOC);
-  const Ct = perf(C.total), Nt = perf(N.total), Rt = perf(R.total);
-  const keepPer = per; per = "htd"; const Ch = perf(C.total), Nh = perf(N.total), Rh = perf(R.total); per = keepPer;
+  // other = B&M stores that are neither closing nor shared DJ locations
+  const sh = LOCS.map(l => l.dj === DJ_SHARED), oth = bm.map((b, i) => b && !cl[i] && !sh[i]);
+  const C = run(cl, { dim: "loc" }, SUM_LOC), N = run(bm, { dim: "loc" }, SUM_LOC), R = run(oth, { dim: "loc" }, SUM_LOC), Sh = run(sh, { dim: "loc" }, SUM_LOC);
+  const Ct = perf(C.total), Nt = perf(N.total), Rt = perf(R.total), St = perf(Sh.total);
+  const keepPer = per; per = "htd"; const Ch = perf(C.total), Nh = perf(N.total), Rh = perf(R.total), Shh = perf(Sh.total); per = keepPer;
   const sRows = C.rows.map(r => ({ label: r.label, p: perf(r.a) })).sort((a, b) => b.p.s - a.p.s);
   const simg = tablePng(`DJs combat plan: stores near 2026 David Jones closures`, [{ label: "Store" }, ...PERF_COLS],
-    [...sRows.map(r => ({ cells: perfCells(r.label, r.p) })), { kind: "sub", cells: perfCells("Closure stores", Ct) }, { kind: "sub", cells: perfCells("Other B&M stores", Rt) }, { kind: "total", cells: perfCells("All B&M stores (national)", Nt) }]);
+    [...sRows.map(r => ({ cells: perfCells(r.label, r.p) })), { kind: "sub", cells: perfCells("Closing locations (2026 closures)", Ct) }, ...(Sh.rows.length ? [{ kind: "sub", cells: perfCells("Shared DJ locations", St) }] : []), { kind: "sub", cells: perfCells("Other locations", Rt) }, { kind: "total", cells: perfCells("All B&M stores (national)", Nt) }]);
   // class groups: growth in closure stores vs their national (all B&M) growth
   const cgView = { lookup: () => null, names: () => CGS.map(c => c.desc) };
   // season to date: steadier than one week, and it covers the period since the closures were announced
@@ -1976,7 +1986,7 @@ function emailDjs() {
   } finally { per = kp; }
   const cimg = cgs.length ? tablePng("Class groups beating their national trend in closure stores (season to date)", [{ label: "Class group" }, { label: "Closure sales" }, { label: "Closure vs LY" }, { label: "National vs LY" }, { label: "Gap" }, { label: "Gain above trend" }, { label: "Share of national" }, { label: "Share LY" }],
     cgs.map(x => ({ cells: [{ text: `${CGS[x.r.g].desc} (${CGS[x.r.g].id})` }, cellV(x.p.s, "$"), pc(x.p.vp), pc(x.n.vp), ptc(x.gap), { text: money(x.gain), tone: "pos" }, cellV(x.share, "pct"), cellV(x.shly, "pct")] }))) : null;
-  const c = [`The ${sRows.length} closure stores traded ${fmtBig(Ct.s, "$")} this week, ${pctTxt(Ct.vp)} vs LY against ${pctTxt(Rt.vp)} for the other B&M stores (${pts(dif(Ct.vp, Rt.vp))}) and ${pctTxt(Nt.vp)} nationally. Season to date they are ${pctTxt(Ch.vp)} vs ${pctTxt(Rh.vp)} for the other stores (${pts(dif(Ch.vp, Rh.vp))}).`];
+  const c = [`The ${sRows.length} closing locations traded ${fmtBig(Ct.s, "$")} this week, ${pctTxt(Ct.vp)} vs LY against ${Sh.rows.length ? `${pctTxt(St.vp)} for the ${Sh.rows.length} shared DJ locations, ` : ""}${pctTxt(Rt.vp)} for the other locations (${pts(dif(Ct.vp, Rt.vp))}) and ${pctTxt(Nt.vp)} for all B&M stores. Season to date they are ${pctTxt(Ch.vp)} vs ${Sh.rows.length ? `${pctTxt(Shh.vp)} shared and ` : ""}${pctTxt(Rh.vp)} for the other locations (${pts(dif(Ch.vp, Rh.vp))}).`];
   const cs = sRows.filter(r => r.p.vp !== null).sort((a, b) => b.p.vp - a.p.vp);
   if (cs.length > 1) c.push(`Strongest closure store: ${cs[0].label} (${pctTxt(cs[0].p.vp)}); softest: ${cs[cs.length - 1].label} (${pctTxt(cs[cs.length - 1].p.vp)}).`);
   if (cgs.length) { const g$ = cgs.reduce((a, x) => a + x.gain, 0);

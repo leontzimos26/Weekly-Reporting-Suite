@@ -269,9 +269,8 @@ test("a wide table's left-right scrollbar stays at the bottom of the window", as
   await p.waitForFunction(() => getComputedStyle(document.getElementById("hbar")).display === "block", null, { timeout: 5000 })
     .catch(async () => assert.fail("pinned bar not shown: " + await p.evaluate(() => { const s = [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2); const r = s.getBoundingClientRect(); return JSON.stringify({ top: r.top, bottom: r.bottom, vh: innerHeight, sw: s.scrollWidth, cw: s.clientWidth }); })));
   await p.$eval("#hbar", b => { b.scrollLeft = 150; });
-  await p.waitForTimeout(200);
-  const left = await p.evaluate(() => [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2).scrollLeft);
-  assert.ok(left > 100, "scrolling the bar scrolls the table");
+  await p.waitForFunction(() => [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2).scrollLeft > 100, null, { timeout: 5000 })
+    .catch(async () => assert.fail("scrolling the bar didn't scroll the table: " + await p.evaluate(() => { const b = document.getElementById("hbar"), s = [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2); return JSON.stringify({ bar: [b.scrollLeft, b.scrollWidth, b.clientWidth], table: [s.scrollLeft, s.scrollWidth, s.clientWidth] }); })));
   // once the table's own scrollbar is on screen the floating one goes away
   await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await p.waitForFunction(() => getComputedStyle(document.getElementById("hbar")).display === "none", null, { timeout: 5000 });

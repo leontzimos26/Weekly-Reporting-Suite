@@ -2375,7 +2375,7 @@ function wireMore() {
 }
 // Floating horizontal scrollbar: when a table is wider than its box and the box's bottom edge (with its own
 // scrollbar) is below the window, show a scrollbar fixed to the bottom of the window that scrolls that table.
-const HBAR = { el: null, inner: null, target: null, sync: false, queued: false };
+const HBAR = { el: null, inner: null, target: null, queued: false };
 function hbarUpdate() {
   HBAR.queued = false;
   const bar = HBAR.el; if (!bar) return;
@@ -2396,20 +2396,21 @@ function hbarUpdate() {
   bar.style.width = Math.max(0, Math.min(r.right, vw) - Math.max(0, r.left)) + "px";
   HBAR.inner.style.width = (best.scrollWidth - (best.clientWidth - bar.clientWidth)) + "px";
   HBAR.target = best;
-  if (Math.abs(bar.scrollLeft - best.scrollLeft) > 1) { HBAR.sync = true; bar.scrollLeft = best.scrollLeft; }
+  if (Math.abs(bar.scrollLeft - best.scrollLeft) > 1) bar.scrollLeft = best.scrollLeft;
 }
 const hbarQueue = () => { if (!HBAR.queued) { HBAR.queued = true; setTimeout(hbarUpdate, 16); } };
 function hbarInit() {
   HBAR.el = document.getElementById("hbar"); if (!HBAR.el) return;
   HBAR.inner = HBAR.el.firstElementChild;
+  // each side follows the other only when they differ, so the two never chase each other
   HBAR.el.addEventListener("scroll", () => {
-    if (HBAR.sync) { HBAR.sync = false; return; }
-    if (HBAR.target) HBAR.target.scrollLeft = HBAR.el.scrollLeft;
+    const t = HBAR.target;
+    if (t && Math.abs(t.scrollLeft - HBAR.el.scrollLeft) > 1) t.scrollLeft = HBAR.el.scrollLeft;
   });
   // any scroll (the page, a modal, or the table itself) moves or syncs the bar
   document.addEventListener("scroll", e => {
     if (e.target === HBAR.el) return;
-    if (e.target === HBAR.target && Math.abs(HBAR.el.scrollLeft - HBAR.target.scrollLeft) > 1) { HBAR.sync = true; HBAR.el.scrollLeft = HBAR.target.scrollLeft; }
+    if (e.target === HBAR.target && Math.abs(HBAR.el.scrollLeft - HBAR.target.scrollLeft) > 1) HBAR.el.scrollLeft = HBAR.target.scrollLeft;
     hbarQueue();
   }, true);
   window.addEventListener("resize", hbarQueue);

@@ -2398,7 +2398,7 @@ function hbarUpdate() {
   HBAR.target = best;
   if (Math.abs(bar.scrollLeft - best.scrollLeft) > 1) { HBAR.sync = true; bar.scrollLeft = best.scrollLeft; }
 }
-const hbarQueue = () => { if (!HBAR.queued) { HBAR.queued = true; requestAnimationFrame(hbarUpdate); } };
+const hbarQueue = () => { if (!HBAR.queued) { HBAR.queued = true; setTimeout(hbarUpdate, 16); } };
 function hbarInit() {
   HBAR.el = document.getElementById("hbar"); if (!HBAR.el) return;
   HBAR.inner = HBAR.el.firstElementChild;

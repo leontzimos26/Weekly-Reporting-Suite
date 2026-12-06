@@ -1,4 +1,4 @@
-<title>Weekly Trading Dashboard</title>
+<title>Apparel Weekly Trading Dashboard</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -221,7 +221,7 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
   <div class="wrap">
     <div class="mast-top">
       <img class="logo logo-d" src="__LOGO_DARK__" alt="Myer"><img class="logo logo-l" src="__LOGO_LIGHT__" alt="Myer">
-      <h1>Weekly Trading Dashboard</h1>
+      <h1>Apparel Weekly Trading Dashboard</h1>
       <span class="period" id="period" hidden></span>
       <span class="sub" id="sub">Loading data…</span>
     </div>
@@ -1748,7 +1748,7 @@ function renderSummary(page, st, main) {
 }
 
 // ---------- executive email ----------
-const DASH_URL = "https://weekly-trading-dashboard-lt.netlify.app";
+const DASH_URL = "https://apparel-weekly-trading-dashboard.netlify.app";
 const EMAIL_FONT = "Segoe UI, Arial, Helvetica, sans-serif";
 // Draws a table to a PNG (2x for sharpness). cols: [{label, t, align}]; rows: [{cells, kind: ""|"sub"|"total"|"child"}]
 function tablePng(title, cols, rows) {
@@ -2121,7 +2121,7 @@ function exportExcel() {
   if (framed) toast("Downloads may be blocked in the preview. If nothing downloads, use the Netlify site or the HTML file.");
   const page = current; const perLabel = per === "wk" ? "Week" : "HTD";
   const C = (v, t = "txt", r = "") => ({ v, t, r });
-  const rows = [[C(`Weekly Trading Dashboard · ${page.label} · ${perLabel}`, "txt", "title")], [C(activeFilterText(), "txt", "note")],
+  const rows = [[C(`Apparel Weekly Trading Dashboard · ${page.label} · ${perLabel}`, "txt", "title")], [C(activeFilterText(), "txt", "note")],
     [C(`${periodLabel() ? periodLabel() + " · " : ""}Data built ${META.built}`, "txt", "note")], []];
   let widths = [], freezeRow = 0, freezeCol = 0; const merges = [];
   if (page.summary && lastMfSum) {

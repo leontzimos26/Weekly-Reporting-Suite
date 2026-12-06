@@ -841,7 +841,9 @@ const asrPipe = a => a.sit + a.soa + a.soo;
 function asrStdRate(code) {
   if (!ASR.weeks) return null;
   const st = ASR.styles; if (!st.m || !st.m[code]) return null;
-  return { rate: st.htd[code] / ASR.weeks, htd: st.htd[code], l4: st.l4[code], styleSoh: st.ssoh[code] };
+  const g = k => st[k] ? st[k][code] : null;
+  return { rate: st.htd[code] / ASR.weeks, htd: st.htd[code], l4: st.l4[code], styleSoh: st.ssoh[code],
+    htdLy: g("htdly"), sohLy: g("ssohly"), wu: g("wu"), ws: g("ws") };
 }
 function asrStyles() {
   const st = ASR.styles, sq = ASR.sq, n = st.code.length, acc = Array.from({ length: n }, () => null);
@@ -919,7 +921,7 @@ function asrTable(title, rows, firstLabel, extra = []) {
     { label: "Sku/loc", f: a => a.skuloc, t: "int" }, { label: "OOS", f: a => a.oos, t: "int" }, { label: "OOS %", f: asrOos, t: "pct", c: -1, flag: v => v >= 0.1 },
     { label: "SOH units", f: a => a.sohu, t: "int" }, { label: "SOH $", f: a => a.sohr, t: "$" }, { label: "Weeks cover", f: asrWc, t: "wc" },
     { label: "SIT", f: a => a.sit, t: "int" }, { label: "SOA", f: a => a.soa, t: "int" }, { label: "SOO", f: a => a.soo, t: "int" },
-    { label: "Cover incl. pipeline", f: a => div(a.sohu + asrPipe(a), a.f13 / 13), t: "wc" },
+    { label: "Cover incl. inbound", f: a => div(a.sohu + asrPipe(a), a.f13 / 13), t: "wc" },
   ];
   const cell = (c, r) => { const v = c.f(r.a, r); const txt = c.t === "wc" ? wcTxt(v) : c.t === "txt" ? esc(v) : fmt(v, c.t);
     const k = c.c && v !== null ? cls(c.c < 0 ? -v : v) : ""; return `<td class="${c.t === "txt" ? "txt " : ""}${k}${c.flag && v !== null && c.flag(v) ? " flag" : ""}">${txt}</td>`; };
@@ -955,9 +957,9 @@ function renderAsr(page, st, main) {
     tile("Sales last 13 wks", fmtBig(T.s13), `units · ${nf0.format(styles.length)} styles`),
     tile("Forecast next 13 wks", fmtBig(T.f13), `<span class="${cls(varp(T.f13, T.s13))}">${pctTxt(varp(T.f13, T.s13))}</span> vs last 13 wks`),
     tile("Out of stock", fmt(oos, "pct"), `${nf0.format(T.oos)} of ${nf0.format(T.skuloc)} sku/locs`),
-    tile("Weeks cover", wcTxt(wc), `on forecast; ${wcTxt(div(T.sohu + asrPipe(T), T.f13 / 13))} incl. pipeline`),
+    tile("Weeks cover", wcTxt(wc), `on forecast; ${wcTxt(div(T.sohu + asrPipe(T), T.f13 / 13))} incl. inbound`),
     tile("SOH", fmtBig(T.sohr, "$"), `${fmtBig(T.sohu)} units at retail`),
-    tile("Pipeline", fmtBig(asrPipe(T)), `units: ${fmtBig(T.sit)} in transit · ${fmtBig(T.soa)} allocated · ${fmtBig(T.soo)} on order`),
+    tile("Inbound", fmtBig(asrPipe(T)), `units: ${fmtBig(T.sit)} in transit · ${fmtBig(T.soa)} allocated · ${fmtBig(T.soo)} on order`),
   ].join("")}</section>`;
   const charts = `<div class="charts">${barSvg("Out of stock % by quintile", Q.map(r => ({ label: r.label, v: asrOos(r.a), tip: `${nf0.format(r.a.oos)} of ${nf0.format(r.a.skuloc)} sku/locs` })), v => fmt(v, "pct"), { ref: oos, refLabel: "total " + fmt(oos, "pct") })}
     ${barSvg("Weeks cover by quintile (SOH ÷ weekly forecast)", Q.map(r => ({ label: r.label, v: asrWc(r.a), tip: `${nf0.format(r.a.sohu)} units on hand` })), wcTxt, { ref: wc, refLabel: "total " + wcTxt(wc) })}
@@ -972,17 +974,23 @@ function renderAsr(page, st, main) {
   // style bridge: STD run rate vs stock holdings
   const W = ASR.weeks;
   const { enriched, opp, over } = asrEnrich(styles);
-  const sRow = (s, kind) => `<tr><td class="first" title="${esc(s.desc)}">${esc(s.code)} ${esc(s.desc)}</td><td class="txt">${esc(asrSup(s.i))}</td><td class="txt">${esc(CGS[s.cg].cat)}</td><td class="txt">${esc([...s.a.qs].sort().join(" "))}</td>
-    <td>${s.std ? nf0.format(s.std.htd) : "–"}</td><td>${s.rr !== null ? nf1.format(s.rr) : "–"}</td><td>${s.l4 !== null ? nf1.format(s.l4) : "–"}</td><td>${nf1.format(s.fw)}</td><td>${nf0.format(s.a.s13)}</td>
-    <td class="${s.oosP >= 0.1 ? "neg flag" : ""}">${fmt(s.oosP, "pct")}</td><td>${nf0.format(s.a.sohu)}</td><td>${nf0.format(asrPipe(s.a))}</td><td>${wcTxt(s.coverStd)}</td><td>${wcTxt(s.coverF)}</td>
-    <td class="${kind === "opp" ? "pos" : "neg"}">${kind === "opp" ? (s.gapU !== null ? "+" + nf0.format(s.gapU) + " u" : "–") : fmt(s.excess$, "$full")}</td></tr>`;
-  const sHead = last => `<thead><tr class="c"><th class="first">Style</th><th style="text-align:left">Supplier</th><th style="text-align:left">Category</th><th style="text-align:left">Quintiles</th><th>STD units</th><th>STD rate / wk</th><th>L4W avg / wk</th><th>Fcst / wk</th><th>Sales 13 wks</th><th>OOS %</th><th>SOH units</th><th>Pipeline</th><th>Cover at sell rate</th><th>Cover at fcst</th><th>${last}</th></tr></thead>`;
+  // style-data figures (STYLE INFO): STD units vs LY, this week's sales and sell-thru, style SOH vs LY
+  const sx = s => {
+    const d = s.std || {}, wu = d.wu ?? null, soh = d.styleSoh ?? null;
+    return { stdLy: d.htdLy != null ? varp(d.htd, d.htdLy) : null, ws: d.ws ?? null, wu, st: wu === null || soh === null ? null : div(wu, wu + soh), sohLy: d.sohLy != null && soh !== null ? varp(soh, d.sohLy) : null };
+  };
+  const pc = v => `<td class="${cls(v)}">${pctTxt(v)}</td>`;
+  const sRow = (s, kind) => { const x = sx(s); return `<tr><td class="first" title="${esc(s.desc)}">${esc(s.code)} ${esc(s.desc)}</td><td class="txt">${esc(asrSup(s.i))}</td><td class="txt">${esc(CGS[s.cg].cat)}</td><td class="txt">${esc([...s.a.qs].sort().join(" "))}</td>
+    <td>${x.ws === null ? "–" : fmt(x.ws, "$full")}</td><td>${x.wu === null ? "–" : nf0.format(x.wu)}</td><td>${fmt(x.st, "pct")}</td><td>${s.std ? nf0.format(s.std.htd) : "–"}</td>${pc(x.stdLy)}<td>${s.rr !== null ? nf1.format(s.rr) : "–"}</td><td>${nf1.format(s.fw)}</td>
+    <td class="${s.oosP >= 0.1 ? "neg flag" : ""}">${fmt(s.oosP, "pct")}</td><td>${nf0.format(s.a.sohu)}</td>${pc(x.sohLy)}<td>${nf0.format(asrPipe(s.a))}</td><td>${wcTxt(s.coverF)}</td>
+    <td class="${kind === "opp" ? "pos" : "neg"}">${kind === "opp" ? (s.gapU !== null ? "+" + nf0.format(s.gapU) + " u" : "–") : fmt(s.excess$, "$full")}</td></tr>`; };
+  const sHead = last => `<thead><tr class="c"><th class="first">Style</th><th style="text-align:left">Supplier</th><th style="text-align:left">Category</th><th style="text-align:left">Quintiles</th><th>Sales $</th><th>Sales units</th><th>ST %</th><th>STD units</th><th>STD units vs LY %</th><th>STD rate / wk</th><th>Fcst / wk</th><th>OOS %</th><th>SOH units</th><th>SOH units vs LY %</th><th>Inbound</th><th>Forward cover</th><th>${last}</th></tr></thead>`;
   const sTable = (rows, kind, last) => rows.length ? `<div class="tscroll" style="max-height:560px"><table class="t sm asr">${sHead(last)}<tbody>${rows.map(s => sRow(s, kind)).join("")}</tbody></table></div>` : `<p class="note" style="padding:0 12px">None for this selection.</p>`;
   const matched = enriched.filter(s => s.std).length;
   const qSeg = mfSeg("asrq", asrQ, [["all", "All"], ...ASR.q.map(q => [q, q])], "Quintile");
-  const styleExport = { cols: [{ label: "Flag", t: "txt" }, { label: "Supplier", t: "txt" }, { label: "Category", t: "txt" }, { label: "STD units", t: "int" }, { label: "STD rate / wk", t: "dec" }, { label: "L4W avg / wk", t: "dec" }, { label: "Fcst / wk", t: "dec" }, { label: "Sales 13 wks", t: "int" }, { label: "OOS %", t: "pct" }, { label: "SOH units", t: "int" }, { label: "Pipeline", t: "int" }, { label: "Cover at sell rate", t: "wc" }, { label: "Cover at fcst", t: "wc" }, { label: "Opportunity units / excess $", t: "int" }],
-    first: "Style", rows: [...opp.map(s => [s, "Opportunity"]), ...over.map(s => [s, "Overage"])].map(([s, f]) => [s.code + " " + s.desc, f, asrSup(s.i), CGS[s.cg].cat, s.std ? s.std.htd : null, s.rr, s.l4, s.fw, s.a.s13, s.oosP, s.a.sohu, asrPipe(s.a), s.coverStd, s.coverF, f === "Opportunity" ? s.gapU : s.excess$]),
-    total: ["", "", "", "", null, null, null, null, null, null, null, null, null, null, null] };
+  const styleExport = { cols: [{ label: "Flag", t: "txt" }, { label: "Supplier", t: "txt" }, { label: "Category", t: "txt" }, { label: "Sales $", t: "$" }, { label: "Sales units", t: "int" }, { label: "ST %", t: "pct" }, { label: "STD units", t: "int" }, { label: "STD units vs LY %", t: "pct" }, { label: "STD rate / wk", t: "dec" }, { label: "Fcst / wk", t: "dec" }, { label: "OOS %", t: "pct" }, { label: "SOH units", t: "int" }, { label: "SOH units vs LY %", t: "pct" }, { label: "Inbound", t: "int" }, { label: "Forward cover", t: "wc" }, { label: "Opportunity units / excess $", t: "int" }],
+    first: "Style", rows: [...opp.map(s => [s, "Opportunity"]), ...over.map(s => [s, "Overage"])].map(([s, f]) => [s.code + " " + s.desc, f, asrSup(s.i), CGS[s.cg].cat, sx(s).ws, sx(s).wu, sx(s).st, s.std ? s.std.htd : null, sx(s).stdLy, s.rr, s.fw, s.oosP, s.a.sohu, sx(s).sohLy, asrPipe(s.a), s.coverF, f === "Opportunity" ? s.gapU : s.excess$]),
+    total: ["", "", "", "", null, null, null, null, null, null, null, null, null, null, null, null, null] };
   const vSeg = mfSeg("asrv", asrView, [["overview", "Overview"], ["styles", "Style highlights & lowlights"]], "ASR view");
   const head = `<section class="card"><div class="toolbar"><h2>Automatic replenishment (ASR)</h2>${vSeg}<span class="spacer"></span><label class="note">Quintile</label>${qSeg}${exportBtns()}</div></section>`;
   if (asrView === "overview") {
@@ -997,7 +1005,7 @@ function renderAsr(page, st, main) {
     main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Style highlights and lowlights</h2><span class="note">${nf0.format(matched)} of ${nf0.format(enriched.length)} ASR styles matched to the style data. STD rate = season-to-date units ÷ ${W ?? "?"} weeks; sell rate = the higher of STD rate and last 4 weeks average, from the style data (all locations).</span></div>
     <h3 class="sec">Highlights: opportunities selling faster than the forecast, with stock outs or under 4 weeks cover</h3>${sTable(opp, "opp", "Fcst gap (13 wks)")}
     <h3 class="sec">Lowlights: overages with over 26 weeks cover at both sell rate and forecast</h3>${sTable(over, "over", "Excess at retail")}
-    <p class="note" style="padding:4px 12px 12px">Excess = SOH + pipeline − 13 weeks at the higher of sell rate and forecast, valued at the style's average SOH retail per unit. Opportunity gap = (sell rate − forecast) × 13 weeks. Export to Excel downloads both lists.</p></section>`;
+    <p class="note" style="padding:4px 12px 12px">Excess = SOH + inbound − 13 weeks at the higher of sell rate and forecast, valued at the style's average SOH retail per unit. Opportunity gap = (sell rate − forecast) × 13 weeks. Export to Excel downloads both lists.</p></section>`;
   }
   $$("[data-asrv]").forEach(b => b.onclick = () => { asrView = b.dataset.asrv; renderPage(); });
   $$("[data-asrq]").forEach(b => b.onclick = () => { asrQ = b.dataset.asrq; renderPage(); });
@@ -1887,10 +1895,10 @@ function emailAsr() {
     const T = asrZero(); styles.forEach(s => ASR_K.forEach(x => T[x] += s.a[x]));
     const Q = asrByQuintile();
     const qc = (label, a, n) => [{ text: label }, cellV(n, "int"), cellV(a.s13, "int"), cellV(a.f13, "int"), pc(varp(a.f13, a.s13)), { text: fmt(asrOos(a), "pct"), tone: asrOos(a) >= 0.1 ? "neg" : "" }, { text: wcTxt(asrWc(a)) }, { text: wcTxt(div(a.sohu + asrPipe(a), a.f13 / 13)) }];
-    const img = tablePng("ASR by quintile (units)", [{ label: "Quintile" }, { label: "Styles" }, { label: "Sales 13 wks" }, { label: "Fcst next 13" }, { label: "Fcst vs sales" }, { label: "OOS %" }, { label: "Weeks cover" }, { label: "Cover incl. pipeline" }],
+    const img = tablePng("ASR by quintile (units)", [{ label: "Quintile" }, { label: "Styles" }, { label: "Sales 13 wks" }, { label: "Fcst next 13" }, { label: "Fcst vs sales" }, { label: "OOS %" }, { label: "Weeks cover" }, { label: "Cover incl. inbound" }],
       [...Q.map(r => ({ cells: qc(r.label, r.a, r.styles.size) })), { kind: "total", cells: qc("Total", T, styles.length) }]);
     const { opp, over } = asrEnrich(styles);
-    const c = [`ASR out of stocks are ${fmt(asrOos(T), "pct")} (${nf0.format(T.oos)} of ${nf0.format(T.skuloc)} sku/locs) with ${wcTxt(asrWc(T))} cover on forecast, ${wcTxt(div(T.sohu + asrPipe(T), T.f13 / 13))} including pipeline.`];
+    const c = [`ASR out of stocks are ${fmt(asrOos(T), "pct")} (${nf0.format(T.oos)} of ${nf0.format(T.skuloc)} sku/locs) with ${wcTxt(asrWc(T))} cover on forecast, ${wcTxt(div(T.sohu + asrPipe(T), T.f13 / 13))} including inbound.`];
     const hot = Q.filter(r => asrOos(r.a) >= 0.1).map(r => `${r.label} ${fmt(asrOos(r.a), "pct")}`);
     if (hot.length) c.push(`Quintiles at 10%+ out of stock: ${hot.join(", ")}.`);
     if (opp.length) { const u = opp.reduce((a, s) => a + (s.gapU || 0), 0);

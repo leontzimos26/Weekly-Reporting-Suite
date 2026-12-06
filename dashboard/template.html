@@ -159,6 +159,8 @@ tr.csadd td { font-style: italic }
 .mkd.sun { color: var(--ink) } .mkd.past { background: var(--surface-2) }
 .mkw { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); pointer-events: none }
 .mkt { position: absolute; left: 0; right: 0; border-top: 2px solid var(--accent); pointer-events: none; z-index: 2 }
+.mknow { position: absolute; left: 0; right: 0; height: 22px; background: rgba(214, 40, 57, .16); border-top: 2px solid rgba(214, 40, 57, .55); border-bottom: 2px solid rgba(214, 40, 57, .55); pointer-events: none; z-index: 4 }
+.mkd.now { color: #c42030; font-weight: 700 }
 .mkcols { display: flex; position: relative }
 .mkcs { position: relative; flex: none; border-left: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 5%, var(--surface)) }
 .mkh.mkcsh { background: color-mix(in srgb, var(--accent) 5%, var(--surface)) }
@@ -1507,9 +1509,11 @@ function renderMk(page, st, main) {
   const width = c => subs(c).reduce((t, u) => t + wSub(u.id), 0);
   const asat = typeof CSD !== "undefined" && CSD ? CSD.last : null;
   const today = base === 1 && asat !== null && asat >= d0 && asat <= d1 ? asat : null;
-  const lyOff = shiftOf(0), GW = both ? 170 : 130;
+  const lyOff = shiftOf(0), GW = both ? 205 : 160;
+  // today (Melbourne date, read when the page renders): its row on the shown calendar, same retail week and weekday in LY
+  const nowK = mkNowDay() - PR.s0[1];
   const gut = Array.from({ length: nd }, (_, k) => { const d = d0 + k, sun = k % 7 === 0;
-    return `<div class="mkd${sun ? " sun" : ""}${today !== null && d <= today ? " past" : ""}" style="top:${k * MK_RH}px;width:${GW}px">${sun ? `<b>Wk ${k / 7 + 1}</b> ` : ""}${csDay(d)} ${prDate(d)}${both ? `<span class="mkly"> · LY ${prDate(d - lyOff)}</span>` : ""}</div>`; }).join("");
+    return `<div class="mkd${sun ? " sun" : ""}${today !== null && d <= today ? " past" : ""}${k === nowK ? " now" : ""}" style="top:${k * MK_RH}px;width:${GW}px">${sun ? `<b>Wk ${k / 7 + 1}</b> ` : ""}${csDay(d)} ${prDate(d)}${k === nowK ? " · Today" : ""}${both ? `<span class="mkly"> · LY ${prDate(d - lyOff)}</span>` : ""}</div>`; }).join("");
     const barHtml = x => {
     const a = Math.max(x.pa, d0), b = Math.min(x.pb, d1), top = (a - d0) * MK_RH + 1, h = (b - a + 1) * MK_RH - 2;
     const name = x.label, n = x.rows.length;
@@ -1532,7 +1536,8 @@ function renderMk(page, st, main) {
   const blocks = S.map(block);
   const head = blocks.map(b => b.head).join(""), colHtml = blocks.map(b => b.body).join("");
   const lines = Array.from({ length: nd / 7 }, (_, w) => `<div class="mkw" style="top:${w * 7 * MK_RH}px"></div>`).join("")
-    + (today !== null ? `<div class="mkt" style="top:${(today - d0 + 1) * MK_RH}px" title="As at ${csDay(today)} ${prDate(today)}"></div>` : "");
+    + (today !== null ? `<div class="mkt" style="top:${(today - d0 + 1) * MK_RH}px" title="Data as at ${csDay(today)} ${prDate(today)}"></div>` : "")
+    + (nowK >= 0 && nowK < nd ? `<div class="mknow" style="top:${nowK * MK_RH}px"></div>` : "");
   const segs = [[1, PR.ty], ...(PR.ly ? [[0, PR.ly], [2, `${PR.ty} vs ${PR.ly}`]] : [])];
   const sw = (f, d, ly) => `<i class="mkbar${ly ? " ly" : ""}" style="${mkStyle(f, d)}"></i>`, oth = MK_FAM[MK_FAM.length - 1];
   const key = `<span class="mkkey">${MK_FAM.map(f => `${sw(f, 30)}${esc(f.label)}`).join("")}</span>
@@ -1552,7 +1557,7 @@ function renderMk(page, st, main) {
       <div class="mkhead"><div class="mkh mkg" style="width:${GW}px">Week / day</div>${head}</div>
       <div class="mkbody" style="height:${nd * MK_RH}px"><div class="mkgut" style="width:${GW}px">${gut}</div>${lines}<div class="mkcols">${colHtml}</div></div>
     </div></div>
-    <p class="note" style="padding:8px 12px 12px">Each bar is one campaign in that ${mkTpc ? "business" : "TPC"}, running from the first to the last day any of its offers run (offers on back-to-back days join up). Colour is the event type and its tone the deepest % off among its offers (light under 30%, mid 30–49%, deep 50%+); badges give the offer count, M-One where any offer reads MYER one, and the range of % off across its offers; Brands We Love offers get their own bar; the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(PR.ty)} comes first, then ${esc(PR.ly)} on the same retail week and weekday (Wk 13 Monday level with Wk 13 Monday LY), in hatched, dashed bars; its own dates show on hover.` : ""} ${mkTpc ? "" : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}Apparel TPCs and apparel concessions only; the TPC filter applies.${CSs.some(Boolean) ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday${both ? `; ${esc(PR.ly)}'s own spend leads the ${esc(PR.ly)} columns` : ""}. Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend (one button opens both seasons).` : ""}</p>
+    <p class="note" style="padding:8px 12px 12px">Each bar is one campaign in that ${mkTpc ? "business" : "TPC"}, running from the first to the last day any of its offers run (offers on back-to-back days join up). Colour is the event type and its tone the deepest % off among its offers (light under 30%, mid 30–49%, deep 50%+); badges give the offer count, M-One where any offer reads MYER one, and the range of % off across its offers; Brands We Love offers get their own bar; the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(PR.ty)} comes first, then ${esc(PR.ly)} on the same retail week and weekday (Wk 13 Monday level with Wk 13 Monday LY), in hatched, dashed bars; its own dates show on hover.` : ""} ${nowK >= 0 && nowK < nd ? "The red band is today; the teal line is the day the data runs to. " : ""}${mkTpc ? "" : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}Apparel TPCs and apparel concessions only; the TPC filter applies.${CSs.some(Boolean) ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday${both ? `; ${esc(PR.ly)}'s own spend leads the ${esc(PR.ly)} columns` : ""}. Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend (one button opens both seasons).` : ""}</p>
   </section>`;
   $$("[data-mks]").forEach(b => b.onclick = () => { mkSeason = +b.dataset.mks; renderPage(); });
   $$("[data-mktpc]").forEach(b => b.onclick = () => { mkTpc = b.dataset.mktpc; renderPage(); });
@@ -1602,6 +1607,11 @@ function mkCs(base, d0, nd, today, both) {
   }).join("");
   const head = `<div class="mkh mkcsh${base ? "" : " ly blk"}" style="width:${w}px"><button class="lnk" data-mkcsx="${base}" aria-expanded="${mkCsOpen}" title="${mkCsOpen ? "Hide" : "Show"} B&amp;M and online spend">${both ? (base ? "TY consumer spend" : "LY consumer spend") : "Consumer spend"} ${mkCsOpen ? "‹" : "›"}</button><div class="mksub">${cols.map(c => `<span style="width:${c.w}px;text-align:right">${esc(c.l)}</span>`).join("")}</div></div>`;
   return { w, head, body: `<div class="mkcs${base ? "" : " ly blk"}" style="width:${w}px">${rows}</div>` };
+}
+// today's date in Melbourne, as days since 1970-01-01
+function mkNowDay() {
+  const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).split("-").map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 864e5);
 }
 // offers of a bar, deepest first, then by start date
 const mkOrder = rows => rows.slice().sort((p, q) => PR.rows.dep[q] - PR.rows.dep[p] || PR.rows.a[p] - PR.rows.a[q]);

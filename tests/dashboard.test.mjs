@@ -382,6 +382,15 @@ test("Marketing calendar: depth key, consumer spend by day opening to B&M and on
   assert.ok(pc.some(([p]) => p), "some badges");
   for (const [p, nn] of pc) { assert.match(nn, /^\d+ offers?$/); if (p) { assert.match(p, /^\d+(–\d+)?%$/); const [lo, hi] = p.split("–").map(parseFloat); if (hi) assert.ok(lo < hi, p); } }
   assert.ok(pc.some(([p]) => p && p.includes("–")), "some ranges");
+  // today's band: Melbourne date, on its own row when it falls in the season
+  const tops = await page.$$eval(".mknow", e => e.map(x => parseFloat(x.style.top)));
+  assert.ok(tops.length <= 1);
+  if (tops.length) {
+    const mel = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", weekday: "short", day: "numeric" }).formatToParts(new Date());
+    const wd = mel.find(p => p.type === "weekday").value, dd = mel.find(p => p.type === "day").value;
+    const row = await page.$$eval(".mkd", (d, t) => d.find(x => parseFloat(x.style.top) === t).textContent, tops[0]);
+    assert.ok(row.includes(`${wd} ${dd} `), `${row} vs ${wd} ${dd}`);
+  }
   // M-One badge when any of the bar's offers reads MYER one
   const m1 = await page.$$eval(".mkbar[data-mk]", b => b.map(x => !!x.querySelector(".mk1")));
   assert.ok(m1.some(Boolean) && !m1.every(Boolean), "M-One on some bars only");

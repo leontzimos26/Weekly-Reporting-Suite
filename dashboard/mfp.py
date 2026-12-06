@@ -53,7 +53,7 @@ def read_upload(path):
 
 # Class groups missing from the Class Group Index are reported as Unmapped rather than given a guessed hierarchy.
 def unmapped(src):
-    return {"tpc": "Unmapped", "mcat": f"Unmapped ({src} only)", "cat": f"Unmapped ({src} only)", "mix": "Unmapped"}
+    return {"tpc": "Unmapped", "mcat": f"Unmapped ({src} only)", "cat": f"Unmapped ({src} only)", "mix": "Unmapped", "remit": "Unmapped"}
 
 
 def bridge(u, cgs, overrides=None):
@@ -66,7 +66,8 @@ def bridge(u, cgs, overrides=None):
     if overrides is not None:
         for _, r in overrides.iterrows():
             ov[int(r["Class Group ID"])] = {"tpc": str(r["TPC"]), "mcat": str(r["Major category"]),
-                                            "cat": str(r["Category"]), "mix": str(r["Merchandise mix"])}
+                                            "cat": str(r["Category"]), "mix": str(r["Merchandise mix"]),
+                                            "remit": str(r["Remit"]) if "Remit" in r and pd.notna(r["Remit"]) else "Unmapped"}
     rows = []
     for cid, desc in descs.items():
         if act.get(cid, 0) == 0:
@@ -83,7 +84,7 @@ def bridge(u, cgs, overrides=None):
             else:
                 c = {"id": int(cid), "desc": desc, **h}; cgs.append(c); known[cid] = c
         rows.append({"Class Group ID": int(cid), "MFP description": desc, "Bridged by": how,
-                     "TPC": c["tpc"], "Major category": c["mcat"], "Category": c["cat"], "Merchandise mix": c["mix"]})
+                     "TPC": c["tpc"], "Major category": c["mcat"], "Category": c["cat"], "Merchandise mix": c["mix"], "Remit": c.get("remit", "Unmapped")})
     return cgs, pd.DataFrame(rows).sort_values("Class Group ID")
 
 
@@ -131,7 +132,7 @@ def read_aged(path, cgs):
             how = "Class Group Index"
         c = cgs[known[cid]]
         bridge_rows.append({"Class Group ID": cid, "Aged health description": desc, "Bridged by": how, "TPC": c["tpc"],
-                            "Major category": c["mcat"], "Category": c["cat"], "Merchandise mix": c["mix"]})
+                            "Major category": c["mcat"], "Category": c["cat"], "Merchandise mix": c["mix"], "Remit": c.get("remit", "Unmapped")})
         rows.append(known[cid])
     out = {"cg": rows,
            "a_ly": a[2].round(2).tolist(), "a_ty": a[3].round(2).tolist(),

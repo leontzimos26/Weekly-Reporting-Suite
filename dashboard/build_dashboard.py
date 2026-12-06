@@ -151,7 +151,13 @@ def build(args):
         lambda v: NO_COLOUR if clean_str(v) in ("No Clearance Cycle Label", "(blank)") else clean_str(v).title())
 
     # class groups (merch hierarchy from the Class Group Index)
+    # the first nine columns are positional; Remit is optional and found by its heading, so files without it
+    # still build (every class group is then "Unmapped" for Remit)
+    remit_col = next((c for c in cgi.columns if str(c).strip().lower() == "remit"), None)
+    remit = cgi[remit_col] if remit_col is not None else pd.Series([None] * len(cgi), index=cgi.index)
+    cgi = cgi.iloc[:, :9].copy()
     cgi.columns = ["id", "desc", "tpc_id", "tpc", "cat_id", "cat", "mcat_id", "mcat", "mix"]
+    cgi["remit"] = remit.to_numpy()
     cg_ids = sorted(set(cgi["id"]) | set(loc["cg"]) | set(sty["cg"]))
     cgi = cgi.set_index("id")
     cg_desc_fallback = dict(zip(loc["cg"], loc["Class Group DESC"]))
@@ -162,10 +168,10 @@ def build(args):
             cgs.append({"id": int(cid), "desc": clean_str(r["desc"]),
                         "tpc": f'{clean_str(r["tpc_id"])} {clean_str(r["tpc"])}',
                         "mcat": clean_str(r["mcat"]), "cat": clean_str(r["cat"]),
-                        "mix": clean_str(r["mix"])})
+                        "mix": clean_str(r["mix"]), "remit": clean_str(r["remit"], "Unmapped")})
         else:
             cgs.append({"id": int(cid), "desc": clean_str(cg_desc_fallback.get(cid)),
-                        "tpc": "Unmapped", "mcat": "Unmapped", "cat": "Unmapped", "mix": "Unmapped"})
+                        "tpc": "Unmapped", "mcat": "Unmapped", "cat": "Unmapped", "mix": "Unmapped", "remit": "Unmapped"})
     cg_index = {c["id"]: i for i, c in enumerate(cgs)}
 
     # locations (regions etc. from the Store Index; first block of columns)

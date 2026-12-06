@@ -253,6 +253,26 @@ test("executive email builds with sections in the agreed order", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("Remit from the Class Group Index: a filter, and a Rows by view on Merchandise, Category report, Swing and Aged health", async () => {
+  await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(400);
+  await page.click('.fbtn[data-f="remit"]'); await page.waitForSelector("#popList li");
+  const opts = await page.$$eval("#popList li", l => l.map(x => x.textContent));
+  assert.ok(opts.some(o => o.includes("Remit A")) && opts.some(o => o.includes("Unmapped")), opts.join(" / "));
+  await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+  for (const id of ["merchandise", "category", "swing", "aged-health"]) {
+    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(400);
+    const b = await page.$('[data-view="remit"]'); assert.ok(b, `no Remit view on ${id}`);
+    await b.click(); await page.waitForTimeout(400);
+    const rows = await page.$$eval("#main table tbody tr:not(.total):not(.zr) td.first", t => t.map(x => x.textContent.trim()));
+    assert.ok(rows.some(r => /^Remit [ABC]/.test(r)), `${id}: ${rows.slice(0, 5).join(" / ")}`);
+    await page.click('[data-view]'); await page.waitForTimeout(200);
+  }
+  await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400);
+  assert.ok(await page.$('#main [data-sort="remit"], #main th[data-c="remit"]') || (await page.content()).includes(">Remit<"), "Top styles has a Remit column");
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
+  assert.deepEqual(errors, []);
+});
+
 test("executive email drills to class groups when one category is selected", async () => {
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
   await page.click('.fbtn[data-f="cat"]'); await page.waitForSelector("#popList li");

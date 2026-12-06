@@ -89,12 +89,20 @@ test("filters hold across tabs", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("executive summary explains class group / brand alerts", async () => {
+test("executive summary alerts: category, store and product type; brand and class group once a category is picked", async () => {
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
-  const txt = await page.$$eval(".alerts", es => es.map(e => e.innerText).join("\n"));
+  const dims = () => page.$$eval(".sumgrid .alerts li .dim", ds => [...new Set(ds.map(d => d.textContent))]);
+  const notes = () => page.$$eval(".alerts", es => es.map(e => e.innerText).join("\n"));
+  for (const d of await dims()) assert.ok(["Category", "Location", "Product type", "Quintile"].includes(d), `no ${d} alerts without a category`);
+  assert.match(await notes(), /Select one category to add brand and class group/);
+  assert.doesNotMatch(await notes(), /Class group \/ brand alerts \(listed first\)/);
+  await page.click('.fbtn[data-f="cat"]'); await page.waitForSelector("#popList li");
+  await page.hover("#popList li:nth-child(1)"); await page.click("#popList li:nth-child(1) .only"); await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+  const txt = await notes();
   assert.match(txt, /Class group \/ brand alerts \(listed first\)/);
   assert.match(txt, /70% CP, 30% LY/);
   assert.doesNotMatch(txt, /NaN|undefined|Infinity/);
+  await page.click("#resetAll"); await page.waitForTimeout(300);
   assert.deepEqual(errors, []);
 });
 

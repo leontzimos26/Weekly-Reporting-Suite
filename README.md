@@ -46,7 +46,7 @@ and this repository is public.
 | Aged health | Aged stock over 6 months at cost (LY, TY, var), aged mix % of stock, and the full price / clearance split, by category, class group, TPC or merch mix (`--aged "Aged Health.xlsx"`) |
 | Category report | MFP: Sales, markdown %, deals, 2nd GP, GP %, intake and stock, columns LY / BD / CP / TY with $ and % variance to the chosen basis. Week, MTD, STD or YTD; total, regular or clearance; rows by category, class group, TPC or merch mix |
 | WSSI | The same MFP columns, one row per week with month and season subtotals; weeks up to the as-at week are shaded as actualised |
-| Swing report | Sales for the last 4 weeks and STD against the next 4 weeks and BTA (rest of the season), with the swing in variance % |
+| Swing report | Sales for the last 4 weeks and STD against the next 4 weeks and BTA (rest of the season), with the swing in variance %, the BTA sales risk at the STD run rate, and the swing by quarter for quarters not yet started (like for like, Winter week 27 left out) |
 | Top 100 styles | Style (this year only), ranked by sales $, units or 2nd GP $ for the chosen period |
 
 Filters across the top of every page: TPC, major category, category, class group,
@@ -76,6 +76,8 @@ Merchandise and NCV pages; click a subtotal row to collapse it.
 
 ### Definitions
 
+All source data is ex GST. GST (× 1.1) is added only to ASP $ inc GST (Merchandise) and Current RRP $ (Top styles).
+
 - Week = the week just finished. HTD = half (season) to date. LY / Comp LY = same period last year. SOH is always the closing position.
 - Sell-thru = sales units ÷ (sales units + closing SOH units) for the chosen period, using wholesale class groups only
   (MEBs and National Brand). Concessions have no stock data and never feed a quoted sell-thru.
@@ -94,7 +96,7 @@ Merchandise (class group view), Product type and Brand have a toggle that lists 
 
 Dollar values default to $000 (whole thousands) on every page except style-level data; the $ / $000 toggle switches back.
 
-The **executive email** covers topline performance to forecast with one comment per TPC, an aged inventory aside, top 10 product types and brands, NCV, regions, and the DJs combat plan (stores flagged `2026 Closure` in the Store Index's David Jones Index vs all B&M stores, plus the class groups beating their national trend there season to date).
+The **executive email** covers topline performance to forecast with one comment per TPC, an aged inventory aside, top 10 product types and brands (with MD % LY and sell-thru LY), NCV, regions, and the DJs combat plan (stores flagged `2026 Closure` in the Store Index's David Jones Index vs all B&M stores, plus the categories beating their national trend there season to date). At total level the topline is one Sales and GP table, TY plus the variance $ and % to LY, CP and budget, with rows in this order and no subtotals: Total apparel, National Brands, MEBs, Concessions, the remits (once the Class Group Index has a Remit column), then the TPCs; its commentary covers the mixes and remits too. The executive summary headlines and the email add a remit performance line vs LY and vs the forecast or budget picked on the summary.
 
 Every page has **Export to Excel** (a real .xlsx workbook of the page as filtered, built in the
 browser with no library: true number formats, column widths, subtotal shading, frozen headers, with group headers merged and centred) and **Print / PDF** (landscape print layout; pick
@@ -115,13 +117,17 @@ the bridge used, and `--mfp-bridge` reads the same layout back as overrides.
 **Forward look** (MFP and ASR). For each category, or other MFP view, the page projects stock at cost week by week
 over the next 4 or 6 weeks.
 - **Projection:** each week's stock is the current closing stock, plus the working plan's intake, less cost of sales
-  at the current trend. That cost of sales is LY's for the week times the last 4 weeks' sales trend vs LY, capped
-  between -70% and +100%.
-- **Cover:** projected weeks of cover at the end of the horizon is set against a target band, 6 to 16 weeks by default.
-  You can change the band on the page.
+  at the current trend. That cost of sales is LY's for the week (sales − (2nd GP − deals), since deals sit inside 2nd GP) times the sales trend vs LY
+  over the same number of past weeks as the look-ahead (last 6 weeks for the 6-week view, last 4 for the 4-week view),
+  capped between -70% and +100%.
+- **Cover:** stock at cost divided by the average weekly cost of sales over the next 13 weeks (or as many as the MFP
+  holds). Cover now uses this week's stock and weeks 1 to 13; projected cover uses the stock at the end of the horizon
+  and the 13 weeks after it. Plan cover does the same with the working plan. Projected cover is set against a target
+  band, 6 to 16 weeks by default, which you can change on the page.
 - **Flags:** rows are flagged as heading for a stock-out, below the band or overstocked. A row is only flagged when its
   sales or its stock is at least $20,000.
-- **Left out:** concession class groups, which hold no stock.
+- **Left out:** concession class groups, which hold no stock, and any row with no forward sales (none planned and
+  none at trend over the horizon), on the page and in the export.
 - **Also shown:** plan stock and plan cover from the working plan, and ASR replenishment cover (units on hand plus in
   transit, over the weekly replenishment forecast).
 - **Executive summary:** the Headlines include a one-line forward look by category.

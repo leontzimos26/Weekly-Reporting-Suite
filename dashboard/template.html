@@ -541,8 +541,9 @@ function renderMfpTable(page, st, main, { title, cols, rows, total, extraBar, no
 }
 // ---------- Forward look ----------
 // Projects each row's stock at cost week by week over the next few weeks: closing stock now, plus the working plan's
-// intake, less cost of sales at the current trend (LY cost of sales for the week x the last 4 weeks' sales trend vs LY).
-// Projected weeks of cover at the end of the horizon is set against a target band. Class groups that never hold stock
+// intake, less cost of sales at the current trend (LY cost of sales for the week x the sales trend vs LY over the last
+// 4 or 6 weeks, matching the look-ahead). Cover is stock at cost over the average weekly cost of sales of the next 13
+// weeks. Projected cover at the end of the horizon is set against a target band. Rows with no forward sales are left out. Class groups that never hold stock
 // (concessions) are left out, so their sales don't dilute the cover. ASR replenishment cover (units) is alongside.
 let fwdH = 6, fwdLo = 6, fwdHi = 16;
 const FWD_MIN = 20000; // a row is only flagged when its 6-week sales or its stock is at least this much
@@ -561,24 +562,29 @@ function fwdGroups(view) { // the view's groups with no-stock class groups left 
   return g;
 }
 function fwdWeeks() { const out = []; for (let k = 1; k <= fwdH && MF_A + k < MF.weeks.length; k++) out.push(MF_A + k); return out; }
+const FWD_CW = 13; // cover = stock / average weekly cost of sales over the next 13 weeks
+function fwdAll() { const out = []; for (let k = 1; k <= fwdH + FWD_CW && MF_A + k < MF.weeks.length; k++) out.push(MF_A + k); return out; }
+function fwdTrendWeeks() { const out = []; for (let i = Math.max(0, MF_A - fwdH + 1); i <= MF_A; i++) out.push(i); return out; }
 // projection for one row: { trend, stock0, sales, intake, stock, plan, cover0, cover, planCover, outWk, flag }
 const fwdMemo = new WeakMap();
 function fwdCalc(a) {
   let o = fwdMemo.get(a); if (o) return o;
-  const ws = fwdWeeks(), trend = varp(a["l4:s_ty"], a["l4:s_ly"]), f = trend === null ? 1 : Math.min(2, Math.max(0.3, 1 + trend));
-  let st = a["wk:st_ty"], sales = 0, psales = 0, cogs = 0, pcogs = 0, intake = 0, outWk = null;
+  const ws = fwdWeeks(), H = ws.length, all = fwdAll(), trend = varp(a["tr:s_ty"], a["tr:s_ly"]), f = trend === null ? 1 : Math.min(2, Math.max(0.3, 1 + trend));
+  // cost of sales = sales - (2nd GP - deals): deals are in 2nd GP, so they come out to get the cost of the stock sold
+  const tc = k => (a[`f${k}:s_ly`] - a[`f${k}:gp_ly`] + a[`f${k}:dl_ly`]) * f, pc = k => a[`f${k}:s_ty`] - a[`f${k}:gp_ty`] + a[`f${k}:dl_ty`];
+  const avg = (from, g) => { let t = 0, n = 0; for (let k = from; k < Math.min(all.length, from + FWD_CW); k++) { t += g(k); n++; } return n ? t / n : 0; };
+  let st = a["wk:st_ty"], sales = 0, psales = 0, intake = 0, outWk = null;
   ws.forEach((w, k) => {
-    const s = a[`f${k}:s_ly`] * f, c = (a[`f${k}:s_ly`] - a[`f${k}:gp_ly`]) * f;
-    sales += s; cogs += c; intake += a[`f${k}:in_ty`]; psales += a[`f${k}:s_ty`]; pcogs += a[`f${k}:s_ty`] - a[`f${k}:gp_ty`];
-    st += a[`f${k}:in_ty`] - c;
+    sales += a[`f${k}:s_ly`] * f; intake += a[`f${k}:in_ty`]; psales += a[`f${k}:s_ty`];
+    st += a[`f${k}:in_ty`] - tc(k);
     if (outWk === null && st <= 0 && a["wk:st_ty"] > 0) outWk = w;
   });
-  const n = Math.max(1, ws.length), rate = cogs / n, prate = pcogs / n, last = ws.length ? `f${ws.length - 1}:` : null;
+  const rate0 = avg(0, tc), rate = avg(H, tc), prate = avg(H, pc), last = H ? `f${H - 1}:` : null;
   const plan = last ? a[last + "st_ty"] : null;
-  const cover0 = rate > 0 ? a["wk:st_ty"] / rate : null, cover = rate > 0 ? Math.max(0, st) / rate : null;
+  const cover0 = rate0 > 0 ? a["wk:st_ty"] / rate0 : null, cover = rate > 0 ? Math.max(0, st) / rate : null;
   const planCover = prate > 0 && plan !== null ? plan / prate : null;
   const big = sales >= FWD_MIN || a["wk:st_ty"] >= FWD_MIN;
-  const flag = !ws.length || cover === null ? "" : outWk !== null && big ? `✕ Stock-out by ${MF.weeks[outWk].code.replace(/^\S+\s+/, "")}`
+  const flag = !H || cover === null ? "" : outWk !== null && big ? `✕ Stock-out by ${MF.weeks[outWk].code.replace(/^\S+\s+/, "")}`
     : cover < fwdLo && big ? "! Below band" : cover > fwdHi && big ? "! Overstocked" : "✓ In band";
   o = { trend, stock0: a["wk:st_ty"], sales, psales, intake, stock: st, plan, cover0, cover, planCover, outWk, flag, gap: plan === null ? null : st - plan };
   fwdMemo.set(a, o); return o;
@@ -597,11 +603,15 @@ function fwdAsr(view) {
 const fwdLevel = f => f.startsWith("✕") ? "neg" : f.startsWith("!") ? "warn" : f ? "pos" : "";
 function fwdRows(view) {
   const ws = fwdWeeks(), G = fwdGroups(view), cube = mfCube(G.groupOf, G.names.length, "all");
-  const blocks = [["wk:", mfWeeks("wk")], ["l4:", mfWeeks("l4")], ...ws.map((w, k) => [`f${k}:`, [w]])];
+  const blocks = [["wk:", mfWeeks("wk")], ["tr:", fwdTrendWeeks()], ...fwdAll().map((w, k) => [`f${k}:`, [w]])];
   const asr = fwdAsr(view), rows = [];
   for (let g = 0; g < G.names.length; g++) {
     const a = {}; for (const [pre, w] of blocks) Object.assign(a, mfVal(cube, g, w, pre));
-    if (!a["wk:st_ty"] && !a["l4:s_ty"]) continue;
+    if (!a["wk:st_ty"] && !a["tr:s_ty"]) continue;
+    // no forward sales, left out of the report and the export: nothing planned over the look-ahead, and nothing at
+    // trend either (no LY sales for those weeks, or no sales at all over the trend weeks, so the trend is -100%)
+    let ps = 0, ls = 0; for (let k = 0; k < ws.length; k++) { ps += Math.abs(a[`f${k}:s_ty`]); ls += Math.abs(a[`f${k}:s_ly`]); }
+    if (!ps && (!ls || !a["tr:s_ty"])) continue;
     const r = asr && asr.get(g); a.r_sohu = r ? r.sohu + r.sit : 0; a.r_soh = r ? r.sohu : 0; a.r_f13 = r ? r.f13 : 0;
     rows.push({ label: G.names[g], g: G.rep[g], a });
   }
@@ -614,7 +624,7 @@ function fwdCols(ws) {
   return [
     { grp: "Now", id: "f_st0", label: "Stock at cost", f: a => P(a).stock0, t: "$" },
     { grp: "Now", id: "f_cv0", label: "Cover", f: a => P(a).cover0, t: "wc" },
-    { grp: "Now", id: "f_tr", label: "L4 trend vs LY", f: a => P(a).trend, t: "pct", c: 1 },
+    { grp: "Now", id: "f_tr", label: `L${fwdH} trend vs LY`, f: a => P(a).trend, t: "pct", c: 1 },
     { grp: `Next ${ws.length} weeks (${mfRange(ws)})`, id: "f_ps", label: "Planned sales", f: a => P(a).psales, t: "$" },
     { grp: `Next ${ws.length} weeks (${mfRange(ws)})`, id: "f_s", label: "Sales at trend", f: a => P(a).sales, t: "$" },
     { grp: `Next ${ws.length} weeks (${mfRange(ws)})`, id: "f_in", label: "Planned intake", f: a => P(a).intake, t: "$" },
@@ -645,7 +655,7 @@ function renderFwd(page, st, main) {
   ].join("")}</section>`;
   const num = (id, v, lab) => `<label class="note" for="${id}">${lab}</label><input type="number" id="${id}" value="${v}" min="0" max="52" step="1" style="width:56px" aria-label="${lab}">`;
   const bar = mfSeg("fwdh", String(fwdH), [["4", "4 weeks"], ["6", "6 weeks"]], "Look ahead") + num("fwdLo", fwdLo, "Band from") + num("fwdHi", fwdHi, "to");
-  const note = `<p class="note" style="padding:8px 12px 12px">Stock is at cost. Each week's projected stock is last week's plus the working plan's intake, less cost of sales at the current trend: LY's cost of sales for that week times the last 4 weeks' sales trend vs LY (capped between -70% and +100%). Cover is stock divided by the average weekly cost of sales over the look-ahead weeks. Planned sales, planned intake, plan stock and plan cover use the TY working plan. Rows are flagged against the target band only when their sales or stock are at least ${fmt(FWD_MIN, "$full")}. Concession class groups (no stock held) are left out.${ASR ? " Replenishment cover is from the ASR extract: units on hand (ex in transit), and on hand plus in transit, over the next-13-week replenishment forecast per week." : ""}</p>`;
+  const note = `<p class="note" style="padding:8px 12px 12px">Stock is at cost. Each week's projected stock is last week's plus the working plan's intake, less cost of sales at the current trend: LY's cost of sales for that week (sales − (2nd GP − deals), as deals sit inside 2nd GP) times the sales trend vs LY over the last ${fwdH} weeks (capped between -70% and +100%). Cover is stock at cost divided by the average weekly cost of sales over the following ${FWD_CW} weeks (or as many as the MFP holds): now, from this week's stock; projected, from the stock at the end of the look-ahead. Planned sales, planned intake, plan stock and plan cover use the TY working plan. All figures are ex GST. Categories with no forward sales are left out. Rows are flagged against the target band only when their sales or stock are at least ${fmt(FWD_MIN, "$full")}. Concession class groups (no stock held) are left out.${ASR ? " Replenishment cover is from the ASR extract: units on hand (ex in transit), and on hand plus in transit, over the next-13-week replenishment forecast per week." : ""}</p>`;
   const cols = fwdCols(ws);
   if (!cols.find(c => c.id === st.sort) && st.sort !== "label") { st.sort = "f_s"; st.dir = -1; }
   renderMfpTable(page, st, main, { title: `Forward look · next ${ws.length} weeks (${esc(mfRange(ws))})`, cols, rows, total, extraBar: bar, note, mfpBars: false, top });
@@ -653,6 +663,18 @@ function renderFwd(page, st, main) {
   for (const [id, set] of [["fwdLo", v => fwdLo = v], ["fwdHi", v => fwdHi = v]]) {
     const el = $("#" + id); if (el) el.onchange = () => { const v = Math.max(0, Math.min(52, +el.value || 0)); set(v); if (fwdLo > fwdHi) [fwdLo, fwdHi] = [fwdHi, fwdLo]; renderPage(); };
   }
+}
+// remit performance, one line for the executive summary headlines and the email: each remit's sales this week and
+// season to date, vs LY and vs the latest forecast (CP) or budget, per the summary toggle. Only with a Remit column.
+function remitHeadline(X) {
+  if (!REMIT_ON || !MFD || MF_A === null) return "";
+  const view = MF_VIEWS.find(v => v.id === "remit"), G = mfGroups(view), cube = mfCube(G.groupOf, G.names.length, "all");
+  const XN = X === "cp" ? "forecast" : "budget", wk = mfWeeks("wk"), std = mfWeeks("std");
+  const R = G.names.map((n, g) => ({ n, w: mfVal(cube, g, wk), s: mfVal(cube, g, std) }))
+    .filter(r => r.n !== "Unmapped" && (r.w.s_ty || r.w.s_ly || r.s.s_ty)).sort((a, b) => b.w.s_ty - a.w.s_ty);
+  if (!R.length) return "";
+  const one = r => `${r.n} ${fmtBig(r.w.s_ty, "$")}, ${pctTxt(varp(r.w.s_ty, r.w.s_ly))} to LY and ${pctTxt(varp(r.w.s_ty, r.w["s_" + X]))} to ${XN} (STD ${pctTxt(varp(r.s.s_ty, r.s.s_ly))} to LY, ${pctTxt(varp(r.s.s_ty, r.s["s_" + X]))} to ${XN})`;
+  return `Remit performance this week: ${R.map(one).join("; ")}.`;
 }
 // one line for the executive summary headlines
 function fwdHeadline() {
@@ -689,7 +711,7 @@ function renderSwing(page, st, main) {
   cols.push({ grp: "Swing", id: "swb", label: "BTA vs STD", f: a => sw(a, "std:", "bta:"), t: "pts", c: 1 });
   // BTA sales risk at the STD run rate: LY BTA sales x (1 + STD sales % vs LY), against the TY (working plan) BTA
   for (const c of BTA_RISK_COLS) cols.push(c);
-  // by quarter, from the current quarter to the end of the year, each like for like (Winter week 27 left out):
+  // by quarter, for each quarter still to start this year (a started quarter is in BTA), each like for like (Winter week 27 left out):
   // sales TY vs LY and the swing of each quarter's variance against STD
   QS.forEach((q, k) => {
     const g = `${q.label} (${q.season} ${mfRange(q.ws)}${q.lfl ? ", LFL excl. wk 27" : ""}) · `, pre = `q${k}:`;
@@ -713,7 +735,8 @@ function mfQtrsAhead() {
     let q = out.find(x => x.label === w.quarter); if (!q) out.push(q = { label: w.quarter, season: w.season, ws: [], all: [], lfl: false });
     q.all.push(i); if (mfIs27(w)) q.lfl = true; else q.ws.push(i);
   }
-  return out.filter(q => q.all.some(i => i >= MF_A) && q.ws.length);
+  // a quarter that has started (any week actualised) is left out: BTA already covers it
+  return out.filter(q => q.all.every(i => i > MF_A) && q.ws.length);
 }
 const btaStd = a => { const r = varp(a["std:s_ty"], a["std:s_ly"]); return r === null ? null : a["bta:s_ly"] * (1 + r); };
 const btaRisk = a => { const p = btaStd(a); return p === null ? null : p - a["bta:s_ty"]; };
@@ -730,7 +753,7 @@ function swingRiskHtml(view) {
     const trend = varp(a["l4:s_ty"], a["l4:s_ly"]);
     const n4T = trend === null ? null : a["n4:s_ly"] * (1 + trend), btaT = trend === null ? null : a["bta:s_ly"] * (1 + trend);
     const gap4 = n4T === null ? null : n4T - a["n4:s_ty"], gap = btaT === null ? null : btaT - a["bta:s_ty"];
-    const cogs4 = (a["n4:s_ty"] - a["n4:gp_ty"]) / Math.max(1, n4.length);
+    const cogs4 = (a["n4:s_ty"] - a["n4:gp_ty"] + a["n4:dl_ty"]) / Math.max(1, n4.length); // deals are in 2nd GP, so they come out
     const cover = cogs4 > 0 && a["wk:st_ty"] > 0 ? a["wk:st_ty"] / cogs4 : null; // no cover for concessions (no stock held)
     const flags = [];
     const gp = div(gap, a["bta:s_ty"]);
@@ -760,7 +783,7 @@ function swingRiskHtml(view) {
   return `<section class="card"><div class="toolbar"><h2>Risk</h2><span class="note">Can the plan be delivered at the current trend? Rows follow the view and filters above.${U() === "$000" ? " Dollar values in $000." : ""}</span></div>${kp}
     <h3 class="sec">At risk: plan above trend, or low stock cover</h3>${tbl(risk, "Nothing is flagged at risk for this selection.")}
     <h3 class="sec">Upside and excess: trend above plan, or high stock cover</h3>${tbl(up, "Nothing is flagged for this selection.")}
-    <p class="note" style="padding:4px 12px 12px">BTA sales risk = LY BTA sales × (1 + STD sales % vs LY), less the TY (working plan) BTA; negative means the plan needs more than the STD run rate delivers. Trend = last 4 weeks sales vs LY (${esc(mfRange(l4))}). "At trend" applies that trend to LY sales for the next 4 weeks and the BTA weeks. Plan above trend: BTA gap at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} below plan. Upside: at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} above. Cover = closing stock at cost ÷ average weekly cost of sales in the next 4 weeks plan (sales − 2nd GP); low under ${COVER_LO} weeks, high over ${COVER_HI} weeks. Total regular + clearance unless the scope toggle above says otherwise.</p></section>`;
+    <p class="note" style="padding:4px 12px 12px">BTA sales risk = LY BTA sales × (1 + STD sales % vs LY), less the TY (working plan) BTA; negative means the plan needs more than the STD run rate delivers. Trend = last 4 weeks sales vs LY (${esc(mfRange(l4))}). "At trend" applies that trend to LY sales for the next 4 weeks and the BTA weeks. Plan above trend: BTA gap at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} below plan. Upside: at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} above. Cover = closing stock at cost ÷ average weekly cost of sales in the next 4 weeks plan (sales − (2nd GP − deals)); low under ${COVER_LO} weeks, high over ${COVER_HI} weeks. Total regular + clearance unless the scope toggle above says otherwise.</p></section>`;
 }
 function renderWssi(page, st, main) {
   if (!MFD || MF_A === null) return mfMissing(main);
@@ -1667,6 +1690,7 @@ function mfSummaryHtml() {
   const dj = djsPerf();
   if (dj) { const g = (k, x = "") => `(${dj[k].n} stores${x}) ${fmtBig(dj[k].w.s, "$")}, ${pctTxt(dj[k].w.vp)}`;
     H.push(`DJs store performance vs LY this week: closing locations ${g("C", ", 2026 closures")}; shared DJ locations ${g("S")}; other locations ${g("O")}. Season to date: closing ${pctTxt(dj.C.h.vp)}, shared ${pctTxt(dj.S.h.vp)}, other ${pctTxt(dj.O.h.vp)}.`); }
+  { const rl = remitHeadline(X); if (rl) H.push(rl); }
   { const fl = fwdHeadline(); if (fl) H.push(fl); }
   // categories furthest from forecast this week
   const cv = MF_VIEWS[0], G = mfGroups(cv), cc = mfCube(G.groupOf, G.names.length, "all");
@@ -2284,6 +2308,9 @@ const cellV = (v, t) => ({ text: t === "$" ? fmtBig(v, "$") : t === "vp" ? pctTx
 const PERF_COLS = [{ label: "Sales $", t: "$" }, { label: "Sales LY", t: "$" }, { label: "Var %", t: "vp" }, { label: "GP %", t: "pct" }, { label: "GP % var", t: "pts" }, { label: "MD %", t: "pct" }, { label: "Sell-thru", t: "pct" }];
 const perfCells = (label, p) => [{ text: label }, cellV(p.s, "$"), cellV(p.sly, "$"), cellV(p.vp, "vp"), cellV(div(p.gp, p.s), "pct"),
   cellV(div(p.gp, p.s) !== null && div(p.gply, p.sly) !== null ? div(p.gp, p.s) - div(p.gply, p.sly) : null, "pts"), cellV(p.md, "pct"), cellV(p.st, "pct")];
+// the email's top 10 brands and product types also show MD % LY and sell-thru LY, each beside its TY column
+const TOP_COLS = [...PERF_COLS.slice(0, 6), { label: "MD % LY", t: "pct" }, PERF_COLS[6], { label: "Sell-thru LY", t: "pct" }];
+const topCells = (label, p) => { const c = perfCells(label, p); return [...c.slice(0, 7), cellV(p.mdly, "pct"), c[7], cellV(p.stly, "pct")]; };
 const listNames = rs => rs.map(r => `${r.label} (${pctTxt(r.p.vp)})`).join(", ").replace(/, ([^,]*)$/, " and $1");
 
 // Bar chart to PNG for the email: one bar per item, green when positive and red when negative, value labels.
@@ -2316,6 +2343,8 @@ const dif = (a, b) => a === null || b === null ? null : a - b;
 const oneOf = k => { const s = new Set(); CGS.forEach((c, i) => { if (masks.cg[i]) s.add(c[k]); }); return s.size === 1 ? [...s][0] : null; };
 const oneTpc = () => oneOf("tpc"), oneCat = () => oneOf("cat");
 // Email drill level: all TPCs; one TPC -> its categories; one category -> its class groups
+// the email's topline table at total level: merchandise mixes by name (no subtotals)
+const EMAIL_MIXES = [["National Brands", /national/i], ["MEBs", /^meb/i], ["Concessions", /concession/i]];
 const emailLevel = () => { const cat = oneCat(); if (cat) return { solo: cat, view: "cg", label: "Class group", plural: "class groups" };
   const tpc = oneTpc(); return tpc ? { solo: tpc, view: "cat", label: "Category", plural: "categories" } : { solo: null, view: "tpc", label: "TPC", plural: "TPCs" }; };
 function emailForecast() {
@@ -2336,11 +2365,21 @@ function emailForecast() {
     return [cellV(ty, "$"), cellV(ly, "$"), ...vCells(ty, ly, tone), cellV(x, "$"), ...vCells(ty, x, tone)]; })];
   const colsFor = ms => [{ label: gl }, ...ms.flatMap(([, l]) => [{ label: l + " TY" }, { label: "LY" }, { label: "TY vs LY $" }, { label: "TY vs LY %" }, { label: XL }, { label: `TY vs ${XL} $` }, { label: `TY vs ${XL} %` }])];
   const tbl = (ms, what) => tablePng(`${byCat ? solo : "Total apparel"} ${what} · ${mfWeekLabel(MF_A)} · TY vs LY and ${XN} (${XL})`, colsFor(ms), [...rows.map(r => ({ cells: cellsFor(ms)(r) })), { kind: "total", cells: cellsFor(ms)(T) }]);
-  const img = tbl(MS.slice(0, 2), "sales and GP"), img2 = tbl(MS.slice(2), "stock and intake");
-  // season to date, week by week: sales variance % to CP
-  // CP carries actuals for past weeks, so the weekly trend is shown against LY
-  const chart = barPng("Sales vs LY, week by week", std.map(i => { const o = mfVal(tc, 0, [i]); return { label: "Wk " + MF.weeks[i].wk, v: varp(o.s_ty, o.s_ly), hl: i === MF_A }; }),
-    v => (v > 0 ? "+" : "") + nf1.format(v * 100) + "%", { w: Math.max(480, std.length * 44 + 20), sub: `${MF.weeks[MF_A].season} season to date; this week in the darker bar` });
+  // at total level, one table in the Category report's default layout: Sales and GP, each TY then the variance $ and %
+  // to LY, CP and budget. A single category or TPC keeps the two tables against LY and the toggle's plan.
+  const totCells = r => [{ text: r.n }, ...MS.slice(0, 2).flatMap(([m]) => { const ty = r.w[m + "_ty"];
+    return [cellV(ty, "$"), ...["ly", "cp", "bd"].flatMap(k => vCells(ty, r.w[m + "_" + k], true))]; })];
+  const totCols = [{ label: gl }, ...MS.slice(0, 2).flatMap(([, l]) => [{ label: l + " TY" }, ...["ly", "cp", "bd"].flatMap(k => [{ label: `vs ${k === "bd" ? "Budget" : MFVL[k]} $` }, { label: `vs ${k === "bd" ? "Budget" : MFVL[k]} %` }])])];
+  // rows: Total apparel, National Brands, MEBs, Concessions, the remits (once mapped), then the TPCs; no subtotals
+  const byView = (id, keep) => { const v = MF_VIEWS.find(x => x.id === id); if (!v) return [];
+    const g = mfGroups(v), cb = mfCube(g.groupOf, g.names.length, "all");
+    return g.names.map((n, gi) => ({ n, w: mfVal(cb, gi, wk), s: mfVal(cb, gi, std) })).filter(r => keep(r.n)); };
+  const mixes = EMAIL_MIXES.map(([lbl, re]) => { const m = byView("mix", n => re.test(n)); if (!m.length) return null;
+    const w = {}, st = {}; m.forEach(r => { addInto(w, r.w); addInto(st, r.s); }); return { n: lbl, w, s: st }; }).filter(Boolean);
+  const remits = REMIT_ON ? byView("remit", n => n !== "Unmapped").sort((a, b) => b.w.s_ty - a.w.s_ty) : [];
+  const imgs = byCat ? [tbl(MS.slice(0, 2), "sales and GP"), tbl(MS.slice(2), "stock and intake")]
+    : [tablePng(`Total apparel sales and GP · ${mfWeekLabel(MF_A)} · TY vs LY, CP and budget`, totCols,
+      [{ kind: "total", cells: totCells(T) }, ...[...mixes, ...remits, ...rows].map(r => ({ cells: totCells(r) }))])];
   // Commentary calls out material overs and unders to the plan only (forecast or budget, per the toggle).
   // Material = at least 3% and at least $50k (or 0.5% of the total, if larger) away from plan.
   const XW = X === "cp" ? "forecast" : "budget";
@@ -2364,7 +2403,16 @@ function emailForecast() {
   }
   const quiet = rows.filter(r => !matRows.some(o => o.r === r)).map(r => r.n);
   if (quiet.length) c.push(`${matRows.length ? "Everything else" : `All ${L.plural}`} (${quiet.join(", ")}) ${quiet.length === 1 ? "is" : "are"} within tolerance of ${XW}: under 3% or under ${fmtBig(matFloor("s"), "$")}.`);
-  return { title: "Topline performance to forecast", imgs: [img, img2, chart], c };
+  if (!byCat && mixes.length) {
+    // the new lines of the table: merchandise mix (and remits, below), each vs LY, CP and budget, with GP %
+    const v3 = o => `${pctTxt(varp(o.s_ty, o.s_ly))} to LY, ${pctTxt(varp(o.s_ty, o.s_cp))} to CP, ${pctTxt(varp(o.s_ty, o.s_bd))} to budget`;
+    const gpm = o => { const a = gpp(o, "ty"), b = gpp(o, "ly"); return a === null ? "" : `, GP % ${fmt(a, "pct")}${b === null ? "" : ` (${pts(a - b)} vs LY)`}`; };
+    c.push(`By merchandise mix: ${mixes.map(m => `${m.n} ${fmtBig(m.w.s_ty, "$")}, ${v3(m.w)}${gpm(m.w)}`).join("; ")}.`);
+    const best = [...mixes].filter(m => varp(m.w.s_ty, m.w.s_ly) !== null).sort((a, b) => varp(b.w.s_ty, b.w.s_ly) - varp(a.w.s_ty, a.w.s_ly));
+    if (best.length > 1) c.push(`Strongest mix vs LY: ${best[0].n} (${pctTxt(varp(best[0].w.s_ty, best[0].w.s_ly))}); softest: ${best[best.length - 1].n} (${pctTxt(varp(best[best.length - 1].w.s_ty, best[best.length - 1].w.s_ly))}).`);
+  }
+  { const rl = remitHeadline(X); if (rl) c.push(rl); }
+  return { title: "Topline performance to forecast", imgs, c };
 }
 
 // Aged inventory aside (aged health extract): short table by TPC and two comments.
@@ -2411,6 +2459,7 @@ function emailAsr() {
 
 // DJs combat plan: stores flagged "2026 Closure" in the Store Index against all B&M stores.
 const DJ_CLOSE = "2026 Closure";
+const DJ_CAT_VIEW = groupView("cat", "Category", CGS, c => c.cat);
 function emailDjs() {
   const cl = LOCS.map(l => l.dj === DJ_CLOSE), bm = LOCS.map(l => l.type === "BNM STORES");
   if (!cl.some(Boolean)) return null;
@@ -2424,8 +2473,8 @@ function emailDjs() {
   const sRows = C.rows.map(r => ({ label: r.label, p: perf(r.a) })).sort((a, b) => b.p.s - a.p.s);
   const simg = tablePng(`DJs combat plan: stores near 2026 David Jones closures`, [{ label: "Store" }, ...PERF_COLS],
     [...sRows.map(r => ({ cells: perfCells(r.label, r.p) })), { kind: "sub", cells: perfCells("Closing locations (2026 closures)", Ct) }, ...(Sh.rows.length ? [{ kind: "sub", cells: perfCells("Shared DJ locations", St) }] : []), { kind: "sub", cells: perfCells("Other locations", Rt) }, { kind: "total", cells: perfCells("All B&M stores (national)", Nt) }]);
-  // class groups: growth in closure stores vs their national (all B&M) growth
-  const cgView = { lookup: () => null, names: () => CGS.map(c => c.desc) };
+  // categories: growth in closure stores vs their national (all B&M) growth
+  const cgView = DJ_CAT_VIEW;
   // season to date: steadier than one week, and it covers the period since the closures were announced
   const kp = per; per = "htd"; let cgs;
   try {
@@ -2437,13 +2486,13 @@ function emailDjs() {
       .map(x => ({ ...x, gap: x.p.vp - x.n.vp, gain: x.p.s - x.p.sly * (1 + x.n.vp), share: div(x.p.s, x.n.s), shly: div(x.p.sly, x.n.sly) }))
       .filter(x => x.gap > 0 && x.gain > 0).sort((a, b) => b.gain - a.gain).slice(0, 10);
   } finally { per = kp; }
-  const cimg = cgs.length ? tablePng("Class groups beating their national trend in closure stores (season to date)", [{ label: "Class group" }, { label: "Closure sales" }, { label: "Closure vs LY" }, { label: "National vs LY" }, { label: "Gap" }, { label: "Gain above trend" }, { label: "Share of national" }, { label: "Share LY" }],
-    cgs.map(x => ({ cells: [{ text: `${CGS[x.r.g].desc} (${CGS[x.r.g].id})` }, cellV(x.p.s, "$"), pc(x.p.vp), pc(x.n.vp), ptc(x.gap), { text: money(x.gain), tone: "pos" }, cellV(x.share, "pct"), cellV(x.shly, "pct")] }))) : null;
+  const cimg = cgs.length ? tablePng("Categories beating their national trend in closure stores (season to date)", [{ label: "Category" }, { label: "Closure sales" }, { label: "Closure vs LY" }, { label: "National vs LY" }, { label: "Gap" }, { label: "Gain above trend" }, { label: "Share of national" }, { label: "Share LY" }],
+    cgs.map(x => ({ cells: [{ text: x.r.label }, cellV(x.p.s, "$"), pc(x.p.vp), pc(x.n.vp), ptc(x.gap), { text: money(x.gain), tone: "pos" }, cellV(x.share, "pct"), cellV(x.shly, "pct")] }))) : null;
   const c = [`The ${sRows.length} closing locations traded ${fmtBig(Ct.s, "$")} this week, ${pctTxt(Ct.vp)} vs LY against ${Sh.rows.length ? `${pctTxt(St.vp)} for the ${Sh.rows.length} shared DJ locations, ` : ""}${pctTxt(Rt.vp)} for the other locations (${pts(dif(Ct.vp, Rt.vp))}) and ${pctTxt(Nt.vp)} for all B&M stores. Season to date they are ${pctTxt(Ch.vp)} vs ${Sh.rows.length ? `${pctTxt(Shh.vp)} shared and ` : ""}${pctTxt(Rh.vp)} for the other locations (${pts(dif(Ch.vp, Rh.vp))}).`];
   const cs = sRows.filter(r => r.p.vp !== null).sort((a, b) => b.p.vp - a.p.vp);
   if (cs.length > 1) c.push(`Strongest closure store: ${cs[0].label} (${pctTxt(cs[0].p.vp)}); softest: ${cs[cs.length - 1].label} (${pctTxt(cs[cs.length - 1].p.vp)}).`);
   if (cgs.length) { const g$ = cgs.reduce((a, x) => a + x.gain, 0);
-    c.push(`Season to date, the top ${cgs.length} class groups beating their national trend in these stores are worth ${fmtBig(g$, "$")} above trend. Leading: ${cgs.slice(0, 5).map(x => `${CGS[x.r.g].desc} (${pctTxt(x.p.vp)} vs ${pctTxt(x.n.vp)} nationally, ${money(x.gain)})`).join(", ")}. These are the areas to keep backing in the combat plan.`); }
+    c.push(`Season to date, the top ${cgs.length} categories beating their national trend in these stores are worth ${fmtBig(g$, "$")} above trend. Leading: ${cgs.slice(0, 5).map(x => `${x.r.label} (${pctTxt(x.p.vp)} vs ${pctTxt(x.n.vp)} nationally, ${money(x.gain)})`).join(", ")}. These are the areas to keep backing in the combat plan.`); }
   return { title: "DJs combat plan", imgs: cimg ? [simg, cimg] : [simg], c };
 }
 
@@ -2458,7 +2507,7 @@ function buildEmail() {
       const rows = R.rows.map(r => ({ label: r.label, p: perf(r.a) })).sort((a, b) => b.p.s - a.p.s);
       const top = rows.slice(0, 10), share = div(top.reduce((a, r) => a + r.p.s, 0), T.s);
       const tt = top.reduce((a, r) => { a.s += r.p.s; a.sly += r.p.sly; return a; }, { s: 0, sly: 0 });
-      const img = tablePng(title, [{ label: noun }, ...PERF_COLS], [...top.map(r => ({ cells: perfCells(r.label, r.p) })), { kind: "total", cells: perfCells(`Total, all ${noun.toLowerCase()}s`, T) }]);
+      const img = tablePng(title, [{ label: noun }, ...TOP_COLS], [...top.map(r => ({ cells: topCells(r.label, r.p) })), { kind: "total", cells: topCells(`Total, all ${noun.toLowerCase()}s`, T) }]);
       const ahead = top.filter(r => r.p.vp !== null && r.p.vp > 0), behind = top.filter(r => r.p.vp !== null && r.p.vp < 0);
       const c = [];
       c.push(`The top 10 ${noun.toLowerCase()}s delivered ${fmtBig(tt.s, "$")}, ${fmt(share, "pct")} of total sales, ${pctTxt(varp(tt.s, tt.sly))} vs LY. ${top[0] ? `${top[0].label} led at ${fmtBig(top[0].p.s, "$")} (${pctTxt(top[0].p.vp)} vs LY).` : ""}`);
@@ -2484,9 +2533,8 @@ function buildEmail() {
     if (byVp.length > 1) rc.push(`Strongest region: ${byVp[0].label} (${pctTxt(byVp[0].p.vp)}, ${money(byVp[0].p.v)}). Softest: ${byVp[byVp.length - 1].label} (${pctTxt(byVp[byVp.length - 1].p.vp)}, ${money(byVp[byVp.length - 1].p.v)}).`);
     const gpp = div(T.gp, T.s), gpply = div(T.gply, T.sly);
     rc.push(`GP % ${fmt(gpp, "pct")} vs ${fmt(gpply, "pct")} LY (${pts(gpp - gpply)}); markdown ${fmt(T.md, "pct")} vs ${fmt(T.mdly, "pct")} LY.`);
-    const regChart = barPng("Sales vs LY by region (week)", regs.map(r => ({ label: r.label.length > 12 ? r.label.slice(0, 11) + "…" : r.label, v: r.p.vp, hl: true })), v => (v > 0 ? "+" : "") + nf1.format(v * 100) + "%", { w: Math.max(480, regs.length * 70 + 20) });
     const dj = emailDjs();
-    sections.push({ title: dj ? "Locations and DJs combat plan" : "Locations", imgs: [rimg, regChart, ...(dj ? dj.imgs : [])], c: [...rc, ...(dj ? dj.c.map((x, i) => (i ? "" : "DJs combat plan: ") + x) : [])] });
+    sections.push({ title: dj ? "Locations and DJs combat plan" : "Locations", imgs: [rimg, ...(dj ? dj.imgs : [])], c: [...rc, ...(dj ? dj.c.map((x, i) => (i ? "" : "DJs combat plan: ") + x) : [])] });
     const ag = emailAged(); if (ag) sections.push(ag);
     sections.forEach(s => { if (!s.imgs) s.imgs = [s.img]; });
 

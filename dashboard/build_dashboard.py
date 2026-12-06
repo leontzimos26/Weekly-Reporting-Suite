@@ -145,6 +145,7 @@ def upload_rules():
         "aged": {"row": 2, "min": 17},
         "asr": {"row": 1, "prefix": 14, "cols": ["Style", "Location", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]},
         "promo": {"row": 1, "cols": ["Season", "Week", "OFFER name", "tpc_name", "business_name", "start_date", "end_date", "online"]},
+        "cs": {"row": 1, "cols": ["Day", "Class Group", "Class Group Name", "Week", "Customer Spend $", "B&M", "Online Spend"], "ids": ["Class Group"]},
         "class_index": {"row": 1, "min": 9, "ids": 0},
         "store_index": {"row": 1, "min": 10, "ids": 0},
         "mfp_index": {"row": 2, "min": 5, "sheet": "Sheet1"},
@@ -322,6 +323,12 @@ def build(args):
         from promo import read_promo
         promo, n_promo = read_promo(args.promo)
         print(f"promo: {n_promo:,} apparel offers ({promo['ly']} and {promo['ty']})")
+    cs_gz = b""
+    if args.cs:
+        from cs import read_cs
+        cgs, cs, n_cs = read_cs(args.cs, cgs)
+        cs_gz = gzip.compress(json.dumps(cs, separators=(",", ":")).encode(), 9, mtime=0)
+        print(f"customer spend: {n_cs:,} rows, {len(set(cs['d'])):,} days, as at day {cs['last']} (week {cs['wk']})")
     asr_gz = b""
     if args.asr:
         from mfp import read_asr
@@ -385,9 +392,9 @@ def build(args):
     password = args.password or os.environ.get("DASHBOARD_PASSWORD", "")
     template = (HERE / "template.html").read_text(encoding="utf-8")
     if password:  # encrypt everything; the page asks for the password before decoding
-        enc = encrypt_payload(password, [meta_json.encode(), fact_gz, style_gz, mfp_gz, asr_gz])
+        enc = encrypt_payload(password, [meta_json.encode(), fact_gz, style_gz, mfp_gz, asr_gz, cs_gz])
         template = (template.replace("/*__ENC__*/null", json.dumps(enc))
-                    .replace("/*__META__*/null", "null").replace('"__FACT_B64__"', '""').replace('"__STYLE_B64__"', '""').replace('"__MFP_B64__"', '""').replace('"__ASR_B64__"', '""'))
+                    .replace("/*__META__*/null", "null").replace('"__FACT_B64__"', '""').replace('"__STYLE_B64__"', '""').replace('"__MFP_B64__"', '""').replace('"__ASR_B64__"', '""').replace('"__CS_B64__"', '""'))
     html = (template
             .replace("/*__ENC__*/null", "null")
             .replace("/*__META__*/null", meta_json.replace("</", "<\\/"))
@@ -396,7 +403,8 @@ def build(args):
             .replace("__LOGO_LIGHT__", data_uri(HERE / "assets" / "myer-logo-light.png"))
             .replace("__STYLE_B64__", base64.b64encode(style_gz).decode("ascii"))
             .replace("__MFP_B64__", base64.b64encode(mfp_gz).decode("ascii"))
-            .replace("__ASR_B64__", base64.b64encode(asr_gz).decode("ascii")))
+            .replace("__ASR_B64__", base64.b64encode(asr_gz).decode("ascii"))
+            .replace("__CS_B64__", base64.b64encode(cs_gz).decode("ascii")))
     if not args.artifact:  # standalone file: full document so browsers use standards mode
         html = "<!doctype html>\n<html lang=\"en\">\n" + html + "\n</html>\n"
     pathlib.Path(args.out).write_text(html, encoding="utf-8")
@@ -424,6 +432,7 @@ if __name__ == "__main__":
     ap.add_argument("--aged", default="", help="Aged Health workbook (class group level)")
     ap.add_argument("--aged-bridge-out", default="", help="write the aged health class group bridge to this .xlsx")
     ap.add_argument("--promo", default="", help="Promotional activity sheet (offers by season and week)")
+    ap.add_argument("--cs", default="", help="Customer Spend Report (day x class group: customer spend, B&M, online)")
     ap.add_argument("--asr", default="", help="ASR / OOS workbook (style x location x quintile)")
     ap.add_argument("--artifact", action="store_true", help="omit the doctype wrapper (for claude.ai Artifact publishing)")
     build(ap.parse_args())

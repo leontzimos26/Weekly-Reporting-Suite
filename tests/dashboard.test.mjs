@@ -276,6 +276,51 @@ test("Swing report: BTA sales risk at the STD run rate", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("tabs in the agreed order", async () => {
+  const ids = await page.$$eval("#tabs a", a => a.map(x => x.getAttribute("href").slice(1)));
+  const want = ["summary", "category", "wssi", "merchandise", "brand", "product-type", "ncv", "location", "asr", "consumer-spend", "aged-health", "top-styles", "swing", "forward", "promotions"];
+  assert.deepEqual(ids.filter(i => want.includes(i)), want);
+});
+
+test("Consumer Spend: season to date, latest week open, LY on retail week and weekday, campaigns", async () => {
+  await page.click('#tabs a[href="#consumer-spend"]'); await page.waitForTimeout(500);
+  const rows = () => page.$$eval("#main tbody tr", trs => trs.map(tr => ({ cls: tr.className, td: [...tr.querySelectorAll("td")].map(x => x.textContent.trim()) })));
+  let r = await rows();
+  assert.match(r[0].td[0], /^Season to date · Wk 1–18$/);
+  const weeks = r.filter(x => /^sub/.test(x.cls)).map(x => +x.td[0].match(/Wk (\d+)/)[1]);
+  assert.deepEqual(weeks, Array.from({ length: 18 }, (_, i) => 18 - i), "weeks newest first");
+  // only the latest week is open: its 7 days sit under it, Sunday first
+  assert.equal(r.filter(x => x.cls === "").length, 7);
+  assert.match(r[2].td[0], /^Sun /); assert.match(r[8].td[0], /^Sat /);
+  // LY is the same weekday, 52 weeks back
+  for (const x of r.slice(2, 9)) assert.equal(x.td[0].slice(0, 3), x.td[1].slice(0, 3));
+  const h = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent));
+  assert.deepEqual(h.filter(x => x.trim()).map(x => x.replace(/ \(\$000\)/, "")), ["Consumer spend", "B&M", "Online"]);
+  // weeks add up to the season total
+  const n = s => +s.replace(/[$,]/g, "");
+  await page.click("#csAll"); await page.waitForTimeout(300);
+  r = await rows(); assert.equal(r.filter(x => x.cls === "").length, 18 * 7);
+  const sumW = r.filter(x => /^sub/.test(x.cls)).reduce((a, x) => a + n(x.td[2]), 0);
+  assert.ok(Math.abs(sumW - n(r[0].td[2])) <= 18, `${sumW} vs ${r[0].td[2]}`);
+  // the class group filters apply
+  await page.click('.fbtn[data-f="tpc"]'); await page.waitForSelector("#popList li");
+  await page.hover("#popList li:nth-child(1)"); await page.click("#popList li:nth-child(1) .only"); await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+  assert.ok(n((await rows())[0].td[2]) < n(r[0].td[2]));
+  await page.click('.fbtn[data-f="tpc"]'); await page.waitForSelector("#popAll"); await page.click("#popAll"); await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+  // a campaign: its days against LY's run of the same campaign, with the timing explained
+  const opts = await page.$$eval("#csCamp option", o => o.map(x => x.value));
+  assert.ok(opts.length > 1);
+  await page.selectOption("#csCamp", opts[1]); await page.waitForTimeout(400);
+  assert.match(await mainText(), /TY runs .+ LY ran .+/);
+  assert.match((await rows())[0].td[0], /^Campaign to date · /);
+  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  assert.ok(isXlsx(readFileSync(await d.path())));
+  assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_Consumer Spend_/);
+  await page.selectOption("#csCamp", "-1"); await page.waitForTimeout(300);
+  assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
+  assert.deepEqual(errors, []);
+});
+
 test("Forward look: projected cover against a target band, with flags, export and a summary headline", async () => {
   await page.click('#tabs a[href="#forward"]'); await page.waitForTimeout(500);
   const txt = await mainText();
@@ -391,11 +436,13 @@ test("Remit from the Class Group Index: a filter, and a Rows by view on Merchand
     await page.click('[data-view]'); await page.waitForTimeout(200);
   }
   await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400);
-  // Top styles: Supplier in place of Remit, Supplier colour before Colour, unit cost and current RRP after SOH units
+  // Top styles: Supplier in place of Remit, Supplier colour before Colour, unit cost and current RRP after Colour
   { const h = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
     assert.ok(!h.includes("Remit") && h.includes("Supplier"), h.join("|"));
     assert.equal(h.indexOf("Supplier colour") + 1, h.indexOf("Colour"));
-    assert.deepEqual(h.slice(h.indexOf("SOH units"), h.indexOf("SOH units") + 3), ["SOH units", "Unit Cost $", "Current RRP $"]);
+    // unit cost and current RRP sit after Colour, before the sales units
+    assert.deepEqual(h.slice(h.indexOf("Colour"), h.indexOf("Colour") + 3), ["Colour", "Unit Cost $", "Current RRP $"]);
+    assert.ok(h.indexOf("Current RRP $") < h.indexOf("Sell-thru"));
     const r = await page.$$eval("#main tbody tr:not(.total)", (trs, ix) => { const tr = trs.find(t => t.cells[ix[0]].textContent !== "0"); return ix.map(i => tr.cells[i].textContent); },
       ["SOH cost", "SOH $", "SOH units", "Unit Cost $", "Current RRP $"].map(x => h.indexOf(x) + 0));
     const n = s => +s.replace(/[$,]/g, "");

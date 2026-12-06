@@ -34,7 +34,7 @@ const call = async (path, { method = "GET", body, key = KEY, json } = {}) => {
   await Promise.all(waits);
   return res;
 };
-const FILES = ["location", "style", "mfp", "aged", "asr", "promo", "class_index", "store_index", "mfp_index"];
+const FILES = ["location", "style", "mfp", "aged", "asr", "promo", "cs", "class_index", "store_index", "mfp_index"];
 const upload = async (id, bytes, v, chunk = 5) => {
   const parts = Math.ceil(bytes.length / chunk);
   for (let i = 0; i < parts; i++) assert.equal((await call(`upload?file=${id}&v=${v}&part=${i}`, { method: "PUT", body: bytes.subarray(i * chunk, (i + 1) * chunk) })).status, 200);

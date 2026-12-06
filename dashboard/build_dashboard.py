@@ -304,13 +304,18 @@ def build(args):
         # Style bridge: a style can sit on several rows of the style data (colour / clearance cycle),
         # so sum them before matching to the ASR style codes.
         sb = sty.assign(_k=sty["Style"].astype("int64").astype(str)).groupby("_k")[
-            ["Sales Un HTD", "Avg Sales Un L4Wks", "SOH Un"]].sum()
+            ["Sales Un HTD", "Sales Un HTD LY", "Avg Sales Un L4Wks", "SOH Un", "SOH Un Comp LY", "Sales Un", "Sales $"]].sum()
         codes = pd.Index([str(c) for c in asr["styles"]["code"]])
         sb = sb.reindex(codes)
         asr["styles"]["m"] = sb["Sales Un HTD"].notna().astype(int).tolist()
         asr["styles"]["htd"] = sb["Sales Un HTD"].fillna(0).round().astype(int).tolist()
         asr["styles"]["l4"] = sb["Avg Sales Un L4Wks"].fillna(0).round(1).tolist()
         asr["styles"]["ssoh"] = sb["SOH Un"].fillna(0).round().astype(int).tolist()
+        # for the style table: STD units LY, style SOH LY, and this week's sales units and $
+        asr["styles"]["htdly"] = sb["Sales Un HTD LY"].fillna(0).round().astype(int).tolist()
+        asr["styles"]["ssohly"] = sb["SOH Un Comp LY"].fillna(0).round().astype(int).tolist()
+        asr["styles"]["wu"] = sb["Sales Un"].fillna(0).round().astype(int).tolist()
+        asr["styles"]["ws"] = sb["Sales $"].fillna(0).round().astype(int).tolist()
         sup = sty.assign(_k=sty["Style"].astype("int64").astype(str)).groupby("_k")["Supplier"].first().map(clean_str).reindex(codes).fillna("Unknown supplier")
         supl = sorted(set(sup))
         asr["suppliers"] = supl

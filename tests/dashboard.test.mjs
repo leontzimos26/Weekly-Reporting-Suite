@@ -256,11 +256,31 @@ test("Top styles: the search finds the top N of the matching styles, not just ma
   assert.deepEqual(errors, []);
 });
 
+test("Swing report: BTA sales risk at the STD run rate", async () => {
+  await page.click('#tabs a[href="#swing"]'); await page.waitForTimeout(500);
+  const g = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent));
+  assert.ok(g.some(x => x.startsWith("BTA sales risk at STD run rate")), g.join("|"));
+  const h = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
+  for (const x of ["BTA at STD rate", "Risk $ vs TY", "Risk % vs TY"]) assert.ok(h.includes(x), x);
+  // the swing by quarter (current quarter to year end, like for like) sits at the end, after the swing and the BTA risk
+  const q0 = g.findIndex(x => /^Qtr \d/.test(x));
+  assert.ok(q0 > g.findIndex(x => x.startsWith("BTA sales risk")) && q0 > g.indexOf("Swing"), g.join("|"));
+  assert.ok(g.slice(q0).every(x => /^Qtr \d/.test(x)) && g.slice(q0).length >= 2, g.join("|"));
+  assert.ok(h.filter(x => x === "Swing vs STD").length === g.slice(q0).length, "one swing column per quarter");
+  const k = await page.$$eval(".kpis .kpi .k", t => t.map(x => x.textContent));
+  assert.ok(k.includes("BTA at STD run rate") && k.includes("BTA sales risk"), k.join("|"));
+  assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
+  assert.deepEqual(errors, []);
+});
+
 test("Forward look: projected cover against a target band, with flags, export and a summary headline", async () => {
   await page.click('#tabs a[href="#forward"]'); await page.waitForTimeout(500);
   const txt = await mainText();
   assert.match(txt, /Forward look · next 6 weeks/);
   assert.match(txt, /Heading for a stock-out/i); assert.match(txt, /Projected cover/); assert.match(txt, /Against 6–16 wks/);
+  const fh = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
+  assert.deepEqual(fh.slice(fh.indexOf("Planned sales"), fh.indexOf("Planned sales") + 3), ["Planned sales", "Sales at trend", "Planned intake"]);
+  assert.ok(fh.includes("Cover ex in transit") && fh.includes("Cover incl. in transit"), fh.join("|"));
   assert.doesNotMatch(txt, /NaN|undefined|Infinity/);
   const flags = await page.$$eval("#main tbody td.txt", t => t.map(x => x.textContent).filter(s => /In band|Below band|Overstocked|Stock-out/.test(s)));
   assert.ok(flags.length > 3, flags.join(","));

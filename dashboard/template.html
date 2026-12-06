@@ -566,10 +566,10 @@ const fwdMemo = new WeakMap();
 function fwdCalc(a) {
   let o = fwdMemo.get(a); if (o) return o;
   const ws = fwdWeeks(), trend = varp(a["l4:s_ty"], a["l4:s_ly"]), f = trend === null ? 1 : Math.min(2, Math.max(0.3, 1 + trend));
-  let st = a["wk:st_ty"], sales = 0, cogs = 0, pcogs = 0, intake = 0, outWk = null;
+  let st = a["wk:st_ty"], sales = 0, psales = 0, cogs = 0, pcogs = 0, intake = 0, outWk = null;
   ws.forEach((w, k) => {
     const s = a[`f${k}:s_ly`] * f, c = (a[`f${k}:s_ly`] - a[`f${k}:gp_ly`]) * f;
-    sales += s; cogs += c; intake += a[`f${k}:in_ty`]; pcogs += a[`f${k}:s_ty`] - a[`f${k}:gp_ty`];
+    sales += s; cogs += c; intake += a[`f${k}:in_ty`]; psales += a[`f${k}:s_ty`]; pcogs += a[`f${k}:s_ty`] - a[`f${k}:gp_ty`];
     st += a[`f${k}:in_ty`] - c;
     if (outWk === null && st <= 0 && a["wk:st_ty"] > 0) outWk = w;
   });
@@ -580,7 +580,7 @@ function fwdCalc(a) {
   const big = sales >= FWD_MIN || a["wk:st_ty"] >= FWD_MIN;
   const flag = !ws.length || cover === null ? "" : outWk !== null && big ? `✕ Stock-out by ${MF.weeks[outWk].code.replace(/^\S+\s+/, "")}`
     : cover < fwdLo && big ? "! Below band" : cover > fwdHi && big ? "! Overstocked" : "✓ In band";
-  o = { trend, stock0: a["wk:st_ty"], sales, intake, stock: st, plan, cover0, cover, planCover, outWk, flag, gap: plan === null ? null : st - plan };
+  o = { trend, stock0: a["wk:st_ty"], sales, psales, intake, stock: st, plan, cover0, cover, planCover, outWk, flag, gap: plan === null ? null : st - plan };
   fwdMemo.set(a, o); return o;
 }
 // ASR replenishment cover (units) per row of a view: (SOH + in transit) / weekly forecast
@@ -602,7 +602,7 @@ function fwdRows(view) {
   for (let g = 0; g < G.names.length; g++) {
     const a = {}; for (const [pre, w] of blocks) Object.assign(a, mfVal(cube, g, w, pre));
     if (!a["wk:st_ty"] && !a["l4:s_ty"]) continue;
-    const r = asr && asr.get(g); a.r_sohu = r ? r.sohu + r.sit : 0; a.r_f13 = r ? r.f13 : 0;
+    const r = asr && asr.get(g); a.r_sohu = r ? r.sohu + r.sit : 0; a.r_soh = r ? r.sohu : 0; a.r_f13 = r ? r.f13 : 0;
     rows.push({ label: G.names[g], g: G.rep[g], a });
   }
   const total = {}; rows.forEach(r => addInto(total, r.a));
@@ -615,6 +615,7 @@ function fwdCols(ws) {
     { grp: "Now", id: "f_st0", label: "Stock at cost", f: a => P(a).stock0, t: "$" },
     { grp: "Now", id: "f_cv0", label: "Cover", f: a => P(a).cover0, t: "wc" },
     { grp: "Now", id: "f_tr", label: "L4 trend vs LY", f: a => P(a).trend, t: "pct", c: 1 },
+    { grp: `Next ${ws.length} weeks (${mfRange(ws)})`, id: "f_ps", label: "Planned sales", f: a => P(a).psales, t: "$" },
     { grp: `Next ${ws.length} weeks (${mfRange(ws)})`, id: "f_s", label: "Sales at trend", f: a => P(a).sales, t: "$" },
     { grp: `Next ${ws.length} weeks (${mfRange(ws)})`, id: "f_in", label: "Planned intake", f: a => P(a).intake, t: "$" },
     { grp: `At ${end}`, id: "f_st", label: "Projected stock", f: a => P(a).stock, t: "$" },
@@ -623,7 +624,8 @@ function fwdCols(ws) {
     { grp: `At ${end}`, id: "f_cv", label: "Projected cover", f: a => P(a).cover, t: "wc" },
     { grp: `At ${end}`, id: "f_pcv", label: "Plan cover", f: a => P(a).planCover, t: "wc" },
     { grp: `At ${end}`, id: "f_flag", label: `Against ${fwdLo}–${fwdHi} wks`, f: a => P(a).flag, t: "txt", cl: fwdLevel },
-    ...(ASR ? [{ grp: "Replenishment (ASR)", id: "f_rcv", label: "Cover incl. in transit", f: a => a.r_f13 > 0 ? a.r_sohu / (a.r_f13 / 13) : null, t: "wc" }] : []),
+    ...(ASR ? [{ grp: "Replenishment (ASR)", id: "f_rcx", label: "Cover ex in transit", f: a => a.r_f13 > 0 ? a.r_soh / (a.r_f13 / 13) : null, t: "wc" },
+      { grp: "Replenishment (ASR)", id: "f_rcv", label: "Cover incl. in transit", f: a => a.r_f13 > 0 ? a.r_sohu / (a.r_f13 / 13) : null, t: "wc" }] : []),
   ];
 }
 function renderFwd(page, st, main) {
@@ -643,7 +645,7 @@ function renderFwd(page, st, main) {
   ].join("")}</section>`;
   const num = (id, v, lab) => `<label class="note" for="${id}">${lab}</label><input type="number" id="${id}" value="${v}" min="0" max="52" step="1" style="width:56px" aria-label="${lab}">`;
   const bar = mfSeg("fwdh", String(fwdH), [["4", "4 weeks"], ["6", "6 weeks"]], "Look ahead") + num("fwdLo", fwdLo, "Band from") + num("fwdHi", fwdHi, "to");
-  const note = `<p class="note" style="padding:8px 12px 12px">Stock is at cost. Each week's projected stock is last week's plus the working plan's intake, less cost of sales at the current trend: LY's cost of sales for that week times the last 4 weeks' sales trend vs LY (capped between -70% and +100%). Cover is stock divided by the average weekly cost of sales over the look-ahead weeks. Plan stock and plan cover use the TY working plan. Rows are flagged against the target band only when their sales or stock are at least ${fmt(FWD_MIN, "$full")}. Concession class groups (no stock held) are left out.${ASR ? " Replenishment cover is from the ASR extract: units on hand plus in transit, over the next-13-week replenishment forecast per week." : ""}</p>`;
+  const note = `<p class="note" style="padding:8px 12px 12px">Stock is at cost. Each week's projected stock is last week's plus the working plan's intake, less cost of sales at the current trend: LY's cost of sales for that week times the last 4 weeks' sales trend vs LY (capped between -70% and +100%). Cover is stock divided by the average weekly cost of sales over the look-ahead weeks. Planned sales, planned intake, plan stock and plan cover use the TY working plan. Rows are flagged against the target band only when their sales or stock are at least ${fmt(FWD_MIN, "$full")}. Concession class groups (no stock held) are left out.${ASR ? " Replenishment cover is from the ASR extract: units on hand (ex in transit), and on hand plus in transit, over the next-13-week replenishment forecast per week." : ""}</p>`;
   const cols = fwdCols(ws);
   if (!cols.find(c => c.id === st.sort) && st.sort !== "label") { st.sort = "f_s"; st.dir = -1; }
   renderMfpTable(page, st, main, { title: `Forward look · next ${ws.length} weeks (${esc(mfRange(ws))})`, cols, rows, total, extraBar: bar, note, mfpBars: false, top });
@@ -677,13 +679,23 @@ function renderSwing(page, st, main) {
   if (!MFD || MF_A === null) return mfMissing(main);
   const view = page.views.find(v => v.id === st.view) || page.views[0];
   const B = [["l4:", mfWeeks("l4"), "Last 4 weeks"], ["std:", mfWeeks("std"), "STD"], ["n4:", mfWeeks("n4"), "Next 4 weeks"], ["bta:", mfWeeks("bta"), "BTA"]];
-  const { rows, total } = mfRowsFor(view, B.map(b => [b[0], b[1]]));
+  const QS = mfQtrsAhead();
+  const { rows, total } = mfRowsFor(view, [...B.map(b => [b[0], b[1]]), ...QS.map((q, k) => [`q${k}:`, q.ws])]);
   let cols = [];
   for (const [pre, ws, name] of B) cols = cols.concat(mfCols(pre, ["s"], `${name} (${mfRange(ws)}) · `));
   const vp = (a, pre) => varp(a[pre + "s_ty"], a[pre + "s_" + mfVs]);
   const sw = (a, from, to) => { const x = vp(a, to), y = vp(a, from); return x === null || y === null ? null : x - y; };
   cols.push({ grp: "Swing", id: "sw4", label: "Next 4 vs last 4", f: a => sw(a, "l4:", "n4:"), t: "pts", c: 1 });
   cols.push({ grp: "Swing", id: "swb", label: "BTA vs STD", f: a => sw(a, "std:", "bta:"), t: "pts", c: 1 });
+  // BTA sales risk at the STD run rate: LY BTA sales x (1 + STD sales % vs LY), against the TY (working plan) BTA
+  for (const c of BTA_RISK_COLS) cols.push(c);
+  // by quarter, from the current quarter to the end of the year, each like for like (Winter week 27 left out):
+  // sales TY vs LY and the swing of each quarter's variance against STD
+  QS.forEach((q, k) => {
+    const g = `${q.label} (${q.season} ${mfRange(q.ws)}${q.lfl ? ", LFL excl. wk 27" : ""}) · `, pre = `q${k}:`;
+    cols = cols.concat(mfCols(pre, ["s"], g));
+    cols.push({ grp: g + "Sales $", id: pre + "sw", label: "Swing vs STD", f: a => sw(a, "std:", pre), t: "pts", c: 1 });
+  });
   const note = `<p class="note" style="padding:8px 12px 12px">Sales $ only. Last 4 weeks and STD are actuals; next 4 weeks and BTA (balance to achieve, the rest of ${esc(MF.weeks[MF_A].season.toLowerCase())}) are the TY working plan. STD and BTA are seasonal. Swing is the change in the variance % to ${vsLbl()}: a positive swing means the plan needs a better trend than recent trading has delivered. As at ${esc(mfWeekLabel(MF_A))}.</p>`;
   if (!cols.find(c => c.id === st.sort) && st.sort !== "label") { st.sort = "std:s_ty"; st.dir = -1; }
   renderMfpTable(page, st, main, { title: "Swing report", cols, rows, total, extraBar: "", note });
@@ -692,10 +704,28 @@ function renderSwing(page, st, main) {
 // Risk: what the plan needs vs what the recent trend delivers.
 // Trend = last 4 weeks sales vs LY; applied to LY for the next 4 weeks and the BTA weeks.
 const RISK_PCT = 0.05, RISK_MIN = 50000, COVER_LO = 4, COVER_HI = 26;
+const mfIs27 = w => w.season === "Winter" && w.wk === 27;
+// quarters of the as-at financial year from the current one on, like for like: Winter week 27 (a 53rd week) left out
+function mfQtrsAhead() {
+  const W = MF.weeks, a = W[MF_A], out = [];
+  for (let i = 0; i < W.length; i++) {
+    const w = W[i]; if (w.fy !== a.fy) continue;
+    let q = out.find(x => x.label === w.quarter); if (!q) out.push(q = { label: w.quarter, season: w.season, ws: [], all: [], lfl: false });
+    q.all.push(i); if (mfIs27(w)) q.lfl = true; else q.ws.push(i);
+  }
+  return out.filter(q => q.all.some(i => i >= MF_A) && q.ws.length);
+}
+const btaStd = a => { const r = varp(a["std:s_ty"], a["std:s_ly"]); return r === null ? null : a["bta:s_ly"] * (1 + r); };
+const btaRisk = a => { const p = btaStd(a); return p === null ? null : p - a["bta:s_ty"]; };
+const BTA_RISK_COLS = [
+  { grp: "BTA sales risk at STD run rate", id: "br_proj", label: "BTA at STD rate", f: btaStd, t: "$" },
+  { grp: "BTA sales risk at STD run rate", id: "br_v", label: "Risk $ vs TY", f: btaRisk, t: "$", c: 1 },
+  { grp: "BTA sales risk at STD run rate", id: "br_vp", label: "Risk % vs TY", f: a => div(btaRisk(a), a["bta:s_ty"]), t: "pct", c: 1 },
+];
 function swingRiskHtml(view) {
   const wk = mfWeeks("wk"), l4 = mfWeeks("l4"), n4 = mfWeeks("n4"), bta = mfWeeks("bta");
   if (!bta.length) return `<section class="card"><div class="toolbar"><h2>Risk</h2></div><p class="note" style="padding:8px 12px">There are no weeks left in the season to assess.</p></section>`;
-  const { rows, total } = mfRowsFor(view, [["l4:", l4], ["n4:", n4], ["bta:", bta], ["wk:", wk]]);
+  const { rows, total } = mfRowsFor(view, [["l4:", l4], ["n4:", n4], ["bta:", bta], ["wk:", wk], ["std:", mfWeeks("std")]]);
   const calc = (label, a) => {
     const trend = varp(a["l4:s_ty"], a["l4:s_ly"]);
     const n4T = trend === null ? null : a["n4:s_ly"] * (1 + trend), btaT = trend === null ? null : a["bta:s_ly"] * (1 + trend);
@@ -723,12 +753,14 @@ function swingRiskHtml(view) {
     tile("BTA plan", fmtBig(T.a["bta:s_ty"], "$"), `${pctTxt(T.planVsLy)} vs LY · ${esc(mfRange(bta))}`),
     tile("BTA at current trend", T.btaT === null ? "–" : fmtBig(T.btaT, "$"), `last 4 weeks ${pctTxt(T.trend)} vs LY`),
     tile("Gap to plan at trend", T.gap === null ? "–" : `<span class="${cls(T.gap)}">${money(T.gap)}</span>`, `${pctTxt(T.gp)} of the BTA plan`),
+    tile("BTA at STD run rate", btaStd(T.a) === null ? "–" : fmtBig(btaStd(T.a), "$"), `STD ${pctTxt(varp(T.a["std:s_ty"], T.a["std:s_ly"]))} vs LY, on LY BTA ${fmtBig(T.a["bta:s_ly"], "$")}`),
+    tile("BTA sales risk", btaRisk(T.a) === null ? "–" : `<span class="${cls(btaRisk(T.a))}">${money(btaRisk(T.a))}</span>`, `${pctTxt(div(btaRisk(T.a), T.a["bta:s_ty"]))} vs the TY BTA`),
     tile("At risk", `${risk.length}`, `${esc(view.label.toLowerCase())} rows flagged`),
   ].join("")}</section>`;
   return `<section class="card"><div class="toolbar"><h2>Risk</h2><span class="note">Can the plan be delivered at the current trend? Rows follow the view and filters above.${U() === "$000" ? " Dollar values in $000." : ""}</span></div>${kp}
     <h3 class="sec">At risk: plan above trend, or low stock cover</h3>${tbl(risk, "Nothing is flagged at risk for this selection.")}
     <h3 class="sec">Upside and excess: trend above plan, or high stock cover</h3>${tbl(up, "Nothing is flagged for this selection.")}
-    <p class="note" style="padding:4px 12px 12px">Trend = last 4 weeks sales vs LY (${esc(mfRange(l4))}). "At trend" applies that trend to LY sales for the next 4 weeks and the BTA weeks. Plan above trend: BTA gap at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} below plan. Upside: at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} above. Cover = closing stock at cost ÷ average weekly cost of sales in the next 4 weeks plan (sales − 2nd GP); low under ${COVER_LO} weeks, high over ${COVER_HI} weeks. Total regular + clearance unless the scope toggle above says otherwise.</p></section>`;
+    <p class="note" style="padding:4px 12px 12px">BTA sales risk = LY BTA sales × (1 + STD sales % vs LY), less the TY (working plan) BTA; negative means the plan needs more than the STD run rate delivers. Trend = last 4 weeks sales vs LY (${esc(mfRange(l4))}). "At trend" applies that trend to LY sales for the next 4 weeks and the BTA weeks. Plan above trend: BTA gap at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} below plan. Upside: at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} above. Cover = closing stock at cost ÷ average weekly cost of sales in the next 4 weeks plan (sales − 2nd GP); low under ${COVER_LO} weeks, high over ${COVER_HI} weeks. Total regular + clearance unless the scope toggle above says otherwise.</p></section>`;
 }
 function renderWssi(page, st, main) {
   if (!MFD || MF_A === null) return mfMissing(main);

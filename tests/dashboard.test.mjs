@@ -251,3 +251,28 @@ test("Data refresh offers the latest index files, including ones only in the liv
   assert.deepEqual(errs, []);
   await p.close();
 });
+
+test("a wide table's left-right scrollbar stays at the bottom of the window", async () => {
+  const p = await browser.newPage({ viewport: { width: 700, height: 600 } }); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.goto(`file://${process.cwd()}/${OUT}/plain.html`);
+  await p.waitForSelector("#tabs a", { timeout: 60000 });
+  await p.click('#tabs a[href="#brand"]'); await p.waitForSelector(".tscroll table");
+  // find a wide table whose bottom is below the window, and bring its top into view
+  const ok = await p.evaluate(() => {
+    const s = [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2);
+    if (!s) return false;
+    s.style.maxHeight = "none"; s.style.height = "1200px"; s.scrollIntoView({ block: "start" }); return true;
+  });
+  assert.ok(ok, "a table wider than the window");
+  await p.waitForTimeout(300);
+  assert.equal(await p.$eval("#hbar", b => getComputedStyle(b).display), "block");
+  await p.$eval("#hbar", b => { b.scrollLeft = 150; });
+  await p.waitForTimeout(200);
+  const left = await p.evaluate(() => [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2).scrollLeft);
+  assert.ok(left > 100, "scrolling the bar scrolls the table");
+  // once the table's own scrollbar is on screen the floating one goes away
+  await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await p.waitForTimeout(300);
+  assert.equal(await p.$eval("#hbar", b => getComputedStyle(b).display), "none");
+  assert.deepEqual(errs, []);
+  await p.close();
+});

@@ -175,6 +175,32 @@ test("executive summary: headline tiles first, DJs closure line in the Headlines
   assert.deepEqual(errors, []);
 });
 
+test("rows with all values 0 or blank are hidden on every report; totals and text rows stay", async () => {
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
+  const cls = await page.evaluate(async () => {
+    const d = document.createElement("div");
+    d.innerHTML = `<table class="t"><tbody>
+      <tr class="total"><td class="first">Total</td><td>$0</td><td>0.0%</td></tr>
+      <tr><td class="first">Zero</td><td>$0</td><td>0.0%</td><td>+0.0 pts</td><td>–</td><td class="txt">Some supplier</td></tr>
+      <tr><td class="first">Value</td><td>$0</td><td>1.2%</td></tr>
+      <tr><td class="first">Text</td><td>$0</td><td>Low stock</td></tr></tbody></table>`;
+    document.querySelector("#main").appendChild(d);
+    await new Promise(r => setTimeout(r, 50));
+    const out = [...d.querySelectorAll("tr")].map(r => r.className.trim());
+    d.remove(); return out;
+  });
+  assert.deepEqual(cls, ["total", "zr", "", ""]);
+  // and on the real tabs, no visible row is all zeros
+  for (const id of ["product-type", "brand", "category", "wssi"]) {
+    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(400);
+    const bad = await page.$$eval("#main table tbody tr:not(.total):not(.zr)", rs => rs.filter(r => { const t = [...r.cells].slice(1).filter(c => !c.classList.contains("txt")).map(c => c.textContent.trim());
+      return t.length && t.every(s => s === "–" || /^[+\-−]?\$?0(\.0+)?(%| pts|k|m)?$/.test(s)); }).length);
+    assert.equal(bad, 0, id);
+  }
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
+  assert.deepEqual(errors, []);
+});
+
 test("executive summary shows the Category report, collapsed to TPC level", async () => {
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
   assert.match(await page.$eval("#trade h2", e => e.textContent), /^Category report/);

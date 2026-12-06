@@ -138,6 +138,7 @@ table.t thead tr.c th.sorted::after { content: attr(data-dir); margin-left: 3px 
 table.t th.first, table.t td.first { position: sticky; left: 0; text-align: left; background: var(--surface); z-index: 1; max-width: 260px; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--line) }
 table.t thead th.first { z-index: 3; background: var(--surface-2) }
 table.t td.gs, table.t th.gs { border-left: 1px solid var(--line) }
+table tr.zr { display: none }
 table.t tr.total td { position: sticky; top: 56px; background: var(--total); font-weight: 600; z-index: 1 }
 table.t tr.total td.first { z-index: 2; background: var(--total) }
 table.t tbody tr:not(.total):hover td { background: var(--surface-2) }
@@ -1797,6 +1798,7 @@ const DASH_URL = "https://apparel-weekly-trading-dashboard.netlify.app";
 const EMAIL_FONT = "Segoe UI, Arial, Helvetica, sans-serif";
 // Draws a table to a PNG (2x for sharpness). cols: [{label, t, align}]; rows: [{cells, kind: ""|"sub"|"total"|"child"}]
 function tablePng(title, cols, rows) {
+  rows = rows.filter(r => r.kind === "total" || !allZero(r.cells.slice(1).map(c => c.text)));
   const S2 = 2, PADX = 10, RH = 26, HH = 30, TH = 34;
   const cv = document.createElement("canvas"); const x = cv.getContext("2d");
   const font = (w, sz) => `${w} ${sz}px ${EMAIL_FONT}`;
@@ -2113,6 +2115,16 @@ const xesc = s => String(s).replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;",
 const xcol = i => { let s = ""; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; };
 function xlsxBlob(sheetName, rows, { widths = [], freezeRow = 0, freezeCol = 0, merges = [] } = {}) {
   // rows: array of arrays of {v, t, r}  (t = number format key or "txt"; r = XROLE key)
+  // data rows whose numbers are all 0 or blank are left out; merges and the frozen row move up with the rows
+  const HEAD = new Set(["title", "note", "sec", "h", "hg", "tot"]);
+  const isNum = c => c && c.t !== "txt";
+  const dropRow = row => { if (!Array.isArray(row) || row.some(c => c && HEAD.has(c.r))) return false;
+    const nums = row.slice(1).filter(isNum); return nums.length > 0 && nums.every(c => c.v === null || c.v === undefined || c.v === "" || c.v === 0 || (typeof c.v === "number" && !isFinite(c.v))); };
+  const newRow = []; let kept = 0;
+  rows = rows.filter((row, i) => { const d = dropRow(row); newRow[i + 1] = d ? null : ++kept; return !d; });
+  const remap = n => { for (let k = n; k < newRow.length; k++) if (newRow[k]) return newRow[k]; return kept + 1; };
+  merges = merges.map(m => m.replace(/([A-Z]+)(\d+)/g, (_, c, n) => c + remap(+n)));
+  if (freezeRow) freezeRow = remap(freezeRow + 1) - 1;
   const fmts = Object.keys(XNUM), xfs = [], xfIx = new Map();
   const fonts = ['<font><sz val="10"/><name val="Calibri"/></font>'], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
   const xf = (t, r) => {
@@ -2493,6 +2505,27 @@ function hbarInit() {
   new MutationObserver(hbarQueue).observe(document.body, { childList: true, subtree: true });
 }
 hbarInit();
+
+// Rows whose values are all 0 (or blank) are not shown, on every report, in the email pictures and in the Excel
+// exports. Totals always show. A value is read from its displayed text, so $0, 0.0%, +0.0 pts and "–" all count
+// as zero or blank; any other text (a name, a flag) keeps the row.
+function zeroKind(s) {
+  let t = String(s ?? "").trim();
+  if (t === "" || t === "–" || t === "-") return "blank";
+  t = t.replace(/^[+\-−]/, "").replace(/[$,%\s]/g, "").replace(/(pts?|wks?|u|k|m|bn)$/i, "");
+  if (!/^\d*\.?\d+$/.test(t)) return "text";
+  return parseFloat(t) === 0 ? "zero" : "value";
+}
+const allZero = texts => texts.length > 0 && texts.every(s => { const k = zeroKind(s); return k === "zero" || k === "blank"; });
+function hideZeroRows() {
+  document.querySelectorAll("table tbody tr:not(.total)").forEach(tr => {
+    const cells = [...tr.cells].slice(1).filter(td => !td.classList.contains("txt") && td.colSpan === 1);
+    tr.classList.toggle("zr", allZero(cells.map(td => td.textContent)));
+  });
+}
+let zrQueued = false;
+new MutationObserver(() => { if (zrQueued) return; zrQueued = true; queueMicrotask(() => { zrQueued = false; hideZeroRows(); }); })
+  .observe(document.body, { childList: true, subtree: true });
 
 function renderPage() {
   renderTabs(); renderFilters();

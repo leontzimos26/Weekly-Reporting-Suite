@@ -367,9 +367,18 @@ test("a wide table's left-right scrollbar stays at the bottom of the window", as
   await p.close();
 });
 
-test("WSSI: quarter, season to date, balance to achieve and LFL totals under the Year row", async () => {
+test("WSSI: quarter, season to date, balance to achieve and LFL totals placed inline", async () => {
   await page.click('#tabs a[href="#wssi"]'); await page.waitForTimeout(500);
   const labels = await page.$$eval("#main table.wssi tbody tr.wsum td.first", t => t.map(x => x.textContent));
+  const all = await page.$$eval("#main table.wssi tbody tr td.first", t => t.map(x => x.textContent.trim()));
+  const at = re => all.findIndex(l => re.test(l));
+  // season to date and balance to achieve straight after the as-at week
+  assert.ok(/as at$/.test(all[at(/^Season to date/) - 1]) && at(/^Balance to achieve/) === at(/^Season to date/) + 1, all.join(" / "));
+  // each quarter after its last week or month; Winter LFL, then the Winter total, then Year LFL
+  // (the fixture's quarters end mid-month, so a quarter follows its last week; real quarters end on a month total)
+  for (let i = 0; i < all.length; i++) if (/^Qtr \d /.test(all[i])) assert.match(all[i - 1], / total$|^\w+ Wk\d+/, all[i]);
+  const wt = all.findIndex(l => /^Winter .* total$/.test(l));
+  assert.ok(wt > 0 && /^Winter LFL/.test(all[wt - 1]) && /^Year LFL/.test(all[wt + 1]), all.slice(wt - 2, wt + 2).join(" / "));
   assert.ok(labels.some(l => /^Qtr 1 /.test(l)) && labels.some(l => /^Qtr 4 /.test(l)), labels.join(" / "));
   assert.ok(labels.some(l => l.startsWith("Season to date")) && labels.some(l => l.startsWith("Balance to achieve")), labels.join(" / "));
   assert.ok(labels.some(l => l.startsWith("Winter LFL")) && labels.some(l => l.startsWith("Year LFL")), labels.join(" / "));

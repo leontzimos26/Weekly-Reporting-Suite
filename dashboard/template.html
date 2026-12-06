@@ -43,7 +43,7 @@ header.mast { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
 table.wssi tr.act td { background: var(--surface-2); color: var(--muted) }
 table.wssi tr.act td.first { color: var(--muted) }
 table.wssi tr.cur td { border-bottom: 2px solid var(--accent) }
-table.wssi tr.wsum:last-of-type td, table.wssi tr.wsum + tr:not(.wsum) td { border-top: 2px solid var(--line) }
+table.wssi tr.wsum td { font-style: italic; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line) }
 table.t.fc td, table.t.fc th { white-space: nowrap }
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 16px; padding: 8px 16px }
 .chart { margin: 0; min-width: 0 } .chart figcaption { font-size: 12.5px; font-weight: 600; margin-bottom: 4px }
@@ -601,29 +601,34 @@ function renderWssi(page, st, main) {
   const cube = mfCube(() => 0, 1), W = MF.weeks, cols = mfCols("", null, "", mfShow());
   const out = [];
   const pushSub = (label, ws, depth) => out.push({ label, a: mfVal(cube, 0, ws), sub: true, depth });
-  let mws = [], hws = [];
+  // period totals sit inline: each quarter after its last month, season to date and balance to achieve after the last
+  // actualised week, Winter LFL just before the Winter total and Year LFL just after it. The LFL rows leave out
+  // Winter's 27th week (the 53rd week), so they compare with a 52-week LY.
+  const idx = f => W.map((w, i) => f(w, i) ? i : -1).filter(i => i >= 0);
+  const is27 = w => w.season === "Winter" && w.wk === 27, has27 = W.some(is27);
+  const pushSum = (label, ws) => { if (ws.length) out.push({ label, a: mfVal(cube, 0, ws), sub: true, depth: 0, sum: true }); };
+  let mws = [], hws = [], qws = [];
   for (let i = 0; i < W.length; i++) {
     const w = W[i];
     out.push({ label: `${w.code} · ${w.month}`, a: mfVal(cube, 0, [i]), act: i <= MF_A, cur: i === MF_A });
-    mws.push(i); hws.push(i);
-    const nx = W[i + 1];
-    if (st.subs && (!nx || nx.month !== w.month || nx.half !== w.half)) { pushSub(`${w.month} total`, mws, 1); mws = []; }
-    if (!nx || nx.half !== w.half) { if (st.subs) pushSub(`${w.season} ${w.half} total`, hws, 0); hws = []; mws = []; }
+    mws.push(i); hws.push(i); qws.push(i);
+    if (i === MF_A) {
+      pushSum(`Season to date (${mfRange(mfWeeks("std"))})`, mfWeeks("std"));
+      pushSum(`Balance to achieve (${mfRange(mfWeeks("bta"))})`, mfWeeks("bta"));
+    }
+    const nx = W[i + 1], halfEnd = !nx || nx.half !== w.half;
+    if (st.subs && (!nx || nx.month !== w.month || halfEnd)) { pushSub(`${w.month} total`, mws, 1); mws = []; }
+    if (!nx || nx.quarter !== w.quarter || nx.season !== w.season) { pushSum(`${w.quarter} · ${w.season} ${mfRange(qws)}`, qws); qws = []; }
+    if (halfEnd) {
+      const winter = w.season === "Winter";
+      if (winter) pushSum(`Winter LFL${has27 ? " (excl. wk 27)" : ""}`, hws.filter(k => !is27(W[k])));
+      if (st.subs) pushSub(`${w.season} ${w.half} total`, hws, 0);
+      if (winter) pushSum(`Year LFL${has27 ? " (excl. Winter wk 27)" : ""}`, idx(x => !is27(x)));
+      hws = []; mws = [];
+    }
   }
   const total = mfVal(cube, 0, W.map((_, i) => i));
-  // period totals under the Year row: quarters, season to date, balance to achieve, and like-for-like totals that
-  // leave out Winter's 27th week (the 53rd week), so they compare with a 52-week LY
-  const idx = f => W.map((w, i) => f(w, i) ? i : -1).filter(i => i >= 0);
-  const is27 = w => w.season === "Winter" && w.wk === 27, has27 = W.some(is27);
-  const qs = [...new Set(W.map(w => w.quarter))];
-  const sumRows = [
-    ...qs.map(q => { const ws = idx(w => w.quarter === q); return { label: `${q} · ${W[ws[0]].season} ${mfRange(ws)}`, ws }; }),
-    { label: `Season to date (${mfRange(mfWeeks("std"))})`, ws: mfWeeks("std") },
-    { label: `Balance to achieve (${mfRange(mfWeeks("bta"))})`, ws: mfWeeks("bta") },
-    { label: `Winter LFL${has27 ? " (excl. wk 27)" : ""}`, ws: idx(w => w.season === "Winter" && !is27(w)) },
-    { label: `Year LFL${has27 ? " (excl. Winter wk 27)" : ""}`, ws: idx(w => !is27(w)) },
-  ].filter(r => r.ws.length).map(r => ({ label: r.label, a: mfVal(cube, 0, r.ws), sub: true, depth: 0, sum: true }));
-  const rowsAll = [...sumRows, ...out];
+  const rowsAll = out;
   lastTable = { cols, first: "Week", rows: rowsAll.map(r => [r.label, ...cols.map(c => c.f(r.a))]), total: ["Year", ...cols.map(c => c.f(total))], kinds: rowsAll.map(r => r.sub ? "sub" + r.depth : "") };
   main.innerHTML = `<section class="card">
     <div class="toolbar"><h2>WSSI</h2><span class="note">Weeks up to ${esc(mfWeekLabel(MF_A))} are actualised (shaded).</span>
@@ -631,8 +636,7 @@ function renderWssi(page, st, main) {
       <button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
     <div class="tscroll"><table class="t wssi">${headerHtml(cols, "Week", { sort: "", dir: -1 })}<tbody>
       <tr class="total"><td class="first">Year</td>${cellsHtml(cols, total)}</tr>
-      ${sumRows.map(r => `<tr class="sub d0 wsum"><td class="first">${esc(r.label)}</td>${cellsHtml(cols, r.a)}</tr>`).join("")}
-      ${out.map(r => `<tr class="${r.sub ? "sub d" + r.depth : ""}${r.act ? " act" : ""}${r.cur ? " cur" : ""}"><td class="first">${esc(r.label)}${r.cur ? ' <span class="cnt">as at</span>' : ""}</td>${cellsHtml(cols, r.a)}</tr>`).join("")}
+      ${out.map(r => `<tr class="${r.sub ? "sub d" + r.depth : ""}${r.sum ? " wsum" : ""}${r.act ? " act" : ""}${r.cur ? " cur" : ""}"><td class="first">${esc(r.label)}${r.cur ? ' <span class="cnt">as at</span>' : ""}</td>${cellsHtml(cols, r.a)}</tr>`).join("")}
     </tbody></table></div>${mfNote()}</section>`;
   $$("[data-subs]").forEach(b => b.onclick = () => { st.subs = b.dataset.subs === "1"; renderPage(); });
   $$("[data-mscope]").forEach(b => b.onclick = () => { mfScope = b.dataset.mscope; renderPage(); });

@@ -1416,6 +1416,18 @@ const ASP_COLS = [
   { grp: "ASP $ inc GST", id: "asp", label: "TY", f: a => { const v = div(g(a, "s"), g(a, "su")); return v === null ? null : v * GST; }, t: "$2" },
   { grp: "ASP $ inc GST", id: "asp_vp", label: "Var %", f: a => varp(div(g(a, "s"), g(a, "su")), div(g(a, "s_ly"), g(a, "su_ly"))), t: "pct", c: 1 },
 ];
+// Online mix (Merchandise page): online stores' sales $ as a share of each row's sales $, TY and LY
+const ONLINE_LOC = Uint8Array.from(LOCS, l => l.type === "ONLINE STORE" ? 1 : 0);
+const onlineMasks = new WeakMap();
+function onlineAgg(page, view) {
+  let m = onlineMasks.get(masks); if (!m) onlineMasks.set(masks, m = { ...masks, loc: Uint8Array.from(masks.loc, (v, i) => v && ONLINE_LOC[i] ? 1 : 0) });
+  const keep = masks; masks = m; try { return aggregate(page, view); } finally { masks = keep; }
+}
+const ONL_COLS = [
+  { grp: "Online mix", id: "onl_ly", label: "LY", f: a => a.on_sly === undefined ? null : div(a.on_sly, g(a, "s_ly")), t: "pct", ly: 1 },
+  { grp: "Online mix", id: "onl", label: "TY", f: a => a.on_s === undefined ? null : div(a.on_s, g(a, "s")), t: "pct" },
+  { grp: "Online mix", id: "onl_v", label: "Var", f: a => a.on_s === undefined ? null : dif(div(a.on_s, g(a, "s")), div(a.on_sly, g(a, "s_ly"))), t: "pts", c: 1 },
+];
 // brands never listed under a class group on the Merchandise page
 const HIDE_SUB_BRAND = /^off range key ?code$/i;
 const storeFilterOn = () => FILTERS.some(f => f.ent === "loc" && sel[f.key]);
@@ -2618,7 +2630,12 @@ function renderPage() {
   let cols = tyOnly ? COLS.filter(c => !c.ly && !/_vp?$/.test(c.id)) : hideLY ? COLS.filter(c => !c.ly) : COLS;
   if (["location", "brand", "ncv", "product-type"].includes(page.id)) cols = [...cols, ...SS_COLS];
   if (page.id === "location") cols = [...cols, ...SD_COLS];
-  if (page.id === "merchandise") { const k = cols.findIndex(c => c.id === "s_vp"); const asp = hideLY ? ASP_COLS.filter(c => !c.ly) : ASP_COLS; cols = k < 0 ? [...cols, ...asp] : [...cols.slice(0, k + 1), ...asp, ...cols.slice(k + 1)]; }
+  if (page.id === "merchandise") {
+    const k = cols.findIndex(c => c.id === "s_vp"), noLy = l => hideLY ? l.filter(c => !c.ly) : l, add = [...noLy(ONL_COLS), ...noLy(ASP_COLS)];
+    cols = k < 0 ? [...cols, ...add] : [...cols.slice(0, k + 1), ...add, ...cols.slice(k + 1)];
+    const on = onlineAgg(page, view), byG = new Map(on.rows.map(r => [r.g, r.a])), put = (a, o) => { a.on_s = o ? g(o, "s") : 0; a.on_sly = o ? g(o, "s_ly") : 0; };
+    rows.forEach(r => put(r.a, byG.get(r.g))); put(total, on.total);
+  }
   if (showAged) cols = [...cols, ...AGED_COLS];
   if (view.extraCols) { const x = view.extraCols(); cols = [...x.filter(c => !(hideLY && c.ly)), ...cols]; }
   const col = cols.find(c => c.id === st.sort) || (view.extraCols || (() => []))().find(c => c.id === st.sort) || COLS.find(c => c.id === st.sort) || COLS.find(c => c.id === "s");

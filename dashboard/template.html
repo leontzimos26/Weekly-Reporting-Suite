@@ -292,6 +292,8 @@ let F = null, S = null;
 const LOCS = META.locs, CGS = META.cgs, BRANDS = META.brands, PTS = META.pts, NCVS = META.ncvs, COLOURS = META.colours;
 // Remit comes from the Class Group Index's optional Remit column; builds without it show "Unmapped"
 const remitOf = i => (CGS[i] && CGS[i].remit) || "Unmapped";
+// Remit views, columns and cards only show once at least one class group has a remit (the column is optional)
+const REMIT_ON = CGS.some((c, i) => remitOf(i) !== "Unmapped");
 
 // ---------- filters ----------
 const FILTERS = [
@@ -300,7 +302,7 @@ const FILTERS = [
   { key: "cat", label: "Category", group: "Merchandise", ent: "cg", get: i => CGS[i].cat },
   { key: "cg", label: "Class group", group: "Merchandise", ent: "cg", get: i => CGS[i].id + " " + CGS[i].desc },
   { key: "mix", label: "Merchandise mix", group: "Merchandise", ent: "cg", get: i => CGS[i].mix },
-  { key: "remit", label: "Remit", group: "Merchandise", ent: "cg", get: i => remitOf(i) },
+  ...(REMIT_ON ? [{ key: "remit", label: "Remit", group: "Merchandise", ent: "cg", get: i => remitOf(i) }] : []),
   { key: "region", label: "Region", group: "Store", ent: "loc", get: i => LOCS[i].region },
   { key: "type", label: "Store type", group: "Store", ent: "loc", get: i => LOCS[i].type },
   { key: "cluster", label: "Store cluster", group: "Store", ent: "loc", get: i => LOCS[i].cluster },
@@ -455,7 +457,7 @@ const MF_VIEWS = [
   { id: "cg", label: "Class group", key: i => CGS[i].id + " " + CGS[i].desc, levels: [r => CGS[r].tpc, r => CGS[r].mix, r => CGS[r].cat], levelNames: "TPC, merchandise mix and category" },
   { id: "tpc", label: "TPC", key: i => CGS[i].tpc },
   { id: "mix", label: "Merchandise mix", key: i => CGS[i].mix },
-  { id: "remit", label: "Remit", key: i => remitOf(i) },
+  ...(REMIT_ON ? [{ id: "remit", label: "Remit", key: i => remitOf(i) }] : []),
 ];
 const mfGroupsMemo = new WeakMap();
 function mfGroups(view) { let g = mfGroupsMemo.get(view); if (!g) mfGroupsMemo.set(view, g = mfGroupsNow(view)); return g; }
@@ -1300,15 +1302,15 @@ function remitView(dimNames, label, sub) {
 }
 const PAGES = [
   { id: "summary", label: "Executive summary", summary: true },
-  { id: "product-type", label: "Product type", dim: "pt", views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS }, remitView(() => PTS, "product type")] },
-  { id: "brand", label: "Brand", dim: "brand", views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS }, remitView(() => BRANDS, "brand")] },
+  { id: "product-type", label: "Product type", dim: "pt", views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS }, ...(REMIT_ON ? [remitView(() => PTS, "product type")] : [])] },
+  { id: "brand", label: "Brand", dim: "brand", views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS }, ...(REMIT_ON ? [remitView(() => BRANDS, "brand")] : [])] },
   { id: "ncv", label: "NCV cycle colour", dim: "ncv", tyOnly: true, aged: true, views: [
       { id: "colour", label: "Colour", lookup: () => Int32Array.from(NCVS, n => n.colour), names: () => COLOURS, swatch: true, agedKey: c => c,
         levels: [i => priceStatus(COLOURS[i])], levelNames: "full price and clearance" },
       { id: "cycle", label: "Cycle", lookup: () => null, names: () => NCVS.map(n => n.name), swatch: true,
         levels: [i => priceStatus(COLOURS[NCVS[i].colour]), i => COLOURS[NCVS[i].colour]], levelNames: "full price / clearance, then colour" },
       { id: "price", label: "Full price / clearance", lookup: () => Int32Array.from(NCVS, n => priceStatus(COLOURS[n.colour]) === "Full price" ? 0 : 1), names: () => ["Full price", "Clearance"], agedKey: c => priceStatus(COLOURS[c]) === "Full price" ? 0 : 1 },
-      remitView(() => COLOURS, "colour", () => Int32Array.from(NCVS, n => n.colour))] },
+      ...(REMIT_ON ? [remitView(() => COLOURS, "colour", () => Int32Array.from(NCVS, n => n.colour))] : [])] },
   { id: "location", label: "Location", dim: "loc", views: ["loc:Location", "region:Region", "cluster:Store cluster", "type:Store type", "dj:David Jones index", "fulfil:Fulfilment type"].map(s => {
       const [id, label] = s.split(":");
       if (id === "loc") return { id, label, lookup: () => null, names: () => LOCS.map(l => l.name + " (" + l.id + ")"),
@@ -1318,7 +1320,7 @@ const PAGES = [
       const attr = id === "type" ? (i => STORE_TYPE[LOCS[i].type] || LOCS[i].type) : (i => LOCS[i][id]);
       return { id, label, lookup: () => null, names: () => LOCS.map(l => l.name + " (" + l.id + ")"),
         levels: [attr], levelNames: label.toLowerCase(), ...(id === "fulfil" ? { extraCols: () => FF_COLS, defaultSort: "ff" } : {}) }; }) },
-  { id: "merchandise", label: "Merchandise", dim: "cg", views: ["cg:Class group", "tpc:TPC", "mcat:Major category", "cat:Category", "mix:Merchandise mix", "remit:Remit"].map(s => {
+  { id: "merchandise", label: "Merchandise", dim: "cg", views: ["cg:Class group", "tpc:TPC", "mcat:Major category", "cat:Category", "mix:Merchandise mix", ...(REMIT_ON ? ["remit:Remit"] : [])].map(s => {
       const [id, label] = s.split(":");
       if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")"),
         levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
@@ -1491,7 +1493,7 @@ const STYLE_COLS = [
   { grp: "Style", id: "brand", label: "Brand", f: r => BRANDS[r.brand], t: "txt", txt: 1 },
   { grp: "Style", id: "pt", label: "Product type", f: r => PTS[r.pt], t: "txt", txt: 1 },
   { grp: "Style", id: "cg", label: "Class group", f: r => CGS[r.cg].desc, t: "txt", txt: 1 },
-  { grp: "Style", id: "remit", label: "Remit", f: r => remitOf(r.cg), t: "txt", txt: 1 },
+  ...(REMIT_ON ? [{ grp: "Style", id: "remit", label: "Remit", f: r => remitOf(r.cg), t: "txt", txt: 1 }] : []),
   { grp: "Style", id: "colour", label: "NCV colour", f: r => COLOURS[r.colour], t: "sw", txt: 1 },
   { grp: "Style", id: "pcol", label: "Colour", f: r => S.pcols[r.pcol], t: "txt", txt: 1 },
   { grp: "Sales units", id: "su", label: "TY", f: r => sg(r, "su"), t: "int" },
@@ -1726,7 +1728,7 @@ function buildSummary() {
   const dims = [["Location", stores], ["Product type", pts_.filter(r => !isExit(r))], ["Brand", brs.filter(r => !isExit(r))]];
   const movers = list => ({ up: list.filter(r => r.p.v > 0).sort((a, b) => b.p.v - a.p.v).slice(0, 5), down: list.filter(r => r.p.v < 0).sort((a, b) => a.p.v - b.p.v).slice(0, 5) });
   const M = Object.fromEntries(dims.map(([k, l]) => [k, movers(l)]));
-  M.Remit = movers(material(aggregate({ dim: "cg" }, SUM_REMIT).rows, t, 0));
+  if (REMIT_ON) M.Remit = movers(material(aggregate({ dim: "cg" }, SUM_REMIT).rows, t, 0));
 
   // highlights
   const dir = v => v >= 0 ? "up" : "down";
@@ -1808,7 +1810,7 @@ function renderSummary(page, st, main) {
         <p class="note">ASR alerts use the ASR extract: out of stock % is OOS count over sku/loc count, across the selected TPC, mix and category. Quintiles A and B are flagged over 5%, and C, D, E and NA (no quintile) over 7%. Product types (looked up from the style data by style number) and B&M stores and online are flagged over 7%, largest number of out of stock sku/locs over the limit first.</p>` : ""}</div>
     </div>
   </section>
-  ${["Location", "Product type", "Brand", "Remit"].map(k => `<section class="card"><div class="toolbar"><h2>${k} performance</h2><span class="note">Top and bottom 5 by sales $ variance to LY${k === "Location" ? " (stores and online)" : ""}</span></div><div class="minis">${mini("Biggest gains", D.M[k].up)}${mini("Biggest declines", D.M[k].down)}</div></section>`).join("")}`;
+  ${["Location", "Product type", "Brand", ...(REMIT_ON ? ["Remit"] : [])].map(k => `<section class="card"><div class="toolbar"><h2>${k} performance</h2><span class="note">Top and bottom 5 by sales $ variance to LY${k === "Location" ? " (stores and online)" : ""}</span></div><div class="minis">${mini("Biggest gains", D.M[k].up)}${mini("Biggest declines", D.M[k].down)}</div></section>`).join("")}`;
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   wireExport();
@@ -2240,7 +2242,7 @@ function exportExcel() {
     }
     if (ASR) { rows.push([C("ASR alerts (out of stock)", "txt", "sec")], ["Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
       D.O.forEach(a => rows.push([C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]); }
-    for (const k of ["Location", "Product type", "Brand", "Remit"]) for (const [nm, rs] of [["Biggest gains", D.M[k].up], ["Biggest declines", D.M[k].down]]) {
+    for (const k of ["Location", "Product type", "Brand", ...(REMIT_ON ? ["Remit"] : [])]) for (const [nm, rs] of [["Biggest gains", D.M[k].up], ["Biggest declines", D.M[k].down]]) {
       rows.push([C(`${k}: ${nm}`, "txt", "sec")], ["Name", "Sales $", "Var $", "Var %", "GP %", "GP % LY"].map(h => C(h, "txt", "h")));
       rs.forEach(r => rows.push([C(r.label, "txt", "body"), C(r.p.s, "$", "body"), C(r.p.v, "$", "body"), C(r.p.vp, "pct", "body"), C(div(r.p.gp, r.p.s), "pct", "body"), C(div(r.p.gply, r.p.sly), "pct", "body")]));
       rows.push([]);

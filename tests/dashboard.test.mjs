@@ -365,6 +365,36 @@ test("Marketing calendar: campaign bars by TPC, drill to businesses, offer detai
   assert.deepEqual(errors, []);
 });
 
+test("Marketing calendar: depth key, consumer spend by day opening to B&M and online, no class group filter on this tab only", async () => {
+  await page.click('#tabs a[href="#marketing-calendar"]'); await page.waitForTimeout(500);
+  // five depth bands plus no % off in the key; every bar with a % off carries its badge
+  assert.equal(await page.$$eval(".mkkey .mkbar", k => k.length), 6);
+  const bad = await page.$$eval(".mkbar[data-mk]", b => b.filter(x => /up to \d+%/.test(x.textContent) && !x.querySelector(".mkpct")).length);
+  assert.equal(bad, 0);
+  // the promo file has no class groups: that filter is gone from this tab only, Promotions keeps it
+  const fl = await page.$$eval("#filters .fbtn", b => b.map(x => x.textContent));
+  assert.ok(fl.some(x => /^TPC/.test(x)) && !fl.some(x => /^Class group/.test(x)), fl.join("|"));
+  // consumer spend: spend and vs LY by day; opened adds B&M, online and online share
+  let sub = await page.$$eval(".mkcsh .mksub span", s => s.map(x => x.textContent));
+  assert.deepEqual(sub, ["Spend", "vs LY"]);
+  await page.click("#mkCsX"); await page.waitForTimeout(300);
+  sub = await page.$$eval(".mkcsh .mksub span", s => s.map(x => x.textContent));
+  assert.deepEqual(sub, ["Spend", "vs LY", "B&M", "Online", "Online %"]);
+  const r = await page.$$eval(".mkcsr", e => e.map(x => [...x.querySelectorAll(":scope > span")].map(s => s.textContent)));
+  assert.ok(r.length > 7);
+  const num = s => { const m = s.match(/([\d.]+)([mk]?)/); return +m[1] * (m[2] === "m" ? 1e6 : m[2] === "k" ? 1e3 : 1); };
+  const [cs, , bm, on, sh] = r[0];
+  assert.ok(Math.abs(num(bm) + num(on) - num(cs)) / num(cs) < 0.05, r[0].join("|"));
+  assert.ok(Math.abs(parseFloat(sh) / 100 - num(on) / num(cs)) < 0.02, r[0].join("|"));
+  assert.match(await page.$eval(".mkcsr", e => e.title), /Online share/);
+  await page.click("#mkCsX"); await page.waitForTimeout(200);
+  for (const t of ["promotions", "merchandise"]) {
+    await page.click(`#tabs a[href="#${t}"]`); await page.waitForTimeout(300);
+    assert.ok((await page.$$eval("#filters .fbtn", b => b.map(x => x.textContent))).some(x => /^Class group/.test(x)), t);
+  }
+  assert.deepEqual(errors, []);
+});
+
 test("Forward look: projected cover against a target band, with flags, export and a summary headline", async () => {
   await page.click('#tabs a[href="#forward"]'); await page.waitForTimeout(500);
   const txt = await mainText();

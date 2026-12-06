@@ -90,6 +90,9 @@ def read_promo(path):
             "b": day(d["end_date"]).tolist(),
             "dep": [(-1 if v is None else v) for v in map(_depth, d["OFFER name"])],
             "mix": mix.round(4).tolist(),
+            # Brands We Love offers run inside MSS / Stocktake: flagged from the event description so the calendar can colour them
+            "bwl": (d["Event Description"].fillna("").astype(str).str.contains("brands we love", case=False).astype(int).tolist()
+                    if "Event Description" in d.columns else [0] * len(d)),
             "name": d["OFFER name"].fillna("").astype(str).str.strip().str.slice(0, 220).tolist(),
         },
     }

@@ -151,10 +151,10 @@ tr.csadd td { font-style: italic }
 .mkgrid { position: relative }
 .mkhead { display: flex; position: sticky; top: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--line) }
 .mkh { flex: none; padding: 8px 6px; font-weight: 600; font-size: 12.5px; border-left: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.mkh.mkg { width: 130px; border-left: 0; color: var(--muted); font-weight: 500 }
+.mkh.mkg { width: 130px; border-left: 0; color: var(--muted); font-weight: 500; position: sticky; left: 0; z-index: 2; background: var(--surface) }
 .mkh .lnk { font: inherit; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer }
 .mkbody { position: relative; display: flex }
-.mkgut { position: relative; width: 130px; flex: none }
+.mkgut { position: sticky; left: 0; z-index: 2; background: var(--surface); width: 130px; flex: none; border-right: 1px solid var(--line) }
 .mkd { position: absolute; left: 0; width: 130px; height: 22px; line-height: 22px; padding-left: 8px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap }
 .mkd.sun { color: var(--ink) } .mkd.past { background: var(--surface-2) }
 .mkw { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line); pointer-events: none }
@@ -162,30 +162,24 @@ tr.csadd td { font-style: italic }
 .mkcols { display: flex; position: relative }
 .mkcs { position: relative; flex: none; border-left: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 5%, var(--surface)) }
 .mkh.mkcsh { background: color-mix(in srgb, var(--accent) 5%, var(--surface)) }
+.mkcs.ly, .mkh.mkcsh.ly { background: color-mix(in srgb, var(--ink) 5%, var(--surface)) }
+.mkc.blk, .mkh.blk, .mkcs.blk { border-left: 3px solid var(--muted) }
 .mkcsr { position: absolute; left: 0; right: 0; height: 22px; line-height: 22px; display: flex; padding-right: 8px; font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap }
 .mkcsr span { flex: none; text-align: right; overflow: hidden }
 .mkcsr.past { background: color-mix(in srgb, var(--ink) 4%, transparent) }
 .mkc { position: relative; flex: none; border-left: 1px solid var(--line) }
-.mkbar { position: absolute; display: block; text-align: left; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 4px; padding: 0; cursor: pointer; overflow: hidden; color: var(--ink); font: 11.5px/1.3 var(--font) }
+.mkbar { position: absolute; display: block; text-align: left; border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: 4px; padding: 0; cursor: pointer; overflow: hidden; color: #1f2328; font: 11.5px/1.3 var(--font) }
+.mkbar .mkl span { color: #4d5660 }
 .mkbar:hover, .mkbar:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; z-index: 2 }
 .mkbar .mkl { position: sticky; top: 36px; display: grid; gap: 1px; padding: 3px 5px }
-.mkbar .mkl span { color: var(--muted) } .mkbar .mkl i { font-style: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-top: 3px; border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent) }
-:root { --mk1: #fdecc8; --mk1b: #e0a43a; --mk2: #fbcf8e; --mk2b: #d98a1c; --mk3: #f5a35c; --mk3b: #c4621a; --mk4: #df6a35; --mk4b: #9e3c12; --mk5: #a8321c; --mk5b: #6b1a0b }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --mk1: #4a3a1c; --mk1b: #c9952e; --mk2: #6e4b17; --mk2b: #e0a13a; --mk3: #8f4f1a; --mk3b: #f0a055; --mk4: #b4501f; --mk4b: #ff9a63; --mk5: #e0582f; --mk5b: #ffc2a3 } }
-:root[data-theme="dark"] { --mk1: #4a3a1c; --mk1b: #c9952e; --mk2: #6e4b17; --mk2b: #e0a13a; --mk3: #8f4f1a; --mk3b: #f0a055; --mk4: #b4501f; --mk4b: #ff9a63; --mk5: #e0582f; --mk5b: #ffc2a3 }
-.mkbar.mk0 { background: var(--surface-2); border-left-color: var(--muted) }
-.mkbar.mk1 { background: var(--mk1); border-color: var(--mk1b); border-left: 5px solid var(--mk1b) }
-.mkbar.mk2 { background: var(--mk2); border-color: var(--mk2b); border-left: 5px solid var(--mk2b) }
-.mkbar.mk3 { background: var(--mk3); border-color: var(--mk3b); border-left: 5px solid var(--mk3b) }
-.mkbar.mk4 { background: var(--mk4); border-color: var(--mk4b); border-left: 5px solid var(--mk4b); color: #fff }
-.mkbar.mk5 { background: var(--mk5); border-color: var(--mk5b); border-left: 5px solid var(--mk5b); color: #fff }
-.mkbar.mk4 .mkl span, .mkbar.mk5 .mkl span { color: rgba(255,255,255,.85) }
-.mkbar.mk4 .mkl i, .mkbar.mk5 .mkl i { border-top-color: rgba(255,255,255,.3) }
+.mkbar .mkl i { font-style: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-top: 3px; border-top: 1px solid rgba(0,0,0,.12) }
+.mkbar.dk .mkl span { color: rgba(255,255,255,.8) } .mkbar.dk .mkl i { border-top-color: rgba(255,255,255,.25) }
+.mkbar.nod { border-left-style: dotted }
 .mkbar .mkpct { position: absolute; top: 3px; right: 3px; z-index: 1; font: 700 11px/1 var(--font); padding: 2px 4px; border-radius: 3px; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 20%, transparent) }
 .mkbar .mkl b { padding-right: 34px }
 table.mkoff td.first { white-space: normal; max-width: 440px }
 .mkc.ly { background: var(--surface-2) } .mkc.pair { border-left: 1px dashed var(--line) }
-.mkbar.ly { border-style: dashed; border-left-style: solid; background-image: repeating-linear-gradient(135deg, transparent 0 9px, color-mix(in srgb, var(--surface) 22%, transparent) 9px 11px) }
+.mkbar.ly { border-style: dashed; border-left-style: solid; background-image: repeating-linear-gradient(135deg, transparent 0 9px, rgba(255,255,255,.35) 9px 11px) }
 .mkd .mkly { color: var(--muted); font-size: 10.5px }
 .mksub { display: flex; font-weight: 500; font-size: 11px; color: var(--muted); margin-top: 2px } .mksub span { flex: none; padding-left: 2px }
 .mktip { position: fixed; z-index: 60; max-width: 440px; max-height: 70vh; overflow: auto; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.18); padding: 10px 12px; font-size: 12.5px; pointer-events: none }
@@ -193,7 +187,8 @@ table.mkoff td.first { white-space: normal; max-width: 440px }
 .mktip li { display: grid; grid-template-columns: 1fr auto; gap: 8px; border-top: 1px solid var(--line); padding-top: 4px }
 .mktip em { font-style: normal; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums }
 .mkkey { display: inline-flex; align-items: center; gap: 4px 6px; font-size: 12px; color: var(--muted) }
-.mkkey .mkbar { position: static; display: inline-block; width: 22px; height: 14px; cursor: default; margin-left: 8px }
+.mkkey .mkbar { position: static; display: inline-block; width: 22px; height: 14px; cursor: default; margin-left: 8px; border-left-width: 3px }
+.mkkey { flex-wrap: wrap }
 table.t tr.sub { cursor: pointer }
 table.t tr.sub td { font-weight: 600; background: var(--sub1) }
 table.t tr.sub.d1 td, table.t tr.sub.d2 td { background: var(--sub2) }
@@ -1411,8 +1406,19 @@ let mkSeason = 1, mkTpc = null, mkAlways = false, mkCsOpen = false;
 // standing programmes that run all season: hidden unless asked for, so the event bars stay readable
 const MK_ALWAYS = /^(always on program|impulse fixture program|end cap program|instore tactical|barcoded offers|q\d - entertainment event|take a further)/i;
 const MK_RH = 22, MK_LW = 150;
-// deepest % off -> band: none, under 20, 20-29, 30-39, 40-49, 50+
-const mkDepth = d => d >= 50 ? 5 : d >= 40 ? 4 : d >= 30 ? 3 : d >= 20 ? 2 : d > 0 ? 1 : 0;
+// event type picks the colour family, deepest % off picks the tone within it: light under 30%, mid 30-49%, deep 50%+
+// (no % off uses the light tone with a dotted edge). Pastel throughout, except Black Friday / Cyber, in black tones.
+const MK_FAM = [
+  { k: "blk", label: "Black Friday / Cyber", re: /black (friday|november)|cyber/i, t: ["#55555b", "#36363b", "#18181b"], e: "#000000", dk: 1 },
+  { k: "red", label: "Wardrobe Wins / Brands We Love", re: /wardrobe wins|brands we love/i, t: ["#fbe4e4", "#f4c4c4", "#eba3a3"], e: "#c05a5a" },
+  { k: "lil", label: "Super Weekend", re: /super weekend/i, t: ["#f0e9fb", "#ddcdf5", "#c7aeee"], e: "#9277cc" },
+  { k: "grn", label: "Christmas / gifting", re: /christmas|xmas|gift|shopmas/i, t: ["#e4f3e7", "#c6e6cd", "#a5d5b0"], e: "#5c9f6d" },
+  { k: "yel", label: "Mid Season / Stocktake Sale", re: /mid season sale|\bmss\b|stocktake/i, t: ["#fdf6d6", "#f9e9a8", "#f3d978"], e: "#bf9a22" },
+  { k: "oth", label: "All other events", re: /./, t: ["#e1f0f5", "#bcdcea", "#93c3db"], e: "#3f84a6" },
+];
+const mkFam = name => MK_FAM.find(f => f.re.test(name));
+const mkTone = d => d >= 50 ? 2 : d >= 30 ? 1 : 0;
+const mkStyle = (f, d) => `background-color:${f.t[mkTone(d)]};border-color:${f.e}${f.dk ? ";color:#fff" : ""}`;
 function mkBars(season, colOf) {
   // (column, campaign) -> offers; then each pair's offers merged into runs of consecutive days
   const R = PR.rows, by = new Map(), scope = prScope();
@@ -1420,7 +1426,7 @@ function mkBars(season, colOf) {
     if (R.s[i] !== season || !scope.has(R.tpc[i])) continue;
     if (!mkAlways && MK_ALWAYS.test(PR.camps[R.camp[i]].trim())) continue;
     const col = colOf(i); if (col === null) continue;
-    const k = col + "\u0001" + R.camp[i]; let o = by.get(k); if (!o) by.set(k, o = { col, camp: R.camp[i], rows: [] });
+    const bw = R.bwl ? R.bwl[i] : 0, k = col + "\u0001" + R.camp[i] + "\u0001" + bw; let o = by.get(k); if (!o) by.set(k, o = { col, camp: R.camp[i], bwl: bw, rows: [] });
     o.rows.push(i);
   }
   const bars = [];
@@ -1429,7 +1435,7 @@ function mkBars(season, colOf) {
     let cur = null;
     for (const [a, b, i] of iv) {
       if (cur && a <= cur.b + 1) { cur.b = Math.max(cur.b, b); cur.rows.push(i); }
-      else bars.push(cur = { col: o.col, camp: o.camp, a, b, rows: [i] });
+      else bars.push(cur = { col: o.col, camp: o.camp, bwl: o.bwl, a, b, rows: [i] });
     }
   }
   for (const x of bars) {
@@ -1438,6 +1444,8 @@ function mkBars(season, colOf) {
     // headline: the deepest offer, else the first one
     const best = x.rows.slice().sort((p, q) => R.dep[q] - R.dep[p] || R.a[p] - R.a[q])[0];
     x.head = R.name[best];
+    x.label = PR.camps[x.camp].trim() + (x.bwl ? " · Brands We Love" : "");
+    x.fam = mkFam(x.label);
   }
   return bars;
 }
@@ -1490,45 +1498,55 @@ function renderMk(page, st, main) {
   const lyOff = shiftOf(0), GW = both ? 170 : 130;
   const gut = Array.from({ length: nd }, (_, k) => { const d = d0 + k, sun = k % 7 === 0;
     return `<div class="mkd${sun ? " sun" : ""}${today !== null && d <= today ? " past" : ""}" style="top:${k * MK_RH}px;width:${GW}px">${sun ? `<b>Wk ${k / 7 + 1}</b> ` : ""}${csDay(d)} ${prDate(d)}${both ? `<span class="mkly"> · LY ${prDate(d - lyOff)}</span>` : ""}</div>`; }).join("");
-  const cls = ["mk0", "mk1", "mk2", "mk3", "mk4", "mk5"];
-  const barHtml = x => {
+    const barHtml = x => {
     const a = Math.max(x.pa, d0), b = Math.min(x.pb, d1), top = (a - d0) * MK_RH + 1, h = (b - a + 1) * MK_RH - 2;
-    const name = PR.camps[x.camp].trim(), n = x.rows.length;
+    const name = x.label, n = x.rows.length;
     // as many offers as fit the bar: deepest first, one or two lines each
     const fit = Math.max(0, Math.floor((h - 40) / 30)), list = mkOrder(x.rows).slice(0, fit);
     const more = n - list.length;
-    return `<button class="mkbar ${cls[mkDepth(x.dep)]}${x.s ? "" : " ly"}" style="top:${top}px;height:${h}px;left:${x.lane * MK_LW + 2}px;width:${MK_LW - 4}px" data-mk="${bars.indexOf(x)}" aria-label="${esc(`${name}, ${n} offers${x.dep ? `, up to ${x.dep}% off` : ""}`)}">${x.dep ? `<span class="mkpct">${x.dep}%</span>` : ""}
+    return `<button class="mkbar${x.fam.dk ? " dk" : ""}${x.dep ? "" : " nod"}${x.s ? "" : " ly"}" data-fam="${x.fam.k}" style="top:${top}px;height:${h}px;left:${x.lane * MK_LW + 2}px;width:${MK_LW - 4}px;${mkStyle(x.fam, x.dep)}" data-mk="${bars.indexOf(x)}" aria-label="${esc(`${name}, ${n} offers${x.dep ? `, up to ${x.dep}% off` : ""}`)}">${x.dep ? `<span class="mkpct">${x.dep}%</span>` : ""}
       <span class="mkl"><b>${esc(name)}</b><span>${both ? `${x.s ? "TY" : "LY"} · ` : ""}${n} offer${n === 1 ? "" : "s"}${x.dep ? ` · up to ${x.dep}%` : ""}</span>${list.map(i => `<i>${esc(R.name[i])}</i>`).join("")}${list.length && more > 0 ? `<span>+${more} more</span>` : ""}</span></button>`;
   };
-  const colHtml = cols.map(c => subs(c).map((u, j) => `<div class="mkc${u.s ? "" : " ly"}${j ? " pair" : ""}" style="width:${wSub(u.id)}px">${bars.filter(x => x.col === u.id).map(barHtml).join("")}</div>`).join("")).join("");
-  const head = cols.map(c => `<div class="mkh" style="width:${width(c)}px">${mkTpc || c.id === "XC" ? `<span>${esc(c.label)}</span>` : `<button class="lnk" data-mktpc="${esc(c.id)}" title="Show ${esc(c.label)} by business">${esc(c.label)} ›</button>`}${both ? `<div class="mksub">${subs(c).map(u => `<span style="width:${wSub(u.id)}px">${u.s ? esc(PR.ty) + " (TY)" : esc(PR.ly) + " (LY)"}</span>`).join("")}</div>` : ""}</div>`).join("");
+  const CSs = S.map(s => mkCs(s, d0, nd, today, both));
+  const block = (s, j) => {
+    const us = cols.map(c => ({ c, id: c.id + "|" + s }));
+    const csx = CSs[j];
+    return {
+      head: (csx ? csx.head : "") + us.map(({ c, id }, i) => `<div class="mkh${s ? "" : " ly"}${!s && i === 0 && !csx ? " blk" : ""}" style="width:${wSub(id)}px">${mkTpc || c.id === "XC" ? `<span>${esc(c.label)}</span>` : `<button class="lnk" data-mktpc="${esc(c.id)}" title="Show ${esc(c.label)} by business">${esc(c.label)} ›</button>`}${both ? `<div class="mksub"><span>${s ? esc(PR.ty) + " (TY)" : esc(PR.ly) + " (LY)"}</span></div>` : ""}</div>`).join(""),
+      body: (csx ? csx.body : "") + us.map(({ id }, i) => `<div class="mkc${s ? "" : " ly"}${!s && i === 0 && !csx ? " blk" : ""}" style="width:${wSub(id)}px">${bars.filter(x => x.col === id).map(barHtml).join("")}</div>`).join(""),
+      w: (csx ? csx.w : 0) + us.reduce((t, u) => t + wSub(u.id), 0),
+    };
+  };
+  const blocks = S.map(block);
+  const head = blocks.map(b => b.head).join(""), colHtml = blocks.map(b => b.body).join("");
   const lines = Array.from({ length: nd / 7 }, (_, w) => `<div class="mkw" style="top:${w * 7 * MK_RH}px"></div>`).join("")
     + (today !== null ? `<div class="mkt" style="top:${(today - d0 + 1) * MK_RH}px" title="As at ${csDay(today)} ${prDate(today)}"></div>` : "");
   const segs = [[1, PR.ty], ...(PR.ly ? [[0, PR.ly], [2, `${PR.ty} vs ${PR.ly}`]] : [])];
-  const key = `<span class="mkkey">Deepest % off:<i class="mkbar mk1"></i>under 20%<i class="mkbar mk2"></i>20–29%<i class="mkbar mk3"></i>30–39%<i class="mkbar mk4"></i>40–49%<i class="mkbar mk5"></i>50%+<i class="mkbar mk0"></i>no % off${both ? `<i class="mkbar mk3 ly"></i>LY (hatched)` : ""}</span>`;
+  const sw = (f, d, ly) => `<i class="mkbar${ly ? " ly" : ""}" style="${mkStyle(f, d)}"></i>`, oth = MK_FAM[MK_FAM.length - 1];
+  const key = `<span class="mkkey">${MK_FAM.map(f => `${sw(f, 30)}${esc(f.label)}`).join("")}</span>
+      <span class="mkkey">Tone = deepest % off:${sw(oth, 10)}under 30%${sw(oth, 30)}30–49%${sw(oth, 50)}50%+${both ? `${sw(oth, 30, 1)}LY (hatched)` : ""}</span>`;
   const colLabel = id => { const [c, s] = id.split("|"); return cols.find(x => x.id === c).label + (both ? (s === "1" ? " TY" : " LY") : ""); };
   lastTable = { cols: [{ grp: "", label: "Season", t: "txt" }, { grp: "", label: "Column", t: "txt" }, { grp: "", label: "Campaign", t: "txt" }, { grp: "", label: "Start", t: "txt" }, { grp: "", label: "End", t: "txt" }, { grp: "", label: "Days", t: "int" }, { grp: "", label: "Offers", t: "int" }, { grp: "", label: "Deepest % off", t: "int" }, { grp: "", label: "Headline offer", t: "txt" }],
-    first: "Week", rows: bars.slice().sort((p, q) => p.pa - q.pa || q.s - p.s).map(x => [`Wk ${Math.floor((x.a - PR.s0[x.s]) / 7) + 1}`, x.s ? PR.ty : PR.ly, colLabel(x.col), PR.camps[x.camp].trim(), prDate(x.a), prDate(x.b), x.b - x.a + 1, x.rows.length, x.dep || null, x.head]),
+    first: "Week", rows: bars.slice().sort((p, q) => p.pa - q.pa || q.s - p.s).map(x => [`Wk ${Math.floor((x.a - PR.s0[x.s]) / 7) + 1}`, x.s ? PR.ty : PR.ly, colLabel(x.col), x.label, prDate(x.a), prDate(x.b), x.b - x.a + 1, x.rows.length, x.dep || null, x.head]),
     total: ["", "", "", "", "", "", "", bars.reduce((t, x) => t + x.rows.length, 0), "", ""] };
   const title = mkSeason === 2 ? `${PR.ty} vs ${PR.ly}` : mkSeason ? PR.ty : PR.ly;
-  const CS = mkCs(base, d0, nd, today), CW = CS ? CS.w : 0;
   main.innerHTML = `<section class="card">
     <div class="toolbar"><h2>Marketing calendar · ${esc(title)}${mkTpc ? ` · ${esc(prTpcName(mkTpc))}` : ""}</h2>
       ${mkTpc ? `<button class="btn" id="mkBack">‹ All TPCs</button>` : ""}
       <span class="seg" role="group" aria-label="Season">${segs.map(([v, l]) => `<button data-mks="${v}" aria-pressed="${mkSeason === v}">${esc(l)}</button>`).join("")}</span>
       <label class="note"><input type="checkbox" id="mkAlways"${mkAlways ? " checked" : ""}> Season-long programmes</label>
       <span class="spacer"></span>${key}<button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
-    <div class="tscroll mkscroll" id="mkScroll"><div class="mkgrid" style="width:${GW + CW + cols.reduce((t, c) => t + width(c), 0)}px">
-      <div class="mkhead"><div class="mkh mkg" style="width:${GW}px">Week / day</div>${CS ? CS.head : ""}${head}</div>
-      <div class="mkbody" style="height:${nd * MK_RH}px"><div class="mkgut" style="width:${GW}px">${gut}</div>${CS ? CS.body : ""}${lines}<div class="mkcols">${colHtml}</div></div>
+    <div class="tscroll mkscroll" id="mkScroll"><div class="mkgrid" style="width:${GW + blocks.reduce((t, b) => t + b.w, 0)}px">
+      <div class="mkhead"><div class="mkh mkg" style="width:${GW}px">Week / day</div>${head}</div>
+      <div class="mkbody" style="height:${nd * MK_RH}px"><div class="mkgut" style="width:${GW}px">${gut}</div>${lines}<div class="mkcols">${colHtml}</div></div>
     </div></div>
-    <p class="note" style="padding:8px 12px 12px">Each bar is one campaign in that ${mkTpc ? "business" : "TPC"}, running from the first to the last day any of its offers run (offers on back-to-back days join up). Shading is the deepest % off among its offers; the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(PR.ly)} sits beside ${esc(PR.ty)} on the same retail week and weekday (Wk 13 Monday beside Wk 13 Monday LY), in the paler, dashed bars; its own dates show on hover.` : ""} ${mkTpc ? "" : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}Apparel TPCs and apparel concessions only; the TPC filter applies.${CS ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday; Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend.` : ""}</p>
+    <p class="note" style="padding:8px 12px 12px">Each bar is one campaign in that ${mkTpc ? "business" : "TPC"}, running from the first to the last day any of its offers run (offers on back-to-back days join up). Colour is the event type and its tone the deepest % off among its offers (light under 30%, mid 30–49%, deep 50%+, also on the badge); Brands We Love offers get their own bar; the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(PR.ty)} comes first, then ${esc(PR.ly)} on the same retail week and weekday (Wk 13 Monday level with Wk 13 Monday LY), in hatched, dashed bars; its own dates show on hover.` : ""} ${mkTpc ? "" : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}Apparel TPCs and apparel concessions only; the TPC filter applies.${CSs.some(Boolean) ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday${both ? `; ${esc(PR.ly)}'s own spend leads the ${esc(PR.ly)} columns` : ""}. Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend (one button opens both seasons).` : ""}</p>
   </section>`;
   $$("[data-mks]").forEach(b => b.onclick = () => { mkSeason = +b.dataset.mks; renderPage(); });
   $$("[data-mktpc]").forEach(b => b.onclick = () => { mkTpc = b.dataset.mktpc; renderPage(); });
   const bk = $("#mkBack"); if (bk) bk.onclick = () => { mkTpc = null; renderPage(); };
   $("#mkAlways").onchange = e => { mkAlways = e.target.checked; renderPage(); };
-  const cx = $("#mkCsX"); if (cx) cx.onclick = () => { mkCsOpen = !mkCsOpen; renderPage(); };
+  $$("[data-mkcsx]").forEach(b => b.onclick = () => { mkCsOpen = !mkCsOpen; renderPage(); });
   $$("[data-mk]").forEach(b => {
     const x = bars[+b.dataset.mk];
     b.onclick = () => { mkTipHide(); mkOpen(x, colLabel); };
@@ -1540,7 +1558,7 @@ function renderMk(page, st, main) {
 }
 // consumer spend beside the calendar: one row per shown day (the base season), TY against LY on the same
 // retail week and weekday; opened, it adds B&M, online $ and online as a % of consumer spend
-function mkCs(base, d0, nd, today) {
+function mkCs(base, d0, nd, today, both) {
   if (typeof CSD === "undefined" || !CSD) return null;
   const D = CSD, mc = masks.cg, tm = mkTpc ? CGS.map(c => c.tpc.slice(0, 3) === mkTpc) : null, m = new Map();
   for (let k = 0; k < D.d.length; k++) {
@@ -1567,11 +1585,11 @@ function mkCs(base, d0, nd, today) {
   const rows = Array.from({ length: nd }, (_, k) => {
     const d = start + k, x = cell(d); if (!x) return "";
     const sun = k % 7 === 0, wkx = sun ? sum(d, Math.min(d + 6, D.last)) : null;
-    const t = tip(x, `${csDay(d0 + k)} ${prDate(d0 + k)}`) + (wkx && (wkx.t || wkx.l) ? `\n\n${tip(wkx, `Week ${k / 7 + 1} to date`)}` : "");
+    const t = tip(x, `${csDay(d)} ${prDate(d)}`) + (wkx && (wkx.t || wkx.l) ? `\n\n${tip(wkx, `Week ${k / 7 + 1} to date`)}` : "");
     return `<div class="mkcsr${today !== null && d0 + k <= today ? " past" : ""}" style="top:${k * MK_RH}px" title="${esc(t)}">${cols.map(c => `<span style="width:${c.w}px">${c.f(x)}</span>`).join("")}</div>`;
   }).join("");
-  const head = `<div class="mkh mkcsh" style="width:${w}px"><button class="lnk" id="mkCsX" aria-expanded="${mkCsOpen}" title="${mkCsOpen ? "Hide" : "Show"} B&amp;M and online spend">Consumer spend ${mkCsOpen ? "‹" : "›"}</button><div class="mksub">${cols.map(c => `<span style="width:${c.w}px;text-align:right">${esc(c.l)}</span>`).join("")}</div></div>`;
-  return { w, head, body: `<div class="mkcs" style="width:${w}px">${rows}</div>` };
+  const head = `<div class="mkh mkcsh${base ? "" : " ly blk"}" style="width:${w}px"><button class="lnk" data-mkcsx="${base}" aria-expanded="${mkCsOpen}" title="${mkCsOpen ? "Hide" : "Show"} B&amp;M and online spend">${both ? (base ? "TY consumer spend" : "LY consumer spend") : "Consumer spend"} ${mkCsOpen ? "‹" : "›"}</button><div class="mksub">${cols.map(c => `<span style="width:${c.w}px;text-align:right">${esc(c.l)}</span>`).join("")}</div></div>`;
+  return { w, head, body: `<div class="mkcs${base ? "" : " ly blk"}" style="width:${w}px">${rows}</div>` };
 }
 // offers of a bar, deepest first, then by start date
 const mkOrder = rows => rows.slice().sort((p, q) => PR.rows.dep[q] - PR.rows.dep[p] || PR.rows.a[p] - PR.rows.a[q]);
@@ -1580,7 +1598,7 @@ let mkTipEl = null;
 function mkTipShow(x, colLabel, e) {
   const R = PR.rows, rows = mkOrder(x.rows);
   if (!mkTipEl) { mkTipEl = document.createElement("div"); mkTipEl.className = "mktip"; mkTipEl.setAttribute("role", "tooltip"); document.body.appendChild(mkTipEl); }
-  mkTipEl.innerHTML = `<b>${esc(PR.camps[x.camp].trim())}</b> · ${esc(colLabel(x.col))} · ${esc(x.s ? PR.ty : PR.ly)}
+  mkTipEl.innerHTML = `<b>${esc(x.label)}</b> · ${esc(colLabel(x.col))} · ${esc(x.s ? PR.ty : PR.ly)}
     <div class="note">${csDay(x.a)} ${prDate(x.a)} – ${csDay(x.b)} ${prDate(x.b)} · ${x.b - x.a + 1} days · ${rows.length} offer${rows.length === 1 ? "" : "s"}${x.dep ? ` · up to ${x.dep}% off` : ""}</div>
     <ul>${rows.map(i => `<li><span>${esc(R.name[i])}</span><em>${prDate(R.a[i])}–${prDate(R.b[i])}${R.dep[i] > 0 ? ` · ${R.dep[i]}%` : ""}</em></li>`).join("")}</ul>`;
   mkTipEl.hidden = false; mkTipMove(e);
@@ -1598,7 +1616,7 @@ function mkOpen(x, colLabel) {
   const R = PR.rows, host = document.createElement("div"); host.className = "modal";
   const rows = mkOrder(x.rows);
   host.innerHTML = `<div class="mbox" role="dialog" aria-modal="true" aria-label="Campaign offers">
-    <div class="mhead"><h2>${esc(PR.camps[x.camp].trim())} · ${esc(colLabel(x.col))}${x.s ? "" : ` · ${esc(PR.ly)}`}</h2><span class="note">${prDate(x.a)} – ${prDate(x.b)} · ${x.b - x.a + 1} days · ${rows.length} offer${rows.length === 1 ? "" : "s"}${x.dep ? ` · up to ${x.dep}% off` : ""}</span><span class="spacer"></span><button class="btn" id="mkClose">Close</button></div>
+    <div class="mhead"><h2>${esc(x.label)} · ${esc(colLabel(x.col))}${x.s ? "" : ` · ${esc(PR.ly)}`}</h2><span class="note">${prDate(x.a)} – ${prDate(x.b)} · ${x.b - x.a + 1} days · ${rows.length} offer${rows.length === 1 ? "" : "s"}${x.dep ? ` · up to ${x.dep}% off` : ""}</span><span class="spacer"></span><button class="btn" id="mkClose">Close</button></div>
     <div class="tscroll" style="max-height:70vh"><table class="t sm asr mkoff"><thead><tr class="c"><th class="first">Offer</th><th style="text-align:left">Business</th><th>Start</th><th>End</th><th>Days</th><th>% off</th><th style="text-align:left">Where</th><th style="text-align:left">Status</th></tr></thead><tbody>
     ${rows.map(i => `<tr><td class="first" title="${esc(R.name[i])}">${esc(R.name[i])}</td><td class="txt">${esc(PR.bus[R.bus[i]])}</td><td>${prDate(R.a[i])}</td><td>${prDate(R.b[i])}</td><td>${R.b[i] - R.a[i] + 1}</td><td>${R.dep[i] > 0 ? R.dep[i] + "%" : "–"}</td><td class="txt">${esc(PR.avails[R.av[i]])}${R.on[i] ? " + online" : ""}</td><td class="txt">${esc(PR.stats[R.st[i]])}</td></tr>`).join("")}
     </tbody></table></div></div>`;

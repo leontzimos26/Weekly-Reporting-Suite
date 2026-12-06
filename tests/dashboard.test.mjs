@@ -367,8 +367,15 @@ test("Marketing calendar: campaign bars by TPC, drill to businesses, offer detai
 
 test("Marketing calendar: depth key, consumer spend by day opening to B&M and online, no class group filter on this tab only", async () => {
   await page.click('#tabs a[href="#marketing-calendar"]'); await page.waitForTimeout(500);
-  // five depth bands plus no % off in the key; every bar with a % off carries its badge
-  assert.equal(await page.$$eval(".mkkey .mkbar", k => k.length), 6);
+  // six event colours and three depth tones in the key; every bar has a colour family, and a badge when it has a % off
+  assert.equal(await page.$$eval(".mkkey .mkbar", k => k.length), 9);
+  const fams = await page.$$eval(".mkbar[data-mk]", b => b.map(x => [x.dataset.fam, x.querySelector(".mkl b").textContent]));
+  assert.ok(fams.every(([f]) => f), "family on every bar");
+  for (const [f, n] of fams) {
+    if (/black friday|cyber/i.test(n)) assert.equal(f, "blk", n);
+    else if (/wardrobe wins|brands we love/i.test(n)) assert.equal(f, "red", n);
+    else if (/super weekend/i.test(n)) assert.equal(f, "lil", n);
+  }
   const bad = await page.$$eval(".mkbar[data-mk]", b => b.filter(x => /up to \d+%/.test(x.textContent) && !x.querySelector(".mkpct")).length);
   assert.equal(bad, 0);
   // the promo file has no class groups: that filter is gone from this tab only, Promotions keeps it
@@ -377,7 +384,7 @@ test("Marketing calendar: depth key, consumer spend by day opening to B&M and on
   // consumer spend: spend and vs LY by day; opened adds B&M, online and online share
   let sub = await page.$$eval(".mkcsh .mksub span", s => s.map(x => x.textContent));
   assert.deepEqual(sub, ["Spend", "vs LY"]);
-  await page.click("#mkCsX"); await page.waitForTimeout(300);
+  await page.click("[data-mkcsx]"); await page.waitForTimeout(300);
   sub = await page.$$eval(".mkcsh .mksub span", s => s.map(x => x.textContent));
   assert.deepEqual(sub, ["Spend", "vs LY", "B&M", "Online", "Online %"]);
   const r = await page.$$eval(".mkcsr", e => e.map(x => [...x.querySelectorAll(":scope > span")].map(s => s.textContent)));
@@ -387,7 +394,15 @@ test("Marketing calendar: depth key, consumer spend by day opening to B&M and on
   assert.ok(Math.abs(num(bm) + num(on) - num(cs)) / num(cs) < 0.05, r[0].join("|"));
   assert.ok(Math.abs(parseFloat(sh) / 100 - num(on) / num(cs)) < 0.02, r[0].join("|"));
   assert.match(await page.$eval(".mkcsr", e => e.title), /Online share/);
-  await page.click("#mkCsX"); await page.waitForTimeout(200);
+  // side by side: TY spend leads the TY columns, LY spend leads the LY columns, and one button opens both
+  await page.click('[data-mks="2"]'); await page.waitForTimeout(300);
+  assert.deepEqual(await page.$$eval(".mkcsh button", b => b.map(x => x.textContent.trim())), ["TY consumer spend ‹", "LY consumer spend ‹"]);
+  assert.deepEqual(await page.$$eval(".mkcsh.ly .mksub span", s => s.map(x => x.textContent)), ["Spend", "B&M", "Online", "Online %"]);
+  const order = await page.$$eval(".mkcols > div", d => d.map(x => x.classList.contains("mkcs") ? (x.classList.contains("ly") ? "LYCS" : "TYCS") : x.classList.contains("ly") ? "LY" : "TY").join(" "));
+  assert.match(order, /^TYCS( TY)+ LYCS( LY)+$/);
+  await page.click('.mkcsh.ly [data-mkcsx]'); await page.waitForTimeout(200);
+  assert.equal(await page.$$eval(".mkcsh .mksub span", s => s.length), 3);
+  await page.click('[data-mks="1"]'); await page.waitForTimeout(200);
   for (const t of ["promotions", "merchandise"]) {
     await page.click(`#tabs a[href="#${t}"]`); await page.waitForTimeout(300);
     assert.ok((await page.$$eval("#filters .fbtn", b => b.map(x => x.textContent))).some(x => /^Class group/.test(x)), t);

@@ -43,6 +43,7 @@ and this repository is public.
 | ASR | Automatic replenishment from the ASR OOS extract (`--asr "ASR OOS.xlsx"`): OOS % (OOS count ÷ sku/loc count) and weeks cover (SOH units ÷ (next 13 wk forecast ÷ 13)) by quintile, category and store, plus style opportunities and overages bridged to the style data (sell rate = higher of STD and last 4 weeks average) |
 | Swing report risk | Below the swing table: last 4 weeks trend vs LY applied to the next 4 weeks and BTA, the gap to plan, and stock cover on the next 4 weeks plan, with at-risk and upside lists (thresholds stated on the page) |
 | Promotions | From the promotional activity sheet (`--promo "Promo.xlsx"`, apparel TPCs plus apparel concessions): offers live in a chosen week vs the same week LY, days on offer by business or TPC with risk flags (off offer vs LY, fewer days, not approved), the live offer list, and effectiveness of completed weeks (promo days and depth vs LY against MFP sales vs LY, by week, TPC and campaign) |
+| Consumer Spend | From the Customer Spend Report (`--cs "Customer Spend Report.xlsx"`, day x class group): customer spend, B&M and online spend, each TY, LY, var $ and var %. The latest date in the file is the as-at day and its season runs from week 1 (the Week column of that day); the half-year labels are not used. Weeks run Sunday to Saturday. LY is the same retail week and weekday of the season before (Wk 13 Monday vs Wk 13 Monday LY). The default shows season to date, the latest week open with its days and the earlier weeks collapsed, newest first. Picking one promotional campaign (from the promo sheet) shows the days any of its offers run, against LY's run of the same campaign aligned weekday to weekday from each run's start, with the shift explained and additional days on either side listed. The class group filters apply |
 | Aged health | Aged stock over 6 months at cost (LY, TY, var), aged mix % of stock, and the full price / clearance split, by category, class group, TPC or merch mix (`--aged "Aged Health.xlsx"`) |
 | Category report | MFP: Sales, markdown %, deals, 2nd GP, GP %, intake and stock, columns LY / BD / CP / TY with $ and % variance to the chosen basis. Week, MTD, STD or YTD; total, regular or clearance; rows by category, class group, TPC or merch mix |
 | WSSI | The same MFP columns, one row per week with month and season subtotals; weeks up to the as-at week are shaded as actualised |
@@ -142,6 +143,9 @@ The live site rebuilds itself from the dashboard's **Data refresh** page (passwo
 - The build runs `netlify/plugins/refresh-data` (pulls the files into `.refresh-data/`), then
   `dashboard/netlify_build.py`, which publishes the encrypted page to `site/`. It refuses to publish
   without `DASHBOARD_PASSWORD`.
+- The weekly files are the location and style extracts, MFP Upload, Aged Health, ASR OOS, Promo and the
+  Customer Spend Report (saved as `Customer Spend Report.xlsx`; checked for its Day, Class Group, Week, Customer
+  Spend $, B&M and Online Spend headings on row 1).
 - **Upload checks.** Each dropped file is read in the browser before anything uploads, using the rules the build
   publishes (`upload_rules()` in `build_dashboard.py`). The page streams the zip and reads only what it needs.
   - **Fail, which blocks the rebuild:**

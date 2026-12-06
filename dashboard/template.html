@@ -146,6 +146,7 @@ table tr.zr { display: none }
 table.t tr.total td { position: sticky; top: 56px; background: var(--total); font-weight: 600; z-index: 1 }
 table.t tr.total td.first { z-index: 2; background: var(--total) }
 table.t tbody tr:not(.total):hover td { background: var(--surface-2) }
+tr.csadd td { font-style: italic }
 table.t tr.sub { cursor: pointer }
 table.t tr.sub td { font-weight: 600; background: var(--sub1) }
 table.t tr.sub.d1 td, table.t tr.sub.d2 td { background: var(--sub2) }
@@ -249,6 +250,7 @@ let FACT_B64 = "__FACT_B64__";
 let STYLE_B64 = "__STYLE_B64__";
 let MFP_B64 = "__MFP_B64__";
 let ASR_B64 = "__ASR_B64__";
+let CS_B64 = "__CS_B64__";
 const ENC = /*__ENC__*/null;
 let REFRESH_PW = null; // the gate password, in memory only: signs Data refresh uploads
 // Password gate: the data is AES-GCM encrypted with a key derived from the password,
@@ -268,7 +270,7 @@ async function unlockData() {
     const dv = new DataView(plain.buffer); let off = 0; const parts = [];
     while (off < plain.length) { const len = dv.getUint32(off); off += 4; parts.push(plain.subarray(off, off + len)); off += len; }
     // the decrypted parts stay as bytes: gunzip() takes bytes or base64
-    META = JSON.parse(new TextDecoder().decode(parts[0])); FACT_B64 = parts[1]; STYLE_B64 = parts[2]; MFP_B64 = parts[3] && parts[3].length ? parts[3] : ""; ASR_B64 = parts[4] && parts[4].length ? parts[4] : "";
+    META = JSON.parse(new TextDecoder().decode(parts[0])); FACT_B64 = parts[1]; STYLE_B64 = parts[2]; MFP_B64 = parts[3] && parts[3].length ? parts[3] : ""; ASR_B64 = parts[4] && parts[4].length ? parts[4] : ""; CS_B64 = parts[5] && parts[5].length ? parts[5] : "";
   };
   const main = document.getElementById("main");
   main.innerHTML = `<form class="gate" id="gate"><h2>Enter password</h2><p>This dashboard is password protected.</p>
@@ -1229,6 +1231,130 @@ function renderAsr(page, st, main) {
   wireExport();
 }
 
+// ---------- Consumer Spend ----------
+// Day-by-day customer spend, B&M and online, TY vs LY, from the Customer Spend Report. The latest date in the file
+// is the as-at day; the season runs from its week 1 (Sunday to Saturday weeks). LY is the same retail week and
+// weekday of the season before (Wk13 Monday vs Wk13 Monday LY). The class group filters apply.
+// Campaign view: one promotional campaign's TY days against LY's run of the same campaign, aligned from each run's
+// first day, so a campaign that moved a week is compared run to run, and extra days on either side are listed.
+let CSD = null, csCamp = -1;
+const CS_M = [["cs", "Consumer spend"], ["bm", "B&M"], ["on", "Online"]];
+const csDate = d => prDateFmt.format(new Date(d * 864e5));
+const csDay = d => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][((d + 4) % 7 + 7) % 7];
+const csYear = d => new Date(d * 864e5).getUTCFullYear();
+const csWk = d => Math.floor((d - CSD.s0) / 7) + 1; // TY retail week of a TY day
+// spend per day under the class group filters: Map day -> [cs, bm, on]
+function csAgg() {
+  const mc = masks.cg, m = new Map(), D = CSD;
+  for (let k = 0; k < D.d.length; k++) {
+    if (!mc[D.c[k]]) continue;
+    let o = m.get(D.d[k]); if (!o) m.set(D.d[k], o = [0, 0, 0]);
+    o[0] += D.cs[k]; o[1] += D.bm[k]; o[2] += D.on[k];
+  }
+  return m;
+}
+const csAdd = (t, a) => { for (const k in a) if (typeof a[k] === "number") t[k] = (t[k] || 0) + a[k]; return t; };
+function csVals(agg, ty, ly) { // ty / ly: day numbers or null
+  const a = {}, T = ty === null ? null : agg.get(ty), L = ly === null ? null : agg.get(ly);
+  CS_M.forEach(([k], j) => { a[k] = T ? T[j] : 0; a[k + "_ly"] = L ? L[j] : 0; });
+  return a;
+}
+function csCols() {
+  return CS_M.flatMap(([k, l]) => [
+    { grp: l, id: k, label: "TY", f: a => a[k], t: "$" },
+    { grp: l, id: k + "_ly", label: "LY", f: a => a[k + "_ly"], t: "$" },
+    { grp: l, id: k + "_v", label: "Var $", f: a => a[k] - a[k + "_ly"], t: "$", c: 1 },
+    { grp: l, id: k + "_vp", label: "Var %", f: a => varp(a[k], a[k + "_ly"]), t: "pct", c: 1 },
+  ]);
+}
+// campaign days (TY or LY run), from the promotional data: every day any of its offers runs
+function csCampDays(ci, season) {
+  const R = PR.rows, s = new Set();
+  for (let i = 0; i < R.s.length; i++) if (R.camp[i] === ci && R.s[i] === season) for (let d = R.a[i]; d <= R.b[i]; d++) s.add(d);
+  return [...s].sort((a, b) => a - b);
+}
+function csCampaigns() { // TY campaigns with at least one day up to the as-at day, by start date
+  if (!PR) return [];
+  const R = PR.rows, first = new Map();
+  for (let i = 0; i < R.s.length; i++) if (R.s[i] === 1 && R.a[i] <= CSD.last && R.b[i] >= CSD.s0) first.set(R.camp[i], Math.min(first.get(R.camp[i]) ?? Infinity, R.a[i]));
+  return [...first].sort((a, b) => a[1] - b[1] || COLLATE.compare(PR.camps[a[0]], PR.camps[b[0]])).map(([ci]) => ci);
+}
+// rows: [{ wk, label, a, days: [{ label, a, ly, kind }] }] in TY week order, plus the campaign note
+function csBuild(agg) {
+  const D = CSD, lyOff = D.s0 - D.ly0, weeks = new Map();
+  const put = (tyDay, row) => { const w = csWk(tyDay); let g = weeks.get(w); if (!g) weeks.set(w, g = { wk: w, a: {}, days: [] }); g.days.push({ ...row, d: tyDay }); csAdd(g.a, row.a); };
+  let note = "";
+  if (csCamp < 0) {
+    for (let d = D.s0; d <= D.last; d++) put(d, { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - lyOff)} ${csDate(d - lyOff)} ${csYear(d - lyOff)}`, a: csVals(agg, d, d - lyOff), kind: "" });
+  } else {
+    const ty = csCampDays(csCamp, 1), ly = csCampDays(csCamp, 0), name = PR.camps[csCamp];
+    const tyIn = ty.filter(d => d >= D.s0 && d <= D.last), future = ty.filter(d => d > D.last).length;
+    if (ly.length && tyIn.length) {
+      // align the runs on their first days, to the nearest whole week so weekday sits beside weekday:
+      // TY day d sits beside LY day d - off
+      const raw = (ty[0] - D.s0) - (ly[0] - D.ly0), wks = Math.round(raw / 7), off = lyOff + 7 * wks, lySet = new Set(ly), tySet = new Set(ty);
+      let addT = 0, addL = 0;
+      for (const d of tyIn) put(d, lySet.has(d - off)
+        ? { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - off)} ${csDate(d - off)} ${csYear(d - off)}`, a: csVals(agg, d, d - off), kind: "" }
+        : (addT++, { label: `${csDay(d)} ${csDate(d)}`, ly: "Additional TY day", a: csVals(agg, d, null), kind: "add" }));
+      for (const l of ly) if (!tySet.has(l + off) && l + off <= D.last && l + off >= D.s0 && ++addL)
+        put(l + off, { label: `(LY only) ${csDay(l)} ${csDate(l)} ${csYear(l)}`, ly: "Additional LY day", a: csVals(agg, null, l), kind: "add" });
+      const wkTy = d => csWk(d), wkLy = d => Math.floor((d - D.ly0) / 7) + 1;
+      const span = (a, b, wk) => `${csDay(a)} ${csDate(a)} – ${csDay(b)} ${csDate(b)} ${csYear(b)} (Wk ${wk(a)}${wk(b) !== wk(a) ? "–" + wk(b) : ""}, `;
+      note = `${esc(name)}: TY runs ${span(ty[0], ty[ty.length - 1], wkTy)}${ty.length} days); LY ran ${span(ly[0], ly[ly.length - 1], wkLy)}${ly.length} days). `
+        + (raw === 0 ? "Same retail week and weekday as LY, so each day is compared with the same day of the LY run."
+          : `TY started ${csDay(ty[0])} Wk ${wkTy(ty[0])}, LY ${csDay(ly[0])} Wk ${wkLy(ly[0])}: ${raw % 7 === 0 ? `shifted ${Math.abs(wks)} week${Math.abs(wks) === 1 ? "" : "s"} ${wks > 0 ? "later" : "earlier"}` : `${Math.abs(raw)} day${Math.abs(raw) === 1 ? "" : "s"} ${raw > 0 ? "later" : "earlier"}`}. Each TY day is compared with the same weekday of the LY run${wks ? `, ${Math.abs(wks)} week${Math.abs(wks) === 1 ? "" : "s"} ${wks > 0 ? "earlier" : "later"} in LY's calendar` : ""}.`)
+        + (addT || addL ? ` Additional days to date: ${[addT ? `${addT} TY` : "", addL ? `${addL} LY` : ""].filter(Boolean).join(" and ")}, listed in italics.` : "")
+        + (future ? ` ${future} TY day${future === 1 ? "" : "s"} still to run.` : "");
+    } else {
+      for (const d of tyIn) put(d, { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - lyOff)} ${csDate(d - lyOff)} ${csYear(d - lyOff)}`, a: csVals(agg, d, d - lyOff), kind: "" });
+      note = tyIn.length ? `${esc(name)} didn't run LY, so its days are compared with the same retail week and weekday LY.` : "";
+    }
+  }
+  const rows = [...weeks.values()].sort((a, b) => b.wk - a.wk);
+  rows.forEach(g => { g.days.sort((x, y) => x.d - y.d || (x.kind ? 1 : -1)); const a = D.s0 + (g.wk - 1) * 7; g.label = `Wk ${g.wk} · ${csDate(a)} – ${csDate(a + 6)}`; });
+  return { rows, note };
+}
+const csOpenState = { open: null, key: "" };
+function renderCs(page, st, main) {
+  if (!CSD) { main.innerHTML = `<div class="empty">The Customer Spend Report isn't in this build.</div>`; return; }
+  const camps = csCampaigns(); if (csCamp >= 0 && !camps.includes(csCamp)) csCamp = -1;
+  const agg = csAgg(), { rows, note } = csBuild(agg), cols = csCols();
+  const total = rows.reduce((t, g) => csAdd(t, g.a), {});
+  // default: the latest week open, the rest collapsed; a campaign opens every week
+  const key = String(csCamp);
+  if (csOpenState.key !== key || !csOpenState.open) csOpenState.open = new Set(csCamp < 0 ? rows.slice(0, 1).map(g => g.wk) : rows.map(g => g.wk)), csOpenState.key = key;
+  const open = csOpenState.open;
+  const lyCol = { grp: "", id: "lyd", label: "LY day", t: "txt" };
+  const hdr = headerHtml([{ ...lyCol, f: () => "" }, ...cols], "Day", { sort: "", dir: -1 });
+  const tl = csCamp < 0 ? `Season to date · Wk 1–${csWk(CSD.last)}` : `Campaign to date · ${esc(PR.camps[csCamp])}`;
+  const body = rows.map(g => {
+    const o = open.has(g.wk);
+    return `<tr class="sub d0"><td class="first"><button class="tog" data-cswk="${g.wk}" aria-expanded="${o}" aria-label="${o ? "Collapse" : "Expand"} week ${g.wk}">${o ? "▾" : "▸"}</button> ${esc(g.label)}</td><td class="txt gs"></td>${cellsHtml(cols, g.a)}</tr>`
+      + (o ? g.days.map(r => `<tr${r.kind ? ' class="csadd"' : ""}><td class="first" style="padding-left:28px">${esc(r.label)}</td><td class="txt gs${r.kind ? " warn" : ""}">${esc(r.ly)}</td>${cellsHtml(cols, r.a)}</tr>`).join("") : "");
+  }).join("");
+  const opt = `<label class="note" for="csCamp">Campaign</label><select id="csCamp" aria-label="Promotional campaign"><option value="-1"${csCamp < 0 ? " selected" : ""}>None: every day of the season</option>${camps.map(ci => `<option value="${ci}"${ci === csCamp ? " selected" : ""}>${esc(PR.camps[ci])}</option>`).join("")}</select>`;
+  const allOpen = rows.length && rows.every(g => open.has(g.wk));
+  lastTable = { cols: [{ grp: "", label: "LY day", t: "txt" }, ...cols], first: "Day",
+    rows: rows.flatMap(g => [[g.label + " total", "", ...cols.map(c => c.f(g.a))], ...g.days.map(r => ["  " + r.label, r.ly, ...cols.map(c => c.f(r.a))])]),
+    total: [csCamp < 0 ? "Season to date" : "Campaign to date", "", ...cols.map(c => c.f(total))], kinds: rows.flatMap(g => ["sub0", ...g.days.map(() => "")]) };
+  main.innerHTML = `<section class="card">
+    <div class="toolbar"><h2>Consumer Spend · ${csCamp < 0 ? "day by day" : esc(PR.camps[csCamp])}</h2>${PR ? opt : ""}
+      <span class="spacer"></span><button class="btn" id="csAll">${allOpen ? "Collapse all" : "Expand all"}</button>${unitSeg()}<button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
+    ${note ? `<p class="note" style="padding:0 12px 8px">${note}</p>` : ""}
+    <div class="tscroll"><table class="t">${hdr}<tbody>
+      <tr class="total"><td class="first">${tl}</td><td class="txt gs"></td>${cellsHtml(cols, total)}</tr>${body}
+    </tbody></table>${rows.length ? "" : `<div class="empty">No days for this campaign up to ${esc(csDay(CSD.last) + " " + csDate(CSD.last))}.</div>`}</div>
+    <p class="note" style="padding:8px 12px 12px">Customer Spend Report, as at ${esc(csDay(CSD.last))} ${esc(csDate(CSD.last))} ${csYear(CSD.last)}. Weeks run Sunday to Saturday. LY is the same retail week and weekday of the season before (Wk 13 Monday vs Wk 13 Monday LY). The class group filters (TPC, merchandise mix, category and the rest) apply.${PR ? " A campaign's days are every day any of its offers runs; days can sit in more than one campaign. A campaign is compared with LY's run of the same campaign, aligned from each run's first day." : ""}</p>
+  </section>`;
+  $$("[data-cswk]").forEach(b => b.onclick = () => { const w = +b.dataset.cswk; open.has(w) ? open.delete(w) : open.add(w); renderPage(); });
+  $("#csAll").onclick = () => { if (allOpen) open.clear(); else rows.forEach(g => open.add(g.wk)); renderPage(); };
+  const sc = $("#csCamp"); if (sc) sc.onchange = () => { csCamp = +sc.value; renderPage(); };
+  $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
+  const cp = $("#copy"); if (cp) cp.onclick = copyTable;
+  wireExport();
+}
+
 // ---------- Data refresh ----------
 // Uploads go in 4 MB chunks to /api/refresh (Netlify function -> private Blobs), then "commit" points the
 // build at them and triggers a rebuild. Files not dropped keep their last upload.
@@ -1250,6 +1376,7 @@ const RF_TEMPLATES = {
     "terms_and_conditions", "three_pl_availability", "ndc_availability", "is_locked", "marketing_medium", "promo_id", "comp_id", "promo_load_by_date", "promo_loaded_by_user", "promo_approved_by_user", "submitted_by_user",
     "submitted_by_role", "user_comments", "pricing_comments", "created_by", "created_at", "modified_by", "modified_at", "perc_est_sales_mix_offer_to_event", "perc_est_gp_mix_offer_to_event"] },
 };
+RF_TEMPLATES.cs = { sheet: "Data CUBE DNCG_Brand_ProdType_", rows: [], head: ["Day", "Class Group", "Class Group Name", "Half Year", "Week", "Weekday", "Sales $", "1st GP $", "Sales Un", "Customer Spend $", "B&M", "Online Spend"] };
 function rfTemplate(id, name) {
   const T = RF_TEMPLATES[id]; if (!T) return;
   const cell = (v, r) => v === "" ? null : { v, t: "txt", r };
@@ -1718,8 +1845,15 @@ function remitView(dimNames, label, sub) {
 }
 const PAGES = [
   { id: "summary", label: "Executive summary", summary: true },
-  { id: "product-type", label: "Product type", dim: "pt", views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS }, ...(REMIT_ON ? [remitView(() => PTS, "product type")] : [])] },
+  { id: "category", label: "Category report", mfp: "cat", views: MF_VIEWS, hidden: !MF },
+  { id: "wssi", label: "WSSI", mfp: "wssi", hidden: !MF },
+  { id: "merchandise", label: "Merchandise", dim: "cg", views: ["cg:Class group", "tpc:TPC", "mcat:Major category", "cat:Category", "mix:Merchandise mix", ...(REMIT_ON ? ["remit:Remit"] : [])].map(s => {
+      const [id, label] = s.split(":");
+      if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")"),
+        levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
+      return groupView(id, label, CGS, c => id === "remit" ? c.remit || "Unmapped" : c[id]); }) },
   { id: "brand", label: "Brand", dim: "brand", views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS }, ...(REMIT_ON ? [remitView(() => BRANDS, "brand")] : [])] },
+  { id: "product-type", label: "Product type", dim: "pt", views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS }, ...(REMIT_ON ? [remitView(() => PTS, "product type")] : [])] },
   { id: "ncv", label: "NCV cycle colour", dim: "ncv", tyOnly: true, aged: true, views: [
       { id: "colour", label: "Colour", lookup: () => Int32Array.from(NCVS, n => n.colour), names: () => COLOURS, swatch: true, agedKey: c => c,
         levels: [i => priceStatus(COLOURS[i])], levelNames: "full price and clearance" },
@@ -1736,20 +1870,13 @@ const PAGES = [
       const attr = id === "type" ? (i => STORE_TYPE[LOCS[i].type] || LOCS[i].type) : (i => LOCS[i][id]);
       return { id, label, lookup: () => null, names: () => LOCS.map(l => l.name + " (" + l.id + ")"),
         levels: [attr], levelNames: label.toLowerCase(), ...(id === "fulfil" ? { extraCols: () => FF_COLS, defaultSort: "ff" } : {}) }; }) },
-  { id: "merchandise", label: "Merchandise", dim: "cg", views: ["cg:Class group", "tpc:TPC", "mcat:Major category", "cat:Category", "mix:Merchandise mix", ...(REMIT_ON ? ["remit:Remit"] : [])].map(s => {
-      const [id, label] = s.split(":");
-      if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")"),
-        levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
-      return groupView(id, label, CGS, c => id === "remit" ? c.remit || "Unmapped" : c[id]); }) },
-  { id: "aged-health", label: "Aged health", agedHealth: true, views: MF_VIEWS, hidden: !META.agedh },
   { id: "asr", label: "ASR", asr: true },
-
-  { id: "category", label: "Category report", mfp: "cat", views: MF_VIEWS, hidden: !MF },
-  { id: "wssi", label: "WSSI", mfp: "wssi", hidden: !MF },
+  { id: "consumer-spend", label: "Consumer Spend", cs: true, hidden: !CS_B64 },
+  { id: "aged-health", label: "Aged health", agedHealth: true, views: MF_VIEWS, hidden: !META.agedh },
+  { id: "top-styles", label: "Top 100 styles", styles: true },
   { id: "swing", label: "Swing report", mfp: "swing", views: MF_VIEWS, hidden: !MF },
   { id: "forward", label: "Forward look", mfp: "fwd", views: MF_VIEWS, hidden: !MF },
   { id: "promotions", label: "Promotions", promo: true, hidden: !META.promo },
-  { id: "top-styles", label: "Top 100 styles", styles: true },
   { id: "top-10", label: "Top 10 styles", styles: true, top10: true, hidden: true }, // hidden: not ready yet; set hidden: false to switch back on
   { id: "refresh", label: "Data refresh", refresh: true, hidden: !ENC }, // Netlify (encrypted) build only: needs the refresh function
 ];
@@ -1945,6 +2072,8 @@ const STYLE_COLS = [
   { grp: "Style", id: "colour", label: "NCV colour", f: r => COLOURS[r.colour], t: "sw", txt: 1 },
   { grp: "Style", id: "scol", label: "Supplier colour", f: r => supplierColour(r), t: "txt", txt: 1 },
   { grp: "Style", id: "pcol", label: "Colour", f: r => S.pcols[r.pcol], t: "txt", txt: 1 },
+  { grp: "Style", id: "ucost", label: "Unit Cost $", f: r => r.a.sohu > 0 ? r.a.wac / r.a.sohu : null, t: "$2" },
+  { grp: "Style", id: "rrp", label: "Current RRP $", f: r => r.a.sohu > 0 ? r.a.sohr / r.a.sohu * GST : null, t: "$2" },
   { grp: "Sales units", id: "su", label: "TY", f: r => sg(r, "su"), t: "int" },
   { grp: "Sales units", id: "st", label: "Sell-thru", f: r => div(sg(r, "wsu"), sg(r, "wsu") + r.a.wsohu), t: "pct" },
   { grp: "Sales $", id: "s", label: "TY", f: r => sg(r, "s"), t: "$" },
@@ -1955,8 +2084,6 @@ const STYLE_COLS = [
   { grp: "Stock on hand", id: "sohr", label: "SOH $", f: r => r.a.sohr, t: "$" },
   { grp: "Stock on hand", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
   // current average prices of the stock on hand: cost (SOH cost / SOH units) and retail inc GST (SOH $ / SOH units x 1.1)
-  { grp: "Stock on hand", id: "ucost", label: "Unit Cost $", f: r => r.a.sohu > 0 ? r.a.wac / r.a.sohu : null, t: "$2" },
-  { grp: "Stock on hand", id: "rrp", label: "Current RRP $", f: r => r.a.sohu > 0 ? r.a.sohr / r.a.sohu * GST : null, t: "$2" },
 ];
 const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr"];
 const STYLE_WS = { wsu: "su", wsuh: "suh", wsohu: "sohu" }; // wholesale-only copies for sell-through
@@ -1990,7 +2117,7 @@ const SUMMARY_KEYS = new Set(["tpc", "mix", "cat", "remit"]);
 function filterApplies(f) {
   if (f.ent === "sup") return !!(current && current.asr && ASR && ASR.suppliers);
   if (current && current.summary) return SUMMARY_KEYS.has(f.key);
-  if (current && (current.mfp || current.id === "aged-health" || current.asr || current.promo)) return f.ent === "cg";
+  if (current && (current.mfp || current.id === "aged-health" || current.asr || current.promo || current.cs)) return f.ent === "cg";
   if (current && current.styles) return !(f.ent === "loc" || f.key === "ncv");
   return true;
 }
@@ -3053,6 +3180,7 @@ function renderPage() {
   if (page.asr) return renderAsr(page, st, main);
   if (page.refresh) return renderRefresh(page, st, main);
   if (page.promo) return renderPromo(page, st, main);
+  if (page.cs) return renderCs(page, st, main);
   if (page.mfp === "cat") return renderCategory(page, st, main);
   if (page.mfp === "wssi") return renderWssi(page, st, main);
   if (page.mfp === "swing") return renderSwing(page, st, main);
@@ -3267,11 +3395,12 @@ async function boot() {
       for (let i = 0; i < n; i++) a[i] = raw[p0 + i] | (raw[p1 + i] << 8) | (raw[p2 + i] << 16) | (raw[p3 + i] << 24);
       F.mets.push(a); off += 4 * n;
     }
-    const [sRaw, mRaw, aRaw] = await Promise.all([gunzip(STYLE_B64), MF && MFP_B64 ? gunzip(MFP_B64) : null, ASR_B64 ? gunzip(ASR_B64) : null]);
+    const [sRaw, mRaw, aRaw, cRaw] = await Promise.all([gunzip(STYLE_B64), MF && MFP_B64 ? gunzip(MFP_B64) : null, ASR_B64 ? gunzip(ASR_B64) : null, CS_B64 ? gunzip(CS_B64) : null]);
     S = JSON.parse(new TextDecoder().decode(sRaw));
     if (mRaw) MFD = decodeMFP(mRaw);
     if (aRaw) { ASR = JSON.parse(new TextDecoder().decode(aRaw)); if (ASR.suppliers) ENT_SIZE.sup = ASR.suppliers.length; }
-    FACT_B64 = STYLE_B64 = MFP_B64 = ASR_B64 = ""; // free the packed copies
+    if (cRaw) CSD = JSON.parse(new TextDecoder().decode(cRaw));
+    FACT_B64 = STYLE_B64 = MFP_B64 = ASR_B64 = CS_B64 = ""; // free the packed copies
     const pl = periodLabel();
     if (pl) { $("#period").textContent = pl; $("#period").hidden = false; }
     $("#sub").textContent = `Data built ${new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · ${nf0.format(n)} location rows · ${nf0.format(S.n)} selling styles`;

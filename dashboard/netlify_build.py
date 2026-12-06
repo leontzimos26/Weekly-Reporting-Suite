@@ -45,7 +45,7 @@ def build_sample():
                     "--location", s("LOCATION INFO.xlsx"), "--style", s("STYLE INFO.xlsx"),
                     "--class-index", s("Class Group Index.xlsx"), "--store-index", s("Store Index.xlsx"),
                     "--season", "Summer", "--week", "Week 18", "--mfp", s("MFP Upload.xlsx"), "--mfp-index", s("Index MFP.xlsx"),
-                    "--aged", s("Aged Health.xlsx"), "--asr", s("ASR OOS.xlsx"), "--promo", s("Promo.xlsx"),
+                    "--aged", s("Aged Health.xlsx"), "--asr", s("ASR OOS.xlsx"), "--promo", s("Promo.xlsx"), "--cs", s("Customer Spend Report.xlsx"),
                     "--out", str(SITE / "index.html")], check=True, cwd=ROOT / "dashboard")
     (SITE / "build.json").write_text(json.dumps({"batch": "", "sample": True}))
     print("netlify build: no uploaded data; preview built from the synthetic test data")
@@ -77,6 +77,8 @@ def main():
         args += ["--asr", f("ASR OOS.xlsx")]
     if have("Promo.xlsx"):
         args += ["--promo", f("Promo.xlsx")]
+    if have("Customer Spend Report.xlsx"):
+        args += ["--cs", f("Customer Spend Report.xlsx")]
     subprocess.run(args, check=True, cwd=ROOT / "dashboard")
     # keep the index files this build used, so the Data refresh page can offer the live versions
     # even when they were never uploaded through it (keys: idx_<file id>, see FILES in refresh.mts)

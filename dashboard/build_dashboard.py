@@ -79,6 +79,15 @@ def read_extract(path):
     return df
 
 
+def read_style_extract(path):
+    sty = read_extract(path)
+    sty.columns = ["cg", "CG DESC", "Brand", "Supplier ID", "Supplier", "Clearance Cycle",
+                   "Style", "Style DESC"] + list(sty.columns[8:])
+    classifications = {"Product Type": "pt", "Primary Colour": "Primary Colour", "Supplier Colour": "Supplier Colour"}
+    return sty.rename(columns={name if name in sty.columns else f"{name} ID": target
+                               for name, target in classifications.items()})
+
+
 def ncv_colour(label):
     label = str(label)
     if "-" in label:
@@ -124,9 +133,7 @@ def data_uri(path):
 
 def build(args):
     loc = read_extract(args.location)
-    sty = read_extract(args.style)
-    sty.columns = ["CG ID", "CG DESC", "Brand", "Supplier ID", "Supplier", "Clearance Cycle",
-                   "Style", "Style DESC"] + list(sty.columns[8:])
+    sty = read_style_extract(args.style)
     cgi = pd.read_excel(args.class_index, engine="calamine")
     sti = pd.read_excel(args.store_index, engine="calamine")
 
@@ -138,7 +145,6 @@ def build(args):
     loc["ncv"] = loc["ncv"].map(lambda v: clean_str(v, "No NCV"))
     loc["colour"] = loc["ncv"].map(ncv_colour)
 
-    sty = sty.rename(columns={"CG ID": "cg", "Product Type": "pt"})
     sty["brand"] = sty["Brand"].map(clean_str)
     sty["pt"] = sty["pt"].map(clean_str)
     sty["colour"] = sty["Clearance Cycle"].map(

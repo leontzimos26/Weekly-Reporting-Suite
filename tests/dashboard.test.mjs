@@ -318,7 +318,7 @@ test("ASR style table: STD and SOH vs LY, this week's sales and ST %, inbound an
   await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(300);
   await page.click('[data-asrv="styles"]'); await page.waitForTimeout(400);
   const heads = await page.$$eval("table.asr thead tr.c", trs => trs.length ? [...trs[0].querySelectorAll("th")].map(t => t.textContent) : []);
-  assert.deepEqual(heads.slice(4, 16), ["STD units", "STD units vs LY %", "STD rate / wk", "Week sales $", "Week sales units", "Week ST %", "Fcst / wk", "OOS %", "SOH units", "SOH units vs LY %", "Inbound", "Forward cover"]);
+  assert.deepEqual(heads.slice(4, 16), ["Sales $", "Sales units", "ST %", "STD units", "STD units vs LY %", "STD rate / wk", "Fcst / wk", "OOS %", "SOH units", "SOH units vs LY %", "Inbound", "Forward cover"]);
   for (const gone of ["Sales 13 wks", "L4W avg / wk", "Cover at sell rate", "Cover at fcst", "Pipeline"]) assert.ok(!heads.includes(gone), gone);
   const txt = await page.$eval("#main", e => e.innerText);
   assert.doesNotMatch(txt, /NaN|undefined|Infinity|[Pp]ipeline/);

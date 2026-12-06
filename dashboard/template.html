@@ -1287,16 +1287,28 @@ function mfSummaryHtml() {
     <div class="sumgrid"><div class="hl"><h3>Headlines</h3><ul>${H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div><div class="alerts" style="min-width:0">${tbl}</div></div></section>`;
 }
 
+// Remit (Class Group Index) for pages whose rows aren't class groups: rows are remit x the page's own dimension,
+// subtotalled by remit
+const REMITS = [...new Set(CGS.map((c, i) => remitOf(i)))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+const REMIT_IX = Int32Array.from(CGS, (c, i) => REMITS.indexOf(remitOf(i)));
+function remitView(dimNames, label, sub) {
+  let cache = null;
+  const pair = () => cache || (cache = { rix: REMIT_IX, nd: dimNames().length, sub: sub ? sub() : null });
+  return { id: "remit", label: `Remit, then ${label}`, lookup: () => null, pair,
+    names: () => { const d = dimNames(); return REMITS.flatMap(() => d); },
+    levels: [g => REMITS[Math.floor(g / pair().nd)]], levelNames: "remit" };
+}
 const PAGES = [
   { id: "summary", label: "Executive summary", summary: true },
-  { id: "product-type", label: "Product type", dim: "pt", views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS }] },
-  { id: "brand", label: "Brand", dim: "brand", views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS }] },
+  { id: "product-type", label: "Product type", dim: "pt", views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS }, remitView(() => PTS, "product type")] },
+  { id: "brand", label: "Brand", dim: "brand", views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS }, remitView(() => BRANDS, "brand")] },
   { id: "ncv", label: "NCV cycle colour", dim: "ncv", tyOnly: true, aged: true, views: [
       { id: "colour", label: "Colour", lookup: () => Int32Array.from(NCVS, n => n.colour), names: () => COLOURS, swatch: true, agedKey: c => c,
         levels: [i => priceStatus(COLOURS[i])], levelNames: "full price and clearance" },
       { id: "cycle", label: "Cycle", lookup: () => null, names: () => NCVS.map(n => n.name), swatch: true,
         levels: [i => priceStatus(COLOURS[NCVS[i].colour]), i => COLOURS[NCVS[i].colour]], levelNames: "full price / clearance, then colour" },
-      { id: "price", label: "Full price / clearance", lookup: () => Int32Array.from(NCVS, n => priceStatus(COLOURS[n.colour]) === "Full price" ? 0 : 1), names: () => ["Full price", "Clearance"], agedKey: c => priceStatus(COLOURS[c]) === "Full price" ? 0 : 1 }] },
+      { id: "price", label: "Full price / clearance", lookup: () => Int32Array.from(NCVS, n => priceStatus(COLOURS[n.colour]) === "Full price" ? 0 : 1), names: () => ["Full price", "Clearance"], agedKey: c => priceStatus(COLOURS[c]) === "Full price" ? 0 : 1 },
+      remitView(() => COLOURS, "colour", () => Int32Array.from(NCVS, n => n.colour))] },
   { id: "location", label: "Location", dim: "loc", views: ["loc:Location", "region:Region", "cluster:Store cluster", "type:Store type", "dj:David Jones index", "fulfil:Fulfilment type"].map(s => {
       const [id, label] = s.split(":");
       if (id === "loc") return { id, label, lookup: () => null, names: () => LOCS.map(l => l.name + " (" + l.id + ")"),
@@ -1386,15 +1398,17 @@ function aggregateNow(page, view) {
   const { loc, cg, brand, pt, ncv, n } = F; const mets = F.mets;
   const mc = masks.cg, ml = masks.loc, mb = masks.brand, mp = masks.pt, mn = masks.ncv;
   const dimArr = page.dimArr || F[page.dim];
+  // a remit view groups by (remit of the row's class group, this page's dimension)
+  const pr = view.pair ? view.pair() : null, rix = pr && pr.rix, nd = pr && pr.nd, sub = pr && pr.sub;
   const keep = new Int32Array(n); let k = 0;
   for (let i = 0; i < n; i++) if (mc[cg[i]] && ml[loc[i]] && mb[brand[i]] && mp[pt[i]] && mn[ncv[i]]) keep[k++] = i;
   for (let j = 0; j < NM; j++) {
     const col = mets[j];
-    for (let r = 0; r < k; r++) { const i = keep[r]; const d = dimArr[i]; const g = lookup ? lookup[d] : d; acc[g * NM + j] += col[i]; }
+    for (let r = 0; r < k; r++) { const i = keep[r]; const d = dimArr[i]; const g = pr ? rix[cg[i]] * nd + (sub ? sub[d] : d) : lookup ? lookup[d] : d; acc[g * NM + j] += col[i]; }
   }
   for (let w = 0; w < NW; w++) {
     const col = mets[WSI[w]];
-    for (let r = 0; r < k; r++) { const i = keep[r]; if (!WS_CG[cg[i]]) continue; const d = dimArr[i]; const g = lookup ? lookup[d] : d; wacc[g * NW + w] += col[i]; }
+    for (let r = 0; r < k; r++) { const i = keep[r]; if (!WS_CG[cg[i]]) continue; const d = dimArr[i]; const g = pr ? rix[cg[i]] * nd + (sub ? sub[d] : d) : lookup ? lookup[d] : d; wacc[g * NW + w] += col[i]; }
   }
   const rows = [];
   const tot = new Float64Array(NM), wtot = new Float64Array(NW);
@@ -1527,6 +1541,7 @@ function filterApplies(f) {
 const SUM_LOC = { lookup: () => null, names: () => LOCS.map(l => l.name) };
 const SUM_PT = { lookup: () => null, names: () => PTS };
 const SUM_BR = { lookup: () => null, names: () => BRANDS };
+const SUM_REMIT = groupView("remit", "Remit", CGS, (c, i) => remitOf(i));
 let sumCatNames = null, sumCatLookup = null;
 const SUM_CAT = { lookup: () => { if (!sumCatLookup) { sumCatNames = [...new Set(CGS.map(c => c.cat))]; const ix = new Map(sumCatNames.map((n, i) => [n, i])); sumCatLookup = Int32Array.from(CGS, c => ix.get(c.cat)); } return sumCatLookup; },
   names: () => { SUM_CAT.lookup(); return sumCatNames; } };
@@ -1711,6 +1726,7 @@ function buildSummary() {
   const dims = [["Location", stores], ["Product type", pts_.filter(r => !isExit(r))], ["Brand", brs.filter(r => !isExit(r))]];
   const movers = list => ({ up: list.filter(r => r.p.v > 0).sort((a, b) => b.p.v - a.p.v).slice(0, 5), down: list.filter(r => r.p.v < 0).sort((a, b) => a.p.v - b.p.v).slice(0, 5) });
   const M = Object.fromEntries(dims.map(([k, l]) => [k, movers(l)]));
+  M.Remit = movers(material(aggregate({ dim: "cg" }, SUM_REMIT).rows, t, 0));
 
   // highlights
   const dir = v => v >= 0 ? "up" : "down";
@@ -1792,7 +1808,7 @@ function renderSummary(page, st, main) {
         <p class="note">ASR alerts use the ASR extract: out of stock % is OOS count over sku/loc count, across the selected TPC, mix and category. Quintiles A and B are flagged over 5%, and C, D, E and NA (no quintile) over 7%. Product types (looked up from the style data by style number) and B&M stores and online are flagged over 7%, largest number of out of stock sku/locs over the limit first.</p>` : ""}</div>
     </div>
   </section>
-  ${["Location", "Product type", "Brand"].map(k => `<section class="card"><div class="toolbar"><h2>${k} performance</h2><span class="note">Top and bottom 5 by sales $ variance to LY${k === "Location" ? " (stores and online)" : ""}</span></div><div class="minis">${mini("Biggest gains", D.M[k].up)}${mini("Biggest declines", D.M[k].down)}</div></section>`).join("")}`;
+  ${["Location", "Product type", "Brand", "Remit"].map(k => `<section class="card"><div class="toolbar"><h2>${k} performance</h2><span class="note">Top and bottom 5 by sales $ variance to LY${k === "Location" ? " (stores and online)" : ""}</span></div><div class="minis">${mini("Biggest gains", D.M[k].up)}${mini("Biggest declines", D.M[k].down)}</div></section>`).join("")}`;
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   wireExport();
@@ -2224,7 +2240,7 @@ function exportExcel() {
     }
     if (ASR) { rows.push([C("ASR alerts (out of stock)", "txt", "sec")], ["Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
       D.O.forEach(a => rows.push([C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]); }
-    for (const k of ["Location", "Product type", "Brand"]) for (const [nm, rs] of [["Biggest gains", D.M[k].up], ["Biggest declines", D.M[k].down]]) {
+    for (const k of ["Location", "Product type", "Brand", "Remit"]) for (const [nm, rs] of [["Biggest gains", D.M[k].up], ["Biggest declines", D.M[k].down]]) {
       rows.push([C(`${k}: ${nm}`, "txt", "sec")], ["Name", "Sales $", "Var $", "Var %", "GP %", "GP % LY"].map(h => C(h, "txt", "h")));
       rs.forEach(r => rows.push([C(r.label, "txt", "body"), C(r.p.s, "$", "body"), C(r.p.v, "$", "body"), C(r.p.vp, "pct", "body"), C(div(r.p.gp, r.p.s), "pct", "body"), C(div(r.p.gply, r.p.sly), "pct", "body")]));
       rows.push([]);
@@ -2575,7 +2591,7 @@ function renderPage() {
   const leaves = q ? rows.filter(r => r.label.toLowerCase().includes(q)) : rows;
   const tree = view.levels && st.subs;
   let shown = tree ? treeRows(leaves, view.levels, sortFn, st.collapsed) : leaves;
-  const SB = SUB_BY[page.id], brandable = SB && (!SB.view || SB.view === view.id) && !view.lookup();
+  const SB = SUB_BY[page.id], brandable = SB && (!SB.view || SB.view === view.id) && !view.lookup() && !view.pair;
   if (brandable && st.brands) {
     const by = subRows(page.dim, SB.child, SB.names), out = [];
     for (const r of shown) { out.push(r); if (r.sub) continue; const l = by.get(r.g); if (l) l.slice().sort(sortFn).forEach(b => out.push({ label: b.label, a: b.a, brand: true, depth: (r.depth || 0) + 1 })); }

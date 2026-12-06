@@ -57,7 +57,8 @@ Merchandise and store filters cascade, so picking a TPC narrows the category lis
 Remit is read from an optional column headed "Remit" in the Class Group Index (any position after the
 first nine columns). Class groups with a blank remit, or every class group when the file has no Remit column,
 show as "Unmapped". Remit is a filter, a "Rows by" view on Merchandise, Category report, Swing report and
-Aged health, a column in Top 100 styles, and a column in the MFP and aged health bridge downloads. The MFP
+Aged health, a "Remit, then ..." view on Brand, Product type and NCV (rows subtotalled by remit), a Remit
+performance card on the Executive summary, a column in Top 100 styles, and a column in the MFP and aged health bridge downloads. The MFP
 bridge overrides workbook can also carry a Remit column.
 
 ### Column order (Product type, Brand, NCV, Location, Merchandise)

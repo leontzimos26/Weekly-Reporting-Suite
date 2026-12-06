@@ -629,7 +629,7 @@ function renderWssi(page, st, main) {
   }
   const total = mfVal(cube, 0, W.map((_, i) => i));
   const rowsAll = out;
-  lastTable = { cols, first: "Week", rows: rowsAll.map(r => [r.label, ...cols.map(c => c.f(r.a))]), total: ["Year", ...cols.map(c => c.f(total))], kinds: rowsAll.map(r => r.sub ? "sub" + r.depth : "") };
+  lastTable = { cols, first: "Week", rows: rowsAll.map(r => [r.label, ...cols.map(c => c.f(r.a))]), total: ["Year", ...cols.map(c => c.f(total))], kinds: rowsAll.map(r => r.sum ? "wsum" : r.sub ? "sub" + r.depth : r.act ? "act" : "") };
   main.innerHTML = `<section class="card">
     <div class="toolbar"><h2>WSSI</h2><span class="note">Weeks up to ${esc(mfWeekLabel(MF_A))} are actualised (shaded).</span>
       <span class="spacer"></span><span class="seg" role="group" aria-label="Subtotals"><button data-subs="1" aria-pressed="${!!st.subs}">Month subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Weeks only</button></span>${scopeSeg()}${showSeg()}${unitSeg()}
@@ -2180,7 +2180,7 @@ const XROLE = { // font bold/size/colour, fill, border
   "": {}, title: { b: 1, sz: 14 }, note: { col: "FF5A6975" }, sec: { b: 1, sz: 11, fill: "FFDCEFED" },
   h: { b: 1, col: "FFFFFFFF", fill: "FF0B6E69", bd: 1, wrap: 1 }, hg: { b: 1, col: "FFFFFFFF", fill: "FF0B6E69", bd: 1, center: 1 },
   tot: { b: 1, fill: "FFE7F0EF", bd: 1 }, sub0: { b: 1, fill: "FFE3EEEC", bd: 1 }, sub1: { b: 1, fill: "FFF0F5F4", bd: 1 }, sub2: { fill: "FFF7F9F9", bd: 1 },
-  body: { bd: 1 }, high: { b: 1, col: "FF8A1F17", fill: "FFF6D5D2", bd: 1 }, med: { b: 1, col: "FF7A5200", fill: "FFFBECCB", bd: 1 },
+  body: { bd: 1 }, act: { col: "FF5A6975", fill: "FFF3F5F6", bd: 1 }, wsum: { b: 1, i: 1, fill: "FFE3EEEC", bd: 1 }, high: { b: 1, col: "FF8A1F17", fill: "FFF6D5D2", bd: 1 }, med: { b: 1, col: "FF7A5200", fill: "FFFBECCB", bd: 1 },
 };
 const xesc = s => String(s).replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
 const xcol = i => { let s = ""; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; };
@@ -2198,18 +2198,19 @@ function xlsxBlob(sheetName, rows, { widths = [], freezeRow = 0, freezeCol = 0, 
   if (freezeRow) freezeRow = remap(freezeRow + 1) - 1;
   const fmts = Object.keys(XNUM), xfs = [], xfIx = new Map();
   const fonts = ['<font><sz val="10"/><name val="Calibri"/></font>'], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
-  const xf = (t, r) => {
-    const k = (XNUM[t] ? t : "txt") + "|" + (r || ""); if (xfIx.has(k)) return xfIx.get(k);
+  const xf = (t, r, ind = 0) => {
+    const k = (XNUM[t] ? t : "txt") + "|" + (r || "") + "|" + ind; if (xfIx.has(k)) return xfIx.get(k);
     const R = XROLE[r] || {};
-    fonts.push(`<font>${R.b ? "<b/>" : ""}<sz val="${R.sz || 10}"/>${R.col ? `<color rgb="${R.col}"/>` : ""}<name val="Calibri"/></font>`);
-    let fill = 0; if (R.fill) { fills.push(`<fill><patternFill patternType="solid"><fgColor rgb="${R.fill}"/><bgColor indexed="64"/></patternFill></fill>`); fill = fills.length - 1; }
+    const fo = `<font>${R.b ? "<b/>" : ""}${R.i ? "<i/>" : ""}<sz val="${R.sz || 10}"/>${R.col ? `<color rgb="${R.col}"/>` : ""}<name val="Calibri"/></font>`;
+    let font = fonts.indexOf(fo); if (font < 0) { fonts.push(fo); font = fonts.length - 1; }
+    let fill = 0; if (R.fill) { const fi = `<fill><patternFill patternType="solid"><fgColor rgb="${R.fill}"/><bgColor indexed="64"/></patternFill></fill>`; fill = fills.indexOf(fi); if (fill < 0) { fills.push(fi); fill = fills.length - 1; } }
     const nf = XNUM[t] ? 164 + fmts.indexOf(t) : 0;
-    const align = R.wrap ? '<alignment wrapText="1" vertical="center" horizontal="center"/>' : R.center ? '<alignment horizontal="center" vertical="center"/>' : "";
-    xfs.push(`<xf numFmtId="${nf}" fontId="${fonts.length - 1}" fillId="${fill}" borderId="${R.bd ? 1 : 0}" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"${align ? ' applyAlignment="1">' + align + "</xf>" : "/>"}`);
+    const align = R.wrap ? '<alignment wrapText="1" vertical="center" horizontal="center"/>' : R.center ? '<alignment horizontal="center" vertical="center"/>' : ind ? `<alignment horizontal="left" indent="${ind}"/>` : "";
+    xfs.push(`<xf numFmtId="${nf}" fontId="${font}" fillId="${fill}" borderId="${R.bd ? 1 : 0}" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"${align ? ' applyAlignment="1">' + align + "</xf>" : "/>"}`);
     xfIx.set(k, xfs.length); return xfs.length;
   };
   const sd = rows.map((row, ri) => `<row r="${ri + 1}"${row.ht ? ` ht="${row.ht}" customHeight="1"` : ""}>` + row.map((c, ci) => {
-    if (!c) return ""; const ref = xcol(ci) + (ri + 1), s = xf(c.t, c.r);
+    if (!c) return ""; const ref = xcol(ci) + (ri + 1), s = xf(c.t, c.r, c.ind || 0);
     let v = c.v; if (c.t === "pts" && typeof v === "number") v = v * 100;
     if (v === null || v === undefined || v === "" || (typeof v === "number" && !isFinite(v))) return `<c r="${ref}" s="${s}"/>`;
     if (typeof v === "number" && c.t !== "txt") return `<c r="${ref}" s="${s}"><v>${v}</v></c>`;
@@ -2246,6 +2247,15 @@ function zipStore(files) {
   e.setUint32(0, 0x06054b50, true); e.setUint16(8, Object.keys(files).length, true); e.setUint16(10, Object.keys(files).length, true); e.setUint32(12, csz, true); e.setUint32(16, off, true);
   return new Blob([...parts, ...central, new Uint8Array(e.buffer)]);
 }
+// Export file name: Weekly Trade WkNN_<tab>_<TPC>_<mix>_<category>. TPC is "Apparel" unless exactly one TPC is
+// selected; the mix and category parts appear only when filtered (one value: its name, more: "Multiple").
+function exportName(tab) {
+  const one = k => sel[k] && filterApplies(FILTERS.find(f => f.key === k)) ? (sel[k].size === 1 ? [...sel[k]][0] : "Multiple") : null;
+  const tpc = sel.tpc && sel.tpc.size === 1 ? [...sel.tpc][0] : "Apparel";
+  const wk = +((META.week || "").match(/\d+/) || [0])[0];
+  const parts = [`Weekly Trade${wk ? " Wk" + String(wk).padStart(2, "0") : ""}`, tab, tpc, one("mix"), one("cat")].filter(Boolean);
+  return parts.map(p => String(p).replace(/[\\/:*?"<>|_]+/g, " ").replace(/\s+/g, " ").trim()).join("_");
+}
 function exportExcel() {
   if (framed) toast("Downloads may be blocked in the preview. If nothing downloads, use the Netlify site or the HTML file.");
   const page = current; const perLabel = per === "wk" ? "Week" : "HTD";
@@ -2274,9 +2284,9 @@ function exportExcel() {
     rows.push([C(`Category report · ${MF_PER.find(p => p[0] === mfPer)[1]} (${mfRange(D.ws)})`, "txt", "sec")]);
     rows.push(["Level", "Name", ...D.cols.map(c => c.grp + " " + c.label)].map(h => C(h, "txt", "h")));
     const LV = ["TPC", "Merchandise mix"];
-    const line = (lvl, name, a) => rows.push([C(lvl, "txt", "body"), C(name, "txt", "body"), ...D.cols.map(c => C(c.f(a), kind(c), "body"))]);
-    line("Total", "Total", D.total);
-    for (const r of treeRows(D.rows, D.view.levels, D.sortFn, new Set())) line(r.sub ? LV[r.depth] : "Category", r.label, r.a);
+    const line = (lvl, name, a, ro = "body", ind = 0) => rows.push([C(lvl, "txt", ro), { ...C(name, "txt", ro), ind }, ...D.cols.map(c => C(c.f(a), kind(c), ro))]);
+    line("Total", "Total", D.total, "tot");
+    for (const r of treeRows(D.rows, D.view.levels, D.sortFn, new Set())) line(r.sub ? LV[r.depth] : "Category", r.label, r.a, r.sub ? "sub" + Math.min(r.depth, 2) : "body", r.sub ? r.depth : D.view.levels.length);
     rows.push([]);
   }
   if (page.summary && lastSummary) {
@@ -2286,7 +2296,7 @@ function exportExcel() {
     D.A.forEach(a => rows.push([C(a.sev === "high" ? "High" : "Watch", "txt", a.sev), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]);
     if (D.K) for (const [nm, l, k] of [["Key overtrade: ahead of CP", D.K.cp, "vs CP"], ["Key overtrade: ahead of LY", D.K.ly, "vs LY"], ["Key overtrade: week growth ahead of season trend", D.K.tr, "Week vs LY"]]) {
       rows.push([C(nm, "txt", "sec")], ["Class group (brand)", "Sales $", "Extra $", k, ...(l === D.K.tr ? ["STD vs LY"] : [])].map(h => C(h, "txt", "h")));
-      l.forEach(r => rows.push([C(r.label, "txt", "body"), C(r.s, "$"), C(r.x, "$"), C(r.p, "pct"), ...(l === D.K.tr ? [C(r.ps, "pct")] : [])])); rows.push([]);
+      l.forEach(r => rows.push([C(r.label, "txt", "body"), C(r.s, "$", "body"), C(r.x, "$", "body"), C(r.p, "pct", "body"), ...(l === D.K.tr ? [C(r.ps, "pct", "body")] : [])])); rows.push([]);
     }
     if (ASR) { rows.push([C("ASR alerts (out of stock)", "txt", "sec")], ["Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
       D.O.forEach(a => rows.push([C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]); }
@@ -2306,12 +2316,18 @@ function exportExcel() {
     const hr = [C(T.first, "txt", "h"), ...T.cols.map(c => C(!hasGrp && c.t === "$" && k ? c.label + " ($000)" : c.label, "txt", "h"))]; hr.ht = 30; rows.push(hr);
     freezeRow = rows.length + 1; freezeCol = 1;
     if (T.total.some(v => v !== null && v !== "")) rows.push([C(T.total[0], "txt", "tot"), ...T.cols.map((c, i) => C(T.total[i + 1], tt(c), "tot"))]);
-    T.rows.forEach((r, ri) => { const kd = (T.kinds && T.kinds[ri]) || "body"; rows.push([C(r[0], typeof r[0] === "number" ? "int" : "txt", k), ...T.cols.map((c, i) => C(r[i + 1], tt(c), kd))]); });
+    // the label cell takes the row's style like the figures do; the on-screen indent (leading spaces) becomes an Excel indent
+    T.rows.forEach((r, ri) => {
+      const kd = (T.kinds && T.kinds[ri]) || "body", lab = r[0];
+      const sp = typeof lab === "string" ? lab.match(/^ */)[0].length : 0;
+      const first = { ...C(typeof lab === "string" ? lab.slice(sp) : lab, typeof lab === "number" ? "int" : "txt", kd), ind: Math.ceil(sp / 2) };
+      rows.push([first, ...T.cols.map((c, i) => C(r[i + 1], tt(c), kd))]);
+    });
     const firstW = Math.min(60, Math.max(12, ...T.rows.map(r => String(r[0] ?? "").length + 2), String(T.first).length + 2));
     widths = [firstW, ...T.cols.map(c => c.t === "txt" ? 22 : Math.min(18, Math.max(11, String(c.label).length * 0.9)))];
   }
   const a = document.createElement("a"); a.href = URL.createObjectURL(xlsxBlob(page.label, rows, { widths, freezeRow, freezeCol, merges }));
-  a.download = `weekly-dashboard-${page.id}-${per}-${META.built}.xlsx`;
+  a.download = exportName(page.label) + ".xlsx";
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 
@@ -2654,7 +2670,9 @@ function renderPage() {
   const SB = SUB_BY[page.id], brandable = SB && (!SB.view || SB.view === view.id) && !view.lookup() && !view.pair;
   if (brandable && st.brands) {
     const by = subRows(page.dim, SB.child, SB.names), out = [];
-    for (const r of shown) { out.push(r); if (r.sub) continue; const l = by.get(r.g); if (l) l.filter(b => !(page.id === "merchandise" && HIDE_SUB_BRAND.test(b.label))).sort(sortFn).forEach(b => out.push({ label: b.label, a: b.a, brand: true, depth: (r.depth || 0) + 1 })); }
+    for (const r of shown) { out.push(r); if (r.sub) continue; // list brands only when more than one is left after dropping hidden and empty ones
+      const l = (by.get(r.g) || []).filter(b => !isZero(b.a) && !(page.id === "merchandise" && HIDE_SUB_BRAND.test(b.label)));
+      if (l.length > 1) l.sort(sortFn).forEach(b => out.push({ label: b.label, a: b.a, brand: true, depth: (r.depth || 0) + 1 })); }
     shown = out;
   }
   const brandSeg = brandable ? `<span class="seg" role="group" aria-label="Show ${SB.label} underneath" title="List ${SB.label} under each ${esc(view.label.toLowerCase())} that has more than one"><button data-brands="1" aria-pressed="${!!st.brands}">Show ${SB.label}</button><button data-brands="0" aria-pressed="${!st.brands}">Hide ${SB.label}</button></span>` : "";

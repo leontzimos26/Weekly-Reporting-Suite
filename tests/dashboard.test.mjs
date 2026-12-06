@@ -153,18 +153,28 @@ test("ASR tab has a supplier filter that narrows every ASR table", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("executive summary trade table drills from TPC to category to class group", async () => {
+test("executive summary shows the Category report, collapsed to TPC level", async () => {
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  assert.match(await page.$eval("#trade h2", e => e.textContent), /^Category report/);
   const rows = () => page.$$eval("#trade tbody tr", rs => rs.map(r => r.className.trim() || "leaf"));
   const start = await rows();
   assert.ok(start.length > 1 && start.slice(1).every(c => c === "sub d0"), "starts on TPCs only");
   await page.click("#trade tr.sub.d0"); await page.waitForTimeout(200);
-  assert.ok((await rows()).includes("sub d1"), "a TPC opens to categories");
+  const open = await rows();
+  assert.ok(open.includes("sub d1") && open.includes("leaf"), "a TPC opens to merchandise mix and categories");
   await page.click("#trade tr.sub.d1"); await page.waitForTimeout(200);
-  assert.ok((await rows()).includes("leaf"), "a category opens to class groups");
-  await page.click("#ttAll"); await page.waitForTimeout(200); // collapse all
+  assert.ok((await rows()).filter(c => c === "leaf").length < open.filter(c => c === "leaf").length, "a mix row closes");
+  await page.click("#ttAll"); await page.waitForTimeout(200); // the button reads Collapse all while a TPC is open
   assert.deepEqual([...new Set((await rows()).slice(1))], ["sub d0"]);
+  await page.click("#ttAll"); await page.waitForTimeout(200); // expand all
+  assert.ok((await rows()).includes("leaf"));
+  await page.click("#ttAll"); await page.waitForTimeout(200);
+  const sumCols = await page.$$eval("#trade thead tr.c th", t => t.length);
   assert.doesNotMatch(await page.$eval("#trade", e => e.innerText), /NaN|undefined|Infinity/);
+  // the same columns as the Category report tab
+  await page.click('#tabs a[href="#category"]'); await page.waitForTimeout(500);
+  assert.equal(await page.$$eval("#main thead tr.c th", t => t.length), sumCols);
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
   assert.deepEqual(errors, []);
 });
 

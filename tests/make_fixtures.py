@@ -217,7 +217,7 @@ def promo():
                 a = wk0 + dt.timedelta(days=R.randint(0, 4)); b = a + dt.timedelta(days=R.randint(2, 12))
                 depth = R.choice([20, 25, 30, 40, 50])
                 rows.append([season, f"Wk{w:02d}", R.choice(["Instore Tactical", "Brand Event", "Catalogue"]), f"{season} Wk{w:02d} event",
-                             300000000 + len(rows), 200000000 + w, R.choice([f"{depth}% off selected styles", f"Save {depth}% on full price", "Bonus gift with purchase"]),
+                             300000000 + len(rows), 200000000 + w, R.choice([f"{depth}% off selected styles", f"Save {depth}% on full price", "Bonus gift with purchase", f"MYER one Members {depth}% off selected styles"]),
                              t, R.choice(biz.get(t, [t.split(" - ")[-1] + " Business"])), (b - a).days + 1,
                              pd.Timestamp(a), pd.Timestamp(b), R.choice(["Closed", "Approved", "Live"])] + ["Y"] * 6 + [R.choice(["Y", "N"]), "Y",
                              R.choice(["All Stores", "Selected Stores"])] + [None] * 20 + [round(R.uniform(0, 0.4), 4), round(R.uniform(0, 0.4), 4)])

@@ -376,8 +376,15 @@ test("Marketing calendar: depth key, consumer spend by day opening to B&M and on
     else if (/wardrobe wins|brands we love/i.test(n)) assert.equal(f, "red", n);
     else if (/super weekend/i.test(n)) assert.equal(f, "lil", n);
   }
-  const bad = await page.$$eval(".mkbar[data-mk]", b => b.filter(x => /up to \d+%/.test(x.textContent) && !x.querySelector(".mkpct")).length);
-  assert.equal(bad, 0);
+  // the badge is the range of % off across the bar's offers (one figure when they all match)
+  // and every bar shows its offer count on its own badge
+  const pc = await page.$$eval(".mkbar[data-mk]", b => b.map(x => [x.querySelector(".mkpct") ? x.querySelector(".mkpct").textContent : null, x.querySelector(".mkn").textContent]));
+  assert.ok(pc.some(([p]) => p), "some badges");
+  for (const [p, nn] of pc) { assert.match(nn, /^\d+ offers?$/); if (p) { assert.match(p, /^\d+(–\d+)?%$/); const [lo, hi] = p.split("–").map(parseFloat); if (hi) assert.ok(lo < hi, p); } }
+  assert.ok(pc.some(([p]) => p && p.includes("–")), "some ranges");
+  // M-One badge when any of the bar's offers reads MYER one
+  const m1 = await page.$$eval(".mkbar[data-mk]", b => b.map(x => !!x.querySelector(".mk1")));
+  assert.ok(m1.some(Boolean) && !m1.every(Boolean), "M-One on some bars only");
   // the promo file has no class groups: that filter is gone from this tab only, Promotions keeps it
   const fl = await page.$$eval("#filters .fbtn", b => b.map(x => x.textContent));
   assert.ok(fl.some(x => /^TPC/.test(x)) && !fl.some(x => /^Class group/.test(x)), fl.join("|"));

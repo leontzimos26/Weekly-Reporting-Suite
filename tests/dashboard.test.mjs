@@ -253,7 +253,7 @@ test("executive email builds with sections in the agreed order", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("Remit from the Class Group Index: a filter, and a Rows by view on Merchandise, Category report, Swing, Aged health, Brand, Product type and NCV; Remit performance on the summary", async () => {
+test("Remit from the Class Group Index: a filter, and a Rows by view on Merchandise, Category report, Swing, Aged health, Brand, Product type and NCV; a Remit filter on the summary", async () => {
   await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(400);
   await page.click('.fbtn[data-f="remit"]'); await page.waitForSelector("#popList li");
   const opts = await page.$$eval("#popList li", l => l.map(x => x.textContent));
@@ -271,7 +271,8 @@ test("Remit from the Class Group Index: a filter, and a Rows by view on Merchand
   await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400);
   assert.ok(await page.$('#main [data-sort="remit"], #main th[data-c="remit"]') || (await page.content()).includes(">Remit<"), "Top styles has a Remit column");
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
-  assert.ok((await page.$$eval("#main h2", h => h.map(x => x.textContent))).includes("Remit performance"));
+  assert.ok(!(await page.$$eval("#main h2", h => h.map(x => x.textContent))).includes("Remit performance"));
+  assert.ok(await page.$('.fbtn[data-f="remit"]'), "Remit is a merchandise filter on the summary");
   assert.deepEqual(errors, []);
 });
 

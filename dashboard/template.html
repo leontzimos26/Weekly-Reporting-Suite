@@ -1055,14 +1055,18 @@ function renderRefresh(page, st, main) {
   const head = `<section class="card"><div class="toolbar"><h2>Data refresh</h2><span class="note">Drop this week's files, pick the week the report is for, then rebuild. Files you don't drop keep their last upload.</span></div></section>`;
   if (RF.err && !RF.status) { main.innerHTML = head + `<section class="card"><p class="rf-st neg" style="padding:12px">${esc(RF.err === "Not authorised" ? "The refresh service didn't accept the password. The dashboard password needs to be saved in the Netlify environment first." : "The refresh service isn't reachable yet (" + RF.err + "). It runs on the Netlify site only.")}</p></section>`; return; }
   if (!RF.status) { main.innerHTML = head + `<div class="loading">Checking the current files…</div>`; return; }
-  const { files, outputs, current: cur } = RF.status;
-  const card = (id, f) => { const c = cur[id], p = RF.picks[id], m = RF.msgs[id];
+  const { files, outputs, current: cur } = RF.status, live = RF.status.live || { files: {} };
+  // index files: the newer of the last upload and the copy the live build used
+  const latest = id => { const c = cur[id], l = live.files[id];
+    return l && !(c && c.uploaded > live.built) ? { name: files[id].name, size: l, when: live.built, live: true } : c ? { name: c.name, size: c.size, when: c.uploaded } : null; };
+  const dlIds = Object.keys(files).filter(i => !files[i].weekly && latest(i));
+  const card = (id, f) => { const c = cur[id], p = RF.picks[id], m = RF.msgs[id], L = f.weekly ? null : latest(id);
     return `<div class="rf-card"><h4><span>${esc(f.name)}</span>${f.weekly ? `<span class="chip med">Weekly</span>` : `<span class="chip">Index${f.optional ? ", optional" : ""}</span>`}</h4>
-      <div class="rf-cur">${c ? `Current: ${esc(c.name)} · ${rfSize(c.size)} · uploaded ${esc(rfWhen(c.uploaded))}` : "Not uploaded yet"}</div>
+      <div class="rf-cur">${L ? `Current: ${esc(L.name)} · ${rfSize(L.size)} · ${L.live ? "used by the live build of" : "uploaded"} ${esc(rfWhen(L.when))}` : c ? `Current: ${esc(c.name)} · ${rfSize(c.size)} · uploaded ${esc(rfWhen(c.uploaded))}` : "Not uploaded yet"}</div>
       <label class="rf-drop${p ? " picked" : ""}" data-rfdrop="${id}"><input type="file" accept=".xlsx" data-rfin="${id}" ${RF.busy ? "disabled" : ""}>${p ? `${esc(p.name)} · ${rfSize(p.size)}` : "Drop the file here or click to choose"}</label>
       <div class="rf-bar" data-rfbar="${id}"><i style="width:${Math.round((RF.prog[id] || 0) * 100)}%"></i></div>
       <div class="rf-st ${m ? m[1] : ""}" data-rfmsg="${id}">${m ? esc(m[0]) : ""}</div>
-      ${!f.weekly && c ? `<button class="btn" data-rfdl="${id}" title="Download the current file to edit and upload again">Download current</button>` : ""}
+      ${L ? `<button class="btn" data-rfdl="${id}" title="Download the latest version to edit and upload again">Download latest</button>` : ""}
       ${f.weekly && RF_TEMPLATES[id] ? `<button class="btn" data-rftpl="${id}" title="The exact sheet name, rows and headings this file must have">Download template</button>` : ""}</div>`; };
   const ids = Object.keys(files), weekly = ids.filter(i => files[i].weekly), index = ids.filter(i => !files[i].weekly);
   const stale = weekly.filter(i => !RF.picks[i]).map(i => files[i].name);
@@ -1070,7 +1074,7 @@ function renderRefresh(page, st, main) {
   const outs = Object.entries(outputs).map(([id, nm]) => `<button class="btn" data-rfdl="${id}">${esc(nm)}</button>`).join(" ");
   main.innerHTML = head + `<section class="card">
     <div class="toolbar"><h2>Weekly files</h2><span class="note">These change every week.</span></div><div class="rf-grid">${weekly.map(i => card(i, files[i])).join("")}</div>
-    <div class="toolbar"><h2>Index files</h2><span class="note">Only upload these when the mapping changes. Download the current file, edit it and drop it back in.</span></div><div class="rf-grid">${index.map(i => card(i, files[i])).join("")}</div>
+    <div class="toolbar"><h2>Index files</h2><span class="note">Only upload these when the mapping changes. Download the latest file, edit it and drop it back in.</span><span class="spacer"></span>${dlIds.length ? `<button class="btn" id="rfDlAll" title="Download every index file the dashboard uses now">Download all index files</button>` : ""}</div><div class="rf-grid">${index.map(i => card(i, files[i])).join("")}</div>
     <div class="toolbar"><h2>Build outputs</h2><span class="note">Class group bridges from the live build, for checking the mapping.</span><span class="spacer"></span>${outs}</div>
     <div class="rf-foot">
       <div class="rf-week"><label for="rfSeason"><b>Report for</b></label>
@@ -1100,12 +1104,17 @@ function renderRefresh(page, st, main) {
   main.ondragover = e => e.preventDefault(); main.ondrop = e => e.preventDefault();
   $("#rfSeason").onchange = e => { RF.season = e.target.value; const w = (rfSeasons().find(x => x[0] === RF.season) || [0, [1]])[1]; if (!w.includes(RF.week)) RF.week = w[0]; renderPage(); };
   $("#rfWeek").onchange = e => { RF.week = +e.target.value; renderPage(); };
-  $$("[data-rfdl]").forEach(b => b.onclick = async () => {
-    try { const r = await rfApi("download?file=" + encodeURIComponent(b.dataset.rfdl)); const bl = await r.blob();
-      const nm = (r.headers.get("content-disposition") || "").match(/filename="([^"]+)"/); const a = document.createElement("a");
-      a.href = URL.createObjectURL(bl); a.download = nm ? nm[1] : b.dataset.rfdl + ".xlsx"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    } catch (e) { toast("Download failed: " + e.message); }
-  });
+  const rfDl = async id => {
+    const r = await rfApi("download?file=" + encodeURIComponent(id)); const bl = await r.blob();
+    const nm = (r.headers.get("content-disposition") || "").match(/filename="([^"]+)"/); const a = document.createElement("a");
+    a.href = URL.createObjectURL(bl); a.download = nm ? nm[1] : id + ".xlsx"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
+  $$("[data-rfdl]").forEach(b => b.onclick = () => rfDl(b.dataset.rfdl).catch(e => toast("Download failed: " + e.message)));
+  if ($("#rfDlAll")) $("#rfDlAll").onclick = async () => {
+    // one at a time, a moment apart, so the browser doesn't drop any of the downloads
+    try { for (const id of dlIds) { await rfDl(id); await new Promise(r => setTimeout(r, 600)); } toast(`Downloaded ${dlIds.length} index files`); }
+    catch (e) { toast("Download failed: " + e.message); }
+  };
   $$("[data-rftpl]").forEach(b => b.onclick = () => rfTemplate(b.dataset.rftpl, files[b.dataset.rftpl].name));
   if ($("#rfReload")) $("#rfReload").onclick = () => location.reload();
   $("#rfGo").onclick = rfRun;

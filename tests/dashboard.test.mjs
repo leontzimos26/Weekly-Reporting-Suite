@@ -223,3 +223,31 @@ test("password gate and Data refresh tab", async () => {
   assert.deepEqual(errs, []);
   await p.close();
 });
+
+test("Data refresh offers the latest index files, including ones only in the live build", async () => {
+  const p = await browser.newPage({ acceptDownloads: true }); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  const html = readFileSync(`${OUT}/locked.html`, "utf8"), got = [];
+  const F = { location: { name: "LOCATION INFO.xlsx", weekly: true }, class_index: { name: "Class Group Index.xlsx", weekly: false },
+    store_index: { name: "Store Index.xlsx", weekly: false }, mfp_bridge: { name: "MFP Bridge Overrides.xlsx", weekly: false, optional: true } };
+  await p.route("https://dash.test/**", r => {
+    const u = new URL(r.request().url());
+    if (u.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });
+    if (u.pathname === "/api/refresh/status") return r.fulfill({ json: { files: F, outputs: {}, season: "Summer", week: "Week 18",
+      current: { class_index: { name: "Class Group Index.xlsx", size: 5000, uploaded: "2026-11-01T00:00:00Z" } },
+      live: { built: "2026-12-01T00:00:00Z", files: { class_index: 6000, store_index: 7000 } } } });
+    if (u.pathname === "/api/refresh/download") { got.push(u.searchParams.get("file")); return r.fulfill({ body: "x", headers: { "content-disposition": `attachment; filename="${F[u.searchParams.get("file")].name}"` } }); }
+    return r.fulfill({ status: 404, body: "" });
+  });
+  await p.goto("https://dash.test/");
+  await p.fill("#gpw", PASSWORD); await p.click("#gate button");
+  await p.waitForSelector('#tabs a[href="#refresh"]', { timeout: 60000 });
+  await p.click('#tabs a[href="#refresh"]'); await p.waitForSelector("#rfDlAll");
+  assert.equal(await p.$$eval("[data-rfdl]", b => b.length), 2, "class group and store index, not the bridge that isn't anywhere");
+  assert.match(await p.$eval("#main", m => m.innerText), /used by the live build/);
+  const dls = []; p.on("download", d => dls.push(d.suggestedFilename()));
+  await p.click("#rfDlAll"); await p.waitForTimeout(2000);
+  assert.deepEqual(got, ["class_index", "store_index"]);
+  assert.deepEqual(dls.sort(), ["Class Group Index.xlsx", "Store Index.xlsx"]);
+  assert.deepEqual(errs, []);
+  await p.close();
+});

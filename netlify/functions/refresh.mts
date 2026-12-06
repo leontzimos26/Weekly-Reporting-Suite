@@ -44,6 +44,11 @@ type Manifest = { files: Record<string, Entry>; season?: string; week?: string; 
 async function manifest(): Promise<Manifest> {
   return ((await store().get("manifest.json", { type: "json" })) as Manifest | null) || { files: {} };
 }
+// the index files the live build used (written by dashboard/netlify_build.py)
+type Live = { built: string; files: Record<string, number> };
+async function liveIndex(): Promise<Live | null> {
+  try { return (await getDeployStore("refresh-out").get("idx_meta", { type: "json" })) as Live | null; } catch { return null; }
+}
 async function readFile(e: Entry): Promise<Uint8Array> {
   const bufs: Uint8Array[] = [];
   for (let i = 0; i < e.parts; i++) {
@@ -65,7 +70,8 @@ export default async (req: Request, context: Context) => {
 
   if (action === "status" && req.method === "GET") {
     const m = await manifest();
-    return json({ files: FILES, outputs: OUTPUTS, current: m.files, season: m.season, week: m.week, batch: m.batch, committed: m.committed, hook: !!Netlify.env.get("REFRESH_BUILD_HOOK") });
+    const live = await liveIndex();
+    return json({ files: FILES, outputs: OUTPUTS, current: m.files, live, season: m.season, week: m.week, batch: m.batch, committed: m.committed, hook: !!Netlify.env.get("REFRESH_BUILD_HOOK") });
   }
 
   if (action === "upload" && req.method === "PUT") {
@@ -113,6 +119,13 @@ export default async (req: Request, context: Context) => {
     }
     const m = await manifest(), e = m.files[id];
     if (!FILES[id] || FILES[id].weekly) return json({ error: "Only index files can be downloaded" }, 400);
+    // the latest version: an upload newer than the live build (a rebuild may still be running), else the
+    // copy the live build used, else the last upload
+    const live = await liveIndex();
+    if (live && live.files[id] && !(e && e.uploaded > live.built)) {
+      const b = await getDeployStore("refresh-out").get("idx_" + id, { type: "arrayBuffer" });
+      if (b) return download(b, FILES[id].name);
+    }
     if (!e) return json({ error: "Not uploaded yet" }, 404);
     return download(await readFile(e), FILES[id].name);
   }

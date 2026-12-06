@@ -3,6 +3,7 @@
 Writes site/index.html (always password-encrypted), site/build.json (which upload batch is live, for the
 Data refresh page's progress bar) and the class group bridge workbooks as deploy-scoped blobs.
 """
+import datetime
 import json
 import os
 import pathlib
@@ -14,6 +15,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = ROOT / ".refresh-data"
 SITE = ROOT / "site"
 OUT_BLOBS = ROOT / ".netlify" / "blobs" / "deploy" / "refresh-out"
+INDEX_FILES = {"class_index": "Class Group Index.xlsx", "store_index": "Store Index.xlsx",
+               "mfp_index": "Index MFP.xlsx", "mfp_bridge": "MFP Bridge Overrides.xlsx"}
 
 
 def keep_live():
@@ -75,8 +78,16 @@ def main():
     if have("Promo.xlsx"):
         args += ["--promo", f("Promo.xlsx")]
     subprocess.run(args, check=True, cwd=ROOT / "dashboard")
+    # keep the index files this build used, so the Data refresh page can offer the live versions
+    # even when they were never uploaded through it (keys: idx_<file id>, see FILES in refresh.mts)
+    used = {}
+    for fid, name in INDEX_FILES.items():
+        if have(name):
+            shutil.copy(f(name), OUT_BLOBS / f"idx_{fid}.xlsx")
+            used[fid] = (DATA / name).stat().st_size
+    (OUT_BLOBS / "idx_meta.json").write_text(json.dumps({"built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"), "files": used}))
     # blob keys are the bare ids the refresh function serves
-    for p in OUT_BLOBS.glob("*.xlsx"):
+    for p in [*OUT_BLOBS.glob("*.xlsx"), *OUT_BLOBS.glob("*.json")]:
         shutil.move(p, p.with_suffix(""))
     (SITE / "build.json").write_text(json.dumps({"batch": cfg.get("batch", ""), "season": cfg["season"], "week": cfg["week"]}))
     print("netlify build: done", cfg["season"], cfg["week"])

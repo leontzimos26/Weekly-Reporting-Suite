@@ -3,6 +3,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 
 const OUT = process.env.OUT || "tests/out";
@@ -239,6 +240,22 @@ test("Excel exports are real workbooks", async () => {
   }
 });
 
+test("Top styles: the search finds the top N of the matching styles, not just matches inside the top N", async () => {
+  await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400);
+  await page.selectOption("#topN", "50"); await page.waitForTimeout(300);
+  const brandIx = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent).indexOf("Brand"));
+  const brands = await page.$$eval("#main tbody tr:not(.total)", (trs, i) => trs.map(tr => tr.cells[i] && tr.cells[i].textContent), brandIx);
+  // the brand with the fewest styles in the top 50 still fills a top 50 of its own when searched
+  const counts = {}; brands.forEach(b => counts[b] = (counts[b] || 0) + 1);
+  const rare = Object.entries(counts).sort((a, b) => a[1] - b[1])[0][0];
+  await page.fill("#q", rare); await page.waitForTimeout(600);
+  const got = await page.$$eval("#main tbody tr:not(.total)", (trs, i) => trs.map(tr => tr.cells[i] && tr.cells[i].textContent), brandIx);
+  assert.ok(got.length > counts[rare] && got.every(b => b === rare), `${rare}: ${got.length} rows vs ${counts[rare]} in the top 50`);
+  assert.match(await page.$eval(".kpis", e => e.innerText), /matching/);
+  await page.fill("#q", ""); await page.waitForTimeout(600);
+  assert.deepEqual(errors, []);
+});
+
 test("Excel export name: Weekly Trade WkNN_tab_TPC_mix_category", async () => {
   const pick = async (key, nth) => {
     await page.click(`.fbtn[data-f="${key}"]`); await page.waitForSelector("#popList li");
@@ -376,6 +393,60 @@ test("Data refresh offers the latest index files, including ones only in the liv
   await p.click("#rfDlAll"); await p.waitForTimeout(2000);
   assert.deepEqual(got, ["class_index", "store_index"]);
   assert.deepEqual(dls.sort(), ["Class Group Index.xlsx", "Store Index.xlsx"]);
+  assert.deepEqual(errs, []);
+  await p.close();
+});
+
+test("Data refresh checks each dropped file and blocks the rebuild only on failures", async () => {
+  // broken copies of the fixtures: a heading with a stray space, and a style file whose headings moved to row 1
+  execFileSync("python3", ["-c", `
+import openpyxl, sys
+src, out = sys.argv[1], sys.argv[2]
+wb = openpyxl.load_workbook(src + "/LOCATION INFO.xlsx"); ws = wb.active
+for c in ws[3]:
+    if c.value == "Sales $": c.value = "Sales $ "
+wb.save(out + "/bad-location.xlsx")
+wb = openpyxl.load_workbook(src + "/STYLE INFO.xlsx"); ws = wb.active; ws.delete_rows(1, 2); wb.save(out + "/bad-style.xlsx")
+`, `${OUT}/fixtures`, OUT]);
+  const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  const html = readFileSync(`${OUT}/locked.html`, "utf8");
+  const F = { location: { name: "LOCATION INFO.xlsx", weekly: true }, style: { name: "STYLE INFO.xlsx", weekly: true },
+    class_index: { name: "Class Group Index.xlsx", weekly: false }, store_index: { name: "Store Index.xlsx", weekly: false } };
+  await p.route("https://dash.test/**", r => {
+    const u = new URL(r.request().url());
+    if (u.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });
+    if (u.pathname === "/api/refresh/status") return r.fulfill({ json: { files: F, outputs: {}, season: "Summer", week: "Week 18",
+      current: { location: { name: "LOCATION INFO.xlsx", size: 10, uploaded: "2026-11-01T00:00:00Z", rows: 100000 } }, live: { built: "2026-12-01T00:00:00Z", files: {} } } });
+    return r.fulfill({ status: 404, body: "" });
+  });
+  await p.goto("https://dash.test/");
+  await p.fill("#gpw", PASSWORD); await p.click("#gate button");
+  await p.waitForSelector('#tabs a[href="#refresh"]', { timeout: 60000 });
+  await p.click('#tabs a[href="#refresh"]'); await p.waitForSelector('[data-rfin="location"]', { state: "attached" });
+  const card = id => p.$eval(`[data-rfdrop="${id}"]`, e => e.closest(".rf-card").innerText);
+  const settle = () => p.waitForFunction(() => !document.querySelector(".rf-chk .pend"), null, { timeout: 30000 });
+  // good files pass; the location file is checked against the indexes and last week's row count
+  await p.setInputFiles('[data-rfin="location"]', `${OUT}/fixtures/LOCATION INFO.xlsx`); await settle();
+  let txt = await card("location");
+  assert.match(txt, /All \d+ headings found/); assert.match(txt, /Every class group is in the Class Group Index|not in the Class Group Index/);
+  assert.match(txt, /Every location is in the Store Index|not in the Store Index/);
+  assert.match(txt, /Much (smaller|bigger) than last time \([\d,]+ rows vs 100,000\)/);
+  assert.equal(await p.$eval("#rfGo", b => b.disabled), false, "warnings don't block");
+  // a heading that differs by a space fails and blocks the rebuild
+  await p.setInputFiles('[data-rfin="location"]', `${OUT}/bad-location.xlsx`); await settle();
+  assert.match(await card("location"), /Heading "Sales \$ ?" doesn't match "Sales \$" exactly/);
+  assert.equal(await p.$eval("#rfGo", b => b.disabled), true);
+  assert.match(await p.$eval(".rf-foot", e => e.innerText), /failed the checks, so the rebuild is blocked/);
+  // headings on the wrong row
+  await p.setInputFiles('[data-rfin="location"]', `${OUT}/fixtures/LOCATION INFO.xlsx`);
+  await p.setInputFiles('[data-rfin="style"]', `${OUT}/bad-style.xlsx`); await settle();
+  assert.match(await card("style"), /The headings are on row 1; the build reads them from row 3/);
+  await p.setInputFiles('[data-rfin="style"]', `${OUT}/fixtures/STYLE INFO.xlsx`); await settle();
+  assert.match(await card("style"), /All \d+ headings found/);
+  assert.equal(await p.$eval("#rfGo", b => b.disabled), false);
+  // an index file is read by position and its IDs are compared with the live mapping
+  await p.setInputFiles('[data-rfin="class_index"]', `${OUT}/fixtures/Class Group Index.xlsx`); await settle();
+  assert.match(await card("class_index"), /\d+ columns|mapped now/);
   assert.deepEqual(errs, []);
   await p.close();
 });

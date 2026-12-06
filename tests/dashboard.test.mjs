@@ -256,6 +256,30 @@ test("Top styles: the search finds the top N of the matching styles, not just ma
   assert.deepEqual(errors, []);
 });
 
+test("Forward look: projected cover against a target band, with flags, export and a summary headline", async () => {
+  await page.click('#tabs a[href="#forward"]'); await page.waitForTimeout(500);
+  const txt = await mainText();
+  assert.match(txt, /Forward look · next 6 weeks/);
+  assert.match(txt, /Heading for a stock-out/i); assert.match(txt, /Projected cover/); assert.match(txt, /Against 6–16 wks/);
+  assert.doesNotMatch(txt, /NaN|undefined|Infinity/);
+  const flags = await page.$$eval("#main tbody td.txt", t => t.map(x => x.textContent).filter(s => /In band|Below band|Overstocked|Stock-out/.test(s)));
+  assert.ok(flags.length > 3, flags.join(","));
+  // a tighter band flags more rows; 4 weeks shortens the horizon
+  const count = () => page.$$eval("#main tbody td.txt", t => t.filter(x => /Below band|Overstocked|Stock-out/.test(x.textContent)).length);
+  const before = await count();
+  await page.fill("#fwdLo", "15"); await page.dispatchEvent("#fwdLo", "change"); await page.waitForTimeout(300);
+  await page.fill("#fwdHi", "16"); await page.dispatchEvent("#fwdHi", "change"); await page.waitForTimeout(300);
+  assert.ok(await count() >= before);
+  await page.click('[data-fwdh="4"]'); await page.waitForTimeout(300);
+  assert.match(await mainText(), /next 4 weeks/);
+  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  assert.ok(isXlsx(readFileSync(await d.path())));
+  await page.click('[data-fwdh="6"]'); await page.fill("#fwdLo", "6"); await page.dispatchEvent("#fwdLo", "change"); await page.waitForTimeout(300);
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  assert.match(await mainText(), /Forward look to \S+ wk \d+, categories at the current trend:/);
+  assert.deepEqual(errors, []);
+});
+
 test("Excel export name: Weekly Trade WkNN_tab_TPC_mix_category", async () => {
   const pick = async (key, nth) => {
     await page.click(`.fbtn[data-f="${key}"]`); await page.waitForSelector("#popList li");

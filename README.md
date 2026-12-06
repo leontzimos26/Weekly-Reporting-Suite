@@ -112,6 +112,20 @@ BD is budget and CP is the current plan (latest forecast). Class groups missing 
 inferred hierarchy (TPC from the nearest class group ID, merch mix from the name prefix); `--mfp-bridge-out` writes
 the bridge used, and `--mfp-bridge` reads the same layout back as overrides.
 
+**Forward look** (MFP and ASR). For each category, or other MFP view, the page projects stock at cost week by week
+over the next 4 or 6 weeks.
+- **Projection:** each week's stock is the current closing stock, plus the working plan's intake, less cost of sales
+  at the current trend. That cost of sales is LY's for the week times the last 4 weeks' sales trend vs LY, capped
+  between -70% and +100%.
+- **Cover:** projected weeks of cover at the end of the horizon is set against a target band, 6 to 16 weeks by default.
+  You can change the band on the page.
+- **Flags:** rows are flagged as heading for a stock-out, below the band or overstocked. A row is only flagged when its
+  sales or its stock is at least $20,000.
+- **Left out:** concession class groups, which hold no stock.
+- **Also shown:** plan stock and plan cover from the working plan, and ASR replenishment cover (units on hand plus in
+  transit, over the weekly replenishment forecast).
+- **Executive summary:** the Headlines include a one-line forward look by category.
+
 ### Data refresh on Netlify
 
 The live site rebuilds itself from the dashboard's **Data refresh** page (password-protected builds only).

@@ -184,6 +184,7 @@ details.defs ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; 
 .rf-chk li { display: flex; gap: 6px; align-items: baseline } .rf-chk .ic { font-weight: 700; width: 12px; flex: none; text-align: center }
 .rf-chk .pass .ic { color: var(--good) } .rf-chk .warn .ic { color: var(--warn) } .rf-chk .fail { color: var(--bad) } .rf-chk .pend { color: var(--muted) }
 .rf-chk .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0) }
+table.t td.txt.warn, .kpi .val .warn { color: var(--warn) } table.t td.txt.neg { color: var(--bad); font-weight: 600 } table.t td.txt.pos { color: var(--muted) }
 .rf-st.neg { color: var(--bad) } .rf-st.pos { color: var(--good) } .rf-st.warn { color: var(--warn) }
 .rf-foot { padding: 12px; display: grid; gap: 8px; border-top: 1px solid var(--line) }
 .rf-week { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
@@ -537,6 +538,132 @@ function renderMfpTable(page, st, main, { title, cols, rows, total, extraBar, no
     ${note}
   </section>`;
   wireMfp(st);
+}
+// ---------- Forward look ----------
+// Projects each row's stock at cost week by week over the next few weeks: closing stock now, plus the working plan's
+// intake, less cost of sales at the current trend (LY cost of sales for the week x the last 4 weeks' sales trend vs LY).
+// Projected weeks of cover at the end of the horizon is set against a target band. Class groups that never hold stock
+// (concessions) are left out, so their sales don't dilute the cover. ASR replenishment cover (units) is alongside.
+let fwdH = 6, fwdLo = 6, fwdHi = 16;
+const FWD_MIN = 20000; // a row is only flagged when its 6-week sales or its stock is at least this much
+let fwdStockCg = null;
+function fwdHolds() { // class groups with stock in any MFP week, TY or LY
+  if (fwdStockCg) return fwdStockCg;
+  const h = new Uint8Array(CGS.length), a = MFK.indexOf("st_ty"), b = MFK.indexOf("st_ly");
+  for (let i = 0; i < MFD.n; i++) if ((a >= 0 && MFD.mets[a][i] > 0) || (b >= 0 && MFD.mets[b][i] > 0)) h[MFD.cg[i]] = 1;
+  return fwdStockCg = h;
+}
+const fwdGroupsMemo = new WeakMap();
+function fwdGroups(view) { // the view's groups with no-stock class groups left out
+  let g = fwdGroupsMemo.get(view); if (g) return g;
+  const G = mfGroups(view), h = fwdHolds();
+  fwdGroupsMemo.set(view, g = { ...G, groupOf: c => h[c] ? G.groupOf(c) : -1 });
+  return g;
+}
+function fwdWeeks() { const out = []; for (let k = 1; k <= fwdH && MF_A + k < MF.weeks.length; k++) out.push(MF_A + k); return out; }
+// projection for one row: { trend, stock0, sales, intake, stock, plan, cover0, cover, planCover, outWk, flag }
+const fwdMemo = new WeakMap();
+function fwdCalc(a) {
+  let o = fwdMemo.get(a); if (o) return o;
+  const ws = fwdWeeks(), trend = varp(a["l4:s_ty"], a["l4:s_ly"]), f = trend === null ? 1 : Math.min(2, Math.max(0.3, 1 + trend));
+  let st = a["wk:st_ty"], sales = 0, cogs = 0, pcogs = 0, intake = 0, outWk = null;
+  ws.forEach((w, k) => {
+    const s = a[`f${k}:s_ly`] * f, c = (a[`f${k}:s_ly`] - a[`f${k}:gp_ly`]) * f;
+    sales += s; cogs += c; intake += a[`f${k}:in_ty`]; pcogs += a[`f${k}:s_ty`] - a[`f${k}:gp_ty`];
+    st += a[`f${k}:in_ty`] - c;
+    if (outWk === null && st <= 0 && a["wk:st_ty"] > 0) outWk = w;
+  });
+  const n = Math.max(1, ws.length), rate = cogs / n, prate = pcogs / n, last = ws.length ? `f${ws.length - 1}:` : null;
+  const plan = last ? a[last + "st_ty"] : null;
+  const cover0 = rate > 0 ? a["wk:st_ty"] / rate : null, cover = rate > 0 ? Math.max(0, st) / rate : null;
+  const planCover = prate > 0 && plan !== null ? plan / prate : null;
+  const big = sales >= FWD_MIN || a["wk:st_ty"] >= FWD_MIN;
+  const flag = !ws.length || cover === null ? "" : outWk !== null && big ? `✕ Stock-out by ${MF.weeks[outWk].code.replace(/^\S+\s+/, "")}`
+    : cover < fwdLo && big ? "! Below band" : cover > fwdHi && big ? "! Overstocked" : "✓ In band";
+  o = { trend, stock0: a["wk:st_ty"], sales, intake, stock: st, plan, cover0, cover, planCover, outWk, flag, gap: plan === null ? null : st - plan };
+  fwdMemo.set(a, o); return o;
+}
+// ASR replenishment cover (units) per row of a view: (SOH + in transit) / weekly forecast
+function fwdAsr(view) {
+  if (!ASR || !ASR.lq) return null;
+  const G = mfGroups(view), lq = ASR.lq, mc = masks.cg, by = new Map();
+  for (let k = 0; k < lq.c.length; k++) {
+    if (!mc[lq.c[k]]) continue;
+    const g = G.groupOf(lq.c[k]); let o = by.get(g); if (!o) by.set(g, o = { sohu: 0, sit: 0, f13: 0 });
+    o.sohu += lq.sohu[k]; o.sit += lq.sit[k]; o.f13 += lq.f13[k];
+  }
+  return by;
+}
+const fwdLevel = f => f.startsWith("✕") ? "neg" : f.startsWith("!") ? "warn" : f ? "pos" : "";
+function fwdRows(view) {
+  const ws = fwdWeeks(), G = fwdGroups(view), cube = mfCube(G.groupOf, G.names.length, "all");
+  const blocks = [["wk:", mfWeeks("wk")], ["l4:", mfWeeks("l4")], ...ws.map((w, k) => [`f${k}:`, [w]])];
+  const asr = fwdAsr(view), rows = [];
+  for (let g = 0; g < G.names.length; g++) {
+    const a = {}; for (const [pre, w] of blocks) Object.assign(a, mfVal(cube, g, w, pre));
+    if (!a["wk:st_ty"] && !a["l4:s_ty"]) continue;
+    const r = asr && asr.get(g); a.r_sohu = r ? r.sohu + r.sit : 0; a.r_f13 = r ? r.f13 : 0;
+    rows.push({ label: G.names[g], g: G.rep[g], a });
+  }
+  const total = {}; rows.forEach(r => addInto(total, r.a));
+  return { rows, total, ws };
+}
+function fwdCols(ws) {
+  const end = ws.length ? mfWeekLabel(ws[ws.length - 1]) : "";
+  const P = a => fwdCalc(a);
+  return [
+    { grp: "Now", id: "f_st0", label: "Stock at cost", f: a => P(a).stock0, t: "$" },
+    { grp: "Now", id: "f_cv0", label: "Cover", f: a => P(a).cover0, t: "wc" },
+    { grp: "Now", id: "f_tr", label: "L4 trend vs LY", f: a => P(a).trend, t: "pct", c: 1 },
+    { grp: `Next ${ws.length} weeks (${mfRange(ws)})`, id: "f_s", label: "Sales at trend", f: a => P(a).sales, t: "$" },
+    { grp: `Next ${ws.length} weeks (${mfRange(ws)})`, id: "f_in", label: "Planned intake", f: a => P(a).intake, t: "$" },
+    { grp: `At ${end}`, id: "f_st", label: "Projected stock", f: a => P(a).stock, t: "$" },
+    { grp: `At ${end}`, id: "f_pl", label: "Plan stock", f: a => P(a).plan, t: "$" },
+    { grp: `At ${end}`, id: "f_gap", label: "vs plan", f: a => P(a).gap, t: "$" },
+    { grp: `At ${end}`, id: "f_cv", label: "Projected cover", f: a => P(a).cover, t: "wc" },
+    { grp: `At ${end}`, id: "f_pcv", label: "Plan cover", f: a => P(a).planCover, t: "wc" },
+    { grp: `At ${end}`, id: "f_flag", label: `Against ${fwdLo}–${fwdHi} wks`, f: a => P(a).flag, t: "txt", cl: fwdLevel },
+    ...(ASR ? [{ grp: "Replenishment (ASR)", id: "f_rcv", label: "Cover incl. in transit", f: a => a.r_f13 > 0 ? a.r_sohu / (a.r_f13 / 13) : null, t: "wc" }] : []),
+  ];
+}
+function renderFwd(page, st, main) {
+  if (!MFD || MF_A === null) return mfMissing(main);
+  const view = page.views.find(v => v.id === st.view) || page.views[0];
+  const { rows, total, ws } = fwdRows(view);
+  if (!ws.length) { main.innerHTML = `<div class="empty">There are no weeks after ${esc(mfWeekLabel(MF_A))} in the MFP data to look ahead to.</div>`; return; }
+  const P = rows.map(r => [r, fwdCalc(r.a)]), T = fwdCalc(total);
+  const out = P.filter(([, p]) => p.flag.startsWith("✕")), low = P.filter(([, p]) => p.flag === "! Below band"), over = P.filter(([, p]) => p.flag === "! Overstocked");
+  const names = l => l.slice().sort((x, y) => y[1].sales - x[1].sales).slice(0, 3).map(([r]) => esc(r.label)).join(", ");
+  const tile = (k, v, c, cl = "") => `<div class="kpi"><span class="k">${k}</span><span class="val ${cl}">${v}</span><span class="cmp">${c}</span></div>`;
+  const top = `<section class="kpis" aria-label="Forward look">${[
+    tile(`Cover at ${esc(mfWeekLabel(ws[ws.length - 1]))}`, T.cover === null ? "–" : fmt(T.cover, "wc"), `now ${fmt(T.cover0, "wc")} · plan ${fmt(T.planCover, "wc")}`),
+    tile("Heading for a stock-out", `<span class="${out.length ? "neg" : ""}">✕ ${out.length}</span>`, out.length ? names(out) : `no ${esc(view.label.toLowerCase())} runs out`),
+    tile(`Below ${fwdLo} weeks`, `<span class="${low.length ? "warn" : ""}">! ${low.length}</span>`, low.length ? names(low) : "none"),
+    tile(`Over ${fwdHi} weeks`, `<span class="${over.length ? "warn" : ""}">! ${over.length}</span>`, over.length ? names(over) : "none"),
+  ].join("")}</section>`;
+  const num = (id, v, lab) => `<label class="note" for="${id}">${lab}</label><input type="number" id="${id}" value="${v}" min="0" max="52" step="1" style="width:56px" aria-label="${lab}">`;
+  const bar = mfSeg("fwdh", String(fwdH), [["4", "4 weeks"], ["6", "6 weeks"]], "Look ahead") + num("fwdLo", fwdLo, "Band from") + num("fwdHi", fwdHi, "to");
+  const note = `<p class="note" style="padding:8px 12px 12px">Stock is at cost. Each week's projected stock is last week's plus the working plan's intake, less cost of sales at the current trend: LY's cost of sales for that week times the last 4 weeks' sales trend vs LY (capped between -70% and +100%). Cover is stock divided by the average weekly cost of sales over the look-ahead weeks. Plan stock and plan cover use the TY working plan. Rows are flagged against the target band only when their sales or stock are at least ${fmt(FWD_MIN, "$full")}. Concession class groups (no stock held) are left out.${ASR ? " Replenishment cover is from the ASR extract: units on hand plus in transit, over the next-13-week replenishment forecast per week." : ""}</p>`;
+  const cols = fwdCols(ws);
+  if (!cols.find(c => c.id === st.sort) && st.sort !== "label") { st.sort = "f_s"; st.dir = -1; }
+  renderMfpTable(page, st, main, { title: `Forward look · next ${ws.length} weeks (${esc(mfRange(ws))})`, cols, rows, total, extraBar: bar, note, mfpBars: false, top });
+  $$("[data-fwdh]").forEach(b => b.onclick = () => { fwdH = +b.dataset.fwdh; renderPage(); });
+  for (const [id, set] of [["fwdLo", v => fwdLo = v], ["fwdHi", v => fwdHi = v]]) {
+    const el = $("#" + id); if (el) el.onchange = () => { const v = Math.max(0, Math.min(52, +el.value || 0)); set(v); if (fwdLo > fwdHi) [fwdLo, fwdHi] = [fwdHi, fwdLo]; renderPage(); };
+  }
+}
+// one line for the executive summary headlines
+function fwdHeadline() {
+  if (!MFD || MF_A === null) return "";
+  const view = MF_VIEWS.find(v => v.id === "cat"), { rows, ws } = fwdRows(view); if (!ws.length) return "";
+  const P = rows.map(r => [r, fwdCalc(r.a)]), pick = f => P.filter(([, p]) => f(p.flag)).sort((x, y) => y[1].sales - x[1].sales);
+  const out = pick(f => f.startsWith("✕")), low = pick(f => f === "! Below band"), over = pick(f => f === "! Overstocked");
+  const nm = l => l.slice(0, 3).map(([r, p]) => `${r.label} (${p.cover === null ? "–" : nf1.format(p.cover)} wks)`).join(", ");
+  const parts = [];
+  if (out.length) parts.push(`${out.length} heading for a stock-out: ${nm(out)}`);
+  if (low.length) parts.push(`${low.length} below ${fwdLo} weeks: ${nm(low)}`);
+  if (over.length) parts.push(`${over.length} above ${fwdHi} weeks: ${nm(over)}`);
+  return `Forward look to ${mfWeekLabel(ws[ws.length - 1])}, categories at the current trend: ${parts.length ? parts.join("; ") : `all within the ${fwdLo}–${fwdHi} week cover band`}.`;
 }
 function renderCategory(page, st, main) {
   if (!MFD || MF_A === null) return mfMissing(main);
@@ -1508,6 +1635,7 @@ function mfSummaryHtml() {
   const dj = djsPerf();
   if (dj) { const g = (k, x = "") => `(${dj[k].n} stores${x}) ${fmtBig(dj[k].w.s, "$")}, ${pctTxt(dj[k].w.vp)}`;
     H.push(`DJs store performance vs LY this week: closing locations ${g("C", ", 2026 closures")}; shared DJ locations ${g("S")}; other locations ${g("O")}. Season to date: closing ${pctTxt(dj.C.h.vp)}, shared ${pctTxt(dj.S.h.vp)}, other ${pctTxt(dj.O.h.vp)}.`); }
+  { const fl = fwdHeadline(); if (fl) H.push(fl); }
   // categories furthest from forecast this week
   const cv = MF_VIEWS[0], G = mfGroups(cv), cc = mfCube(G.groupOf, G.names.length, "all");
   const cats = G.names.map((n, g) => ({ n, o: mfVal(cc, g, mfWeeks("wk")) })).filter(x => x.o["s_" + X] > 0).map(x => ({ ...x, v: x.o.s_ty - x.o["s_" + X] }));
@@ -1563,6 +1691,7 @@ const PAGES = [
   { id: "category", label: "Category report", mfp: "cat", views: MF_VIEWS, hidden: !MF },
   { id: "wssi", label: "WSSI", mfp: "wssi", hidden: !MF },
   { id: "swing", label: "Swing report", mfp: "swing", views: MF_VIEWS, hidden: !MF },
+  { id: "forward", label: "Forward look", mfp: "fwd", views: MF_VIEWS, hidden: !MF },
   { id: "promotions", label: "Promotions", promo: true, hidden: !META.promo },
   { id: "top-styles", label: "Top 100 styles", styles: true },
   { id: "top-10", label: "Top 10 styles", styles: true, top10: true, hidden: true }, // hidden: not ready yet; set hidden: false to switch back on
@@ -2741,7 +2870,7 @@ function cellsHtml(cols, obj) {
   let prev = null;
   return cols.map(col => {
     const v = col.f(obj); const gs = col.grp !== prev; prev = col.grp;
-    if (col.t === "txt" || col.t === "id") return `<td class="txt${gs ? " gs" : ""}" title="${esc(v)}">${esc(v)}</td>`;
+    if (col.t === "txt" || col.t === "id") return `<td class="txt${gs ? " gs" : ""}${col.cl ? " " + col.cl(v) : ""}" title="${esc(v)}">${esc(v)}</td>`;
     if (col.t === "sw") return `<td class="txt${gs ? " gs" : ""}">${swatchFor(v)}${esc(v)}</td>`;
     return `<td class="${gs ? "gs " : ""}${col.c ? cls(col.c < 0 && v !== null ? -v : v) : ""}">${fmt(v, col.t)}</td>`;
   }).join("");
@@ -2847,6 +2976,7 @@ function renderPage() {
   if (page.mfp === "cat") return renderCategory(page, st, main);
   if (page.mfp === "wssi") return renderWssi(page, st, main);
   if (page.mfp === "swing") return renderSwing(page, st, main);
+  if (page.mfp === "fwd") return renderFwd(page, st, main);
   if (page.top10) return renderTop10(page, st, main);
   if (page.styles) return renderStyles(page, st, main);
   const view = page.views.find(v => v.id === st.view) || page.views[0];

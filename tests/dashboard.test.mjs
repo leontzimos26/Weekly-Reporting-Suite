@@ -292,3 +292,24 @@ test("a wide table's left-right scrollbar stays at the bottom of the window", as
   assert.deepEqual(errs, []);
   await p.close();
 });
+
+test("Category report and WSSI: six show toggles, variances to LY, Budget and CP by default", async () => {
+  for (const tab of ["category", "wssi"]) {
+    await page.click(`#tabs a[href="#${tab}"]`); await page.waitForTimeout(500);
+    const heads = () => page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
+    assert.equal(await page.$$eval("[data-mval], [data-mvar]", b => b.length), 6, `${tab}: six toggles`);
+    let h = await heads();
+    // default: TY plus the three variances, in the order LY, Budget, CP, and no LY / BD / CP value columns
+    const sales = h.slice(1, 8);
+    assert.deepEqual(sales, ["TY", "Var $ vs LY", "Var % vs LY", "Var $ vs BD", "Var % vs BD", "Var $ vs CP", "Var % vs CP"], `${tab}: ${sales}`);
+    assert.ok(!h.includes("LY") && !h.includes("BD") && !h.includes("CP"));
+    // each toggle works on its own
+    await page.click('[data-mval="bd"]'); await page.waitForTimeout(300);
+    h = await heads(); assert.deepEqual(h.slice(1, 3), ["BD", "TY"]);
+    await page.click('[data-mvar="ly"]'); await page.waitForTimeout(300);
+    h = await heads(); assert.ok(!h.includes("Var $ vs LY") && h.includes("Var $ vs CP"));
+    await page.click('[data-mval="bd"]'); await page.click('[data-mvar="ly"]'); await page.waitForTimeout(300);
+    assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
+  }
+  assert.deepEqual(errors, []);
+});

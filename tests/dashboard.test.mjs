@@ -253,7 +253,7 @@ test("Data refresh offers the latest index files, including ones only in the liv
 });
 
 test("a wide table's left-right scrollbar stays at the bottom of the window", async () => {
-  const p = await browser.newPage({ viewport: { width: 700, height: 600 } }); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  const p = await browser.newPage({ viewport: { width: 700, height: 500 } }); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/plain.html`);
   await p.waitForSelector("#tabs a", { timeout: 60000 });
   await p.click('#tabs a[href="#brand"]'); await p.waitForSelector(".tscroll table");
@@ -261,7 +261,8 @@ test("a wide table's left-right scrollbar stays at the bottom of the window", as
   const ok = await p.evaluate(() => {
     const s = [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2);
     if (!s) return false;
-    s.style.maxHeight = "none"; s.style.height = "1200px"; s.scrollIntoView({ block: "start" }); return true;
+    // put the table's top 200px above the bottom of the window, so its own scrollbar is off screen
+    window.scrollBy(0, s.getBoundingClientRect().top - (innerHeight - 200)); return true;
   });
   assert.ok(ok, "a table wider than the window");
   await p.mouse.wheel(0, 1); // a real scroll, as a person would make

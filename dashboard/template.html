@@ -1532,7 +1532,7 @@ function topStyles(st) {
 }
 
 // ---------- executive summary ----------
-const SUMMARY_KEYS = new Set(["tpc", "mix", "cat"]);
+const SUMMARY_KEYS = new Set(["tpc", "mix", "cat", "remit"]);
 function filterApplies(f) {
   if (f.ent === "sup") return !!(current && current.asr && ASR && ASR.suppliers);
   if (current && current.summary) return SUMMARY_KEYS.has(f.key);
@@ -1543,7 +1543,6 @@ function filterApplies(f) {
 const SUM_LOC = { lookup: () => null, names: () => LOCS.map(l => l.name) };
 const SUM_PT = { lookup: () => null, names: () => PTS };
 const SUM_BR = { lookup: () => null, names: () => BRANDS };
-const SUM_REMIT = groupView("remit", "Remit", CGS, (c, i) => remitOf(i));
 let sumCatNames = null, sumCatLookup = null;
 const SUM_CAT = { lookup: () => { if (!sumCatLookup) { sumCatNames = [...new Set(CGS.map(c => c.cat))]; const ix = new Map(sumCatNames.map((n, i) => [n, i])); sumCatLookup = Int32Array.from(CGS, c => ix.get(c.cat)); } return sumCatLookup; },
   names: () => { SUM_CAT.lookup(); return sumCatNames; } };
@@ -1728,7 +1727,6 @@ function buildSummary() {
   const dims = [["Location", stores], ["Product type", pts_.filter(r => !isExit(r))], ["Brand", brs.filter(r => !isExit(r))]];
   const movers = list => ({ up: list.filter(r => r.p.v > 0).sort((a, b) => b.p.v - a.p.v).slice(0, 5), down: list.filter(r => r.p.v < 0).sort((a, b) => a.p.v - b.p.v).slice(0, 5) });
   const M = Object.fromEntries(dims.map(([k, l]) => [k, movers(l)]));
-  if (REMIT_ON) M.Remit = movers(material(aggregate({ dim: "cg" }, SUM_REMIT).rows, t, 0));
 
   // highlights
   const dir = v => v >= 0 ? "up" : "down";
@@ -1798,7 +1796,7 @@ function renderSummary(page, st, main) {
   const mini = (title, rows) => `<div class="mini"><h4>${title}</h4>${rows.length ? `<table class="t sm"><thead><tr><th class="first">Name</th><th>Sales $</th><th>Var $</th><th>Var %</th><th>GP %</th><th>GP % LY</th></tr></thead><tbody>${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td><td>${fmt(r.p.s, "$")}</td><td class="${cls(r.p.v)}">${fmt(r.p.v, "$")}</td><td class="${cls(r.p.vp)}">${fmt(r.p.vp, "pct")}</td><td>${fmt(div(r.p.gp, r.p.s), "pct")}</td><td>${fmt(div(r.p.gply, r.p.sly), "pct")}</td></tr>`).join("")}</tbody></table>` : `<p class="note">None</p>`}</div>`;
   main.innerHTML = kpiHtml(D.t) + mfSummaryHtml() + tradeHtml() + `
   <section class="card">
-    <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by TPC, merchandise mix and category above.</span><span class="spacer"></span><button class="btn pri" id="email" title="Build the weekly executive email with pictures and commentary">Generate executive email</button>${perSeg()}${unitSeg()}${exportBtns()}</div>
+    <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by TPC, merchandise mix, category${REMIT_ON ? " and remit" : ""} above.</span><span class="spacer"></span><button class="btn pri" id="email" title="Build the weekly executive email with pictures and commentary">Generate executive email</button>${perSeg()}${unitSeg()}${exportBtns()}</div>
     <div class="sumgrid">
       <div class="hl"><h3>Highlights</h3><ul>${D.H.map(h => `<li>${esc(h)}</li>`).join("")}</ul>${D.K ? otAlertsHtml(D.K) : ""}</div>
       <div class="alerts"><h3>Alerts <span class="chip high">${D.counts.high} high</span> <span class="chip med">${D.counts.med} watch</span></h3>
@@ -1810,7 +1808,7 @@ function renderSummary(page, st, main) {
         <p class="note">ASR alerts use the ASR extract: out of stock % is OOS count over sku/loc count, across the selected TPC, mix and category. Quintiles A and B are flagged over 5%, and C, D, E and NA (no quintile) over 7%. Product types (looked up from the style data by style number) and B&M stores and online are flagged over 7%, largest number of out of stock sku/locs over the limit first.</p>` : ""}</div>
     </div>
   </section>
-  ${["Location", "Product type", "Brand", ...(REMIT_ON ? ["Remit"] : [])].map(k => `<section class="card"><div class="toolbar"><h2>${k} performance</h2><span class="note">Top and bottom 5 by sales $ variance to LY${k === "Location" ? " (stores and online)" : ""}</span></div><div class="minis">${mini("Biggest gains", D.M[k].up)}${mini("Biggest declines", D.M[k].down)}</div></section>`).join("")}`;
+  ${["Location", "Product type", "Brand"].map(k => `<section class="card"><div class="toolbar"><h2>${k} performance</h2><span class="note">Top and bottom 5 by sales $ variance to LY${k === "Location" ? " (stores and online)" : ""}</span></div><div class="minis">${mini("Biggest gains", D.M[k].up)}${mini("Biggest declines", D.M[k].down)}</div></section>`).join("")}`;
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   wireExport();
@@ -2242,7 +2240,7 @@ function exportExcel() {
     }
     if (ASR) { rows.push([C("ASR alerts (out of stock)", "txt", "sec")], ["Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
       D.O.forEach(a => rows.push([C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]); }
-    for (const k of ["Location", "Product type", "Brand", ...(REMIT_ON ? ["Remit"] : [])]) for (const [nm, rs] of [["Biggest gains", D.M[k].up], ["Biggest declines", D.M[k].down]]) {
+    for (const k of ["Location", "Product type", "Brand"]) for (const [nm, rs] of [["Biggest gains", D.M[k].up], ["Biggest declines", D.M[k].down]]) {
       rows.push([C(`${k}: ${nm}`, "txt", "sec")], ["Name", "Sales $", "Var $", "Var %", "GP %", "GP % LY"].map(h => C(h, "txt", "h")));
       rs.forEach(r => rows.push([C(r.label, "txt", "body"), C(r.p.s, "$", "body"), C(r.p.v, "$", "body"), C(r.p.vp, "pct", "body"), C(div(r.p.gp, r.p.s), "pct", "body"), C(div(r.p.gply, r.p.sly), "pct", "body")]));
       rows.push([]);

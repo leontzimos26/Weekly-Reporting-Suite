@@ -365,6 +365,9 @@ const MF_STOCK = MFK.map(k => MF && MF.stock.includes(k));
 const MFV = ["ly", "bd", "cp", "ty"];
 const MFVL = { ly: "LY", bd: "BD", cp: "CP", ty: "TY" };
 let mfScope = "all", mfVs = "ly", mfPer = "wk";
+// Category report and WSSI: which comparison values and which variances to show (each toggles on its own)
+const MF_CMP = ["ly", "bd", "cp"];
+const mfShowVal = { ly: false, bd: false, cp: false }, mfShowVar = { ly: true, bd: true, cp: true };
 const MF_A = MF && MF.asat !== null && MF.asat !== undefined ? MF.asat : null;
 function decodeMFP(raw) {
   const n = MF.n; let off = 0;
@@ -420,18 +423,22 @@ function mfWeeks(p) {
 const mfRange = ws => ws.length ? (ws.length === 1 ? mfWeekLabel(ws[0]) : `wks ${MF.weeks[ws[0]].wk}–${MF.weeks[ws[ws.length - 1]].wk}`) : "none";
 const MF_PER = [["wk", "Week"], ["mtd", "MTD"], ["std", "STD"], ["ytd", "YTD"]];
 const vsLbl = () => MFVL[mfVs];
-function mfCols(pre = "", only = null, grpPre = "") {
-  const out = [], P = k => pre + k, vs = mfVs;
+// show: { val: {ly,bd,cp}, var: {ly,bd,cp} } picks the comparison values and variances (Category report, WSSI);
+// without it, every value and one variance to mfVs (Swing report)
+function mfCols(pre = "", only = null, grpPre = "", show = null) {
+  const out = [], P = k => pre + k;
+  const vals = show ? [...MF_CMP.filter(v => show.val[v]), "ty"] : MFV, vars = show ? MF_CMP.filter(v => show.var[v]) : [mfVs];
   const val = (m, grp, vr) => {
-    for (const v of MFV) out.push({ grp: grpPre + grp, id: P(m + "_" + v), label: MFVL[v], f: a => a[P(m + "_" + v)], t: "$", ly: v !== "ty" });
-    if (vr) {
-      out.push({ grp: grpPre + grp, id: P(m + "_v"), label: "Var $ vs " + vsLbl(), f: a => a[P(m + "_ty")] - a[P(m + "_" + vs)], t: "$", c: 1 });
-      out.push({ grp: grpPre + grp, id: P(m + "_vp"), label: "Var % vs " + vsLbl(), f: a => varp(a[P(m + "_ty")], a[P(m + "_" + vs)]), t: "pct", c: 1 });
+    for (const v of vals) out.push({ grp: grpPre + grp, id: P(m + "_" + v), label: MFVL[v], f: a => a[P(m + "_" + v)], t: "$", ly: v !== "ty" });
+    if (vr) for (const vs of vars) {
+      const k = show ? "_" + vs : "";
+      out.push({ grp: grpPre + grp, id: P(m + "_v" + k), label: "Var $ vs " + MFVL[vs], f: a => a[P(m + "_ty")] - a[P(m + "_" + vs)], t: "$", c: 1 });
+      out.push({ grp: grpPre + grp, id: P(m + "_vp" + k), label: "Var % vs " + MFVL[vs], f: a => varp(a[P(m + "_ty")], a[P(m + "_" + vs)]), t: "pct", c: 1 });
     }
   };
   const ratio = (id, grp, num, den) => {
-    for (const v of MFV) out.push({ grp: grpPre + grp, id: P(id + "_" + v), label: MFVL[v], f: a => div(a[P(num + "_" + v)], a[P(den + "_" + v)]), t: "pct" });
-    out.push({ grp: grpPre + grp, id: P(id + "_v"), label: "Var vs " + vsLbl(), f: a => { const x = div(a[P(num + "_ty")], a[P(den + "_ty")]), y = div(a[P(num + "_" + vs)], a[P(den + "_" + vs)]); return x === null || y === null ? null : x - y; }, t: "pts", c: id === "gpp" ? 1 : -1 });
+    for (const v of vals) out.push({ grp: grpPre + grp, id: P(id + "_" + v), label: MFVL[v], f: a => div(a[P(num + "_" + v)], a[P(den + "_" + v)]), t: "pct" });
+    for (const vs of vars) out.push({ grp: grpPre + grp, id: P(id + "_v" + (show ? "_" + vs : "")), label: "Var vs " + MFVL[vs], f: a => { const x = div(a[P(num + "_ty")], a[P(den + "_ty")]), y = div(a[P(num + "_" + vs)], a[P(den + "_" + vs)]); return x === null || y === null ? null : x - y; }, t: "pts", c: id === "gpp" ? 1 : -1 });
   };
   const all = [["s", () => val("s", "Sales $", 1)], ["mdp", () => ratio("mdp", "Markdown %", "md", "s")], ["dl", () => val("dl", "Deals $", 0)],
     ["gp", () => val("gp", "2nd GP $", 1)], ["gpp", () => ratio("gpp", "GP %", "gp", "s")], ["in", () => val("in", "Intake (purchases) at cost", 1)], ["st", () => val("st", "Stock at cost", 1)]];
@@ -454,8 +461,17 @@ function mfGroupsNow(view) {
 const mfSeg = (attr, cur, opts, aria) => `<span class="seg" role="group" aria-label="${aria}">${opts.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join("")}</span>`;
 const scopeSeg = () => mfSeg("mscope", mfScope, [["all", "Total"], ["reg", "Regular"], ["clr", "Clearance"]], "Regular or clearance");
 const vsSeg = () => `<label class="note">Variance to</label>` + mfSeg("mvs", mfVs, [["ly", "LY"], ["bd", "BD"], ["cp", "CP"]], "Variance to");
+// six independent toggles: show the LY / Budget / CP values, show the variance to LY / Budget / CP
+const MF_CMP_NAME = { ly: "LY", bd: "Budget", cp: "CP" };
+const mfShow = () => ({ val: mfShowVal, var: mfShowVar });
+const showSeg = () => `<label class="note">Show values</label><span class="seg" role="group" aria-label="Show values">${MF_CMP.map(v => `<button data-mval="${v}" aria-pressed="${mfShowVal[v]}">${MF_CMP_NAME[v]}</button>`).join("")}</span>`
+  + `<label class="note">Show variance</label><span class="seg" role="group" aria-label="Show variance">${MF_CMP.map(v => `<button data-mvar="${v}" aria-pressed="${mfShowVar[v]}">${MF_CMP_NAME[v]}</button>`).join("")}</span>`;
+function wireShow(root = document) {
+  root.querySelectorAll("[data-mval]").forEach(b => b.onclick = () => { const v = b.dataset.mval; mfShowVal[v] = !mfShowVal[v]; renderPage(); });
+  root.querySelectorAll("[data-mvar]").forEach(b => b.onclick = () => { const v = b.dataset.mvar; mfShowVar[v] = !mfShowVar[v]; renderPage(); });
+}
 function wireMfp(st) {
-  wireTable(st);
+  wireTable(st); wireShow();
   $$("[data-mscope]").forEach(b => b.onclick = () => { mfScope = b.dataset.mscope; renderPage(); });
   $$("[data-mvs]").forEach(b => b.onclick = () => { mfVs = b.dataset.mvs; renderPage(); });
   $$("[data-mper]").forEach(b => b.onclick = () => { mfPer = b.dataset.mper; renderPage(); });
@@ -496,7 +512,7 @@ function renderMfpTable(page, st, main, { title, cols, rows, total, extraBar, no
   main.innerHTML = top + `<section class="card">
     <div class="toolbar"><h2>${title}</h2><label class="note">Rows by</label>${viewSeg}
       <input type="search" id="q" placeholder="Find ${esc(view.label.toLowerCase())}" value="${esc(st.q)}" aria-label="Find a row">
-      <span class="spacer"></span>${extraBar}${subSeg}${mfpBars ? scopeSeg() + vsSeg() : ""}${unitSeg()}
+      <span class="spacer"></span>${extraBar}${subSeg}${mfpBars === "show" ? scopeSeg() + showSeg() : mfpBars ? scopeSeg() + vsSeg() : ""}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
     <div class="tscroll"><table class="t">${headerHtml(cols, firstLabel || view.label, st)}<tbody>
       <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
@@ -512,7 +528,7 @@ function renderCategory(page, st, main) {
   const ws = mfWeeks(mfPer);
   const { rows, total } = mfRowsFor(view, [["", ws]]);
   const perSegM = mfSeg("mper", mfPer, MF_PER, "Period");
-  renderMfpTable(page, st, main, { title: `Category report · ${MF_PER.find(p => p[0] === mfPer)[1]} (${esc(mfRange(ws))})`, cols: mfCols(), rows, total, extraBar: perSegM, note: mfNote() });
+  renderMfpTable(page, st, main, { title: `Category report · ${MF_PER.find(p => p[0] === mfPer)[1]} (${esc(mfRange(ws))})`, cols: mfCols("", null, "", mfShow()), rows, total, extraBar: perSegM, note: mfNote(), mfpBars: "show" });
 }
 function renderSwing(page, st, main) {
   if (!MFD || MF_A === null) return mfMissing(main);
@@ -573,7 +589,7 @@ function swingRiskHtml(view) {
 }
 function renderWssi(page, st, main) {
   if (!MFD || MF_A === null) return mfMissing(main);
-  const cube = mfCube(() => 0, 1), W = MF.weeks, cols = mfCols();
+  const cube = mfCube(() => 0, 1), W = MF.weeks, cols = mfCols("", null, "", mfShow());
   const out = [];
   const pushSub = (label, ws, depth) => out.push({ label, a: mfVal(cube, 0, ws), sub: true, depth });
   let mws = [], hws = [];
@@ -589,7 +605,7 @@ function renderWssi(page, st, main) {
   lastTable = { cols, first: "Week", rows: out.map(r => [r.label, ...cols.map(c => c.f(r.a))]), total: ["Year", ...cols.map(c => c.f(total))], kinds: out.map(r => r.sub ? "sub" + r.depth : "") };
   main.innerHTML = `<section class="card">
     <div class="toolbar"><h2>WSSI</h2><span class="note">Weeks up to ${esc(mfWeekLabel(MF_A))} are actualised (shaded).</span>
-      <span class="spacer"></span><span class="seg" role="group" aria-label="Subtotals"><button data-subs="1" aria-pressed="${!!st.subs}">Month subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Weeks only</button></span>${scopeSeg()}${vsSeg()}${unitSeg()}
+      <span class="spacer"></span><span class="seg" role="group" aria-label="Subtotals"><button data-subs="1" aria-pressed="${!!st.subs}">Month subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Weeks only</button></span>${scopeSeg()}${showSeg()}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
     <div class="tscroll"><table class="t wssi">${headerHtml(cols, "Week", { sort: "", dir: -1 })}<tbody>
       <tr class="total"><td class="first">Year</td>${cellsHtml(cols, total)}</tr>
@@ -597,7 +613,7 @@ function renderWssi(page, st, main) {
     </tbody></table></div>${mfNote()}</section>`;
   $$("[data-subs]").forEach(b => b.onclick = () => { st.subs = b.dataset.subs === "1"; renderPage(); });
   $$("[data-mscope]").forEach(b => b.onclick = () => { mfScope = b.dataset.mscope; renderPage(); });
-  $$("[data-mvs]").forEach(b => b.onclick = () => { mfVs = b.dataset.mvs; renderPage(); });
+  wireShow();
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   $("#copy").onclick = copyTable; wireExport();
 }
@@ -1168,52 +1184,50 @@ async function rfRun() {
 let sumVs = "cp"; // executive summary: commentary to LY plus CP (latest forecast) or BD (budget)
 let lastMfSum = null;
 
-// Trade by hierarchy (MFP): TPC > category > class group, week and season to date, against the summary's plan
-// (CP or BD) and LY. TPCs start collapsed; click a row to open it.
-const ttOpen = new Set();
+// Category report on the summary: the Category tab's table (rows by category with TPC and merchandise mix
+// subtotals, same columns, period, regular/clearance and variance toggles), opening collapsed to TPC level.
+const SC = { collapsed: null, sort: "s_ty", dir: -1 };
 let lastTrade = null;
-function tradeTree() {
+function sumCatData() {
   if (!MFD || MF_A === null) return null;
-  const view = MF_VIEWS.find(v => v.id === "cg"), G = mfGroups(view), cube = mfCube(G.groupOf, G.names.length, "all");
-  const wk = mfWeeks("wk"), std = mfWeeks("std"), live = new Set();
-  CGS.forEach((c, i) => { if (masks.cg[i]) live.add(G.groupOf(i)); });
-  const leaves = [...live].map(gi => { const c = CGS[G.rep[gi]]; return { n: G.names[gi], tpc: c.tpc, cat: c.cat, w: mfVal(cube, gi, wk), s: mfVal(cube, gi, std) }; })
-    .filter(r => !isZero(r.w) || !isZero(r.s));
-  const sum = rs => { const w = {}, s = {}; rs.forEach(r => { addInto(w, r.w); addInto(s, r.s); }); return { w, s }; };
-  const byS = (a, b) => b.w.s_ty - a.w.s_ty || b.s.s_ty - a.s.s_ty;
-  const group = (rs, k) => { const m = new Map(); rs.forEach(r => { if (!m.has(r[k])) m.set(r[k], []); m.get(r[k]).push(r); }); return [...m]; };
-  const tree = group(leaves, "tpc").map(([tpc, rs]) => ({ n: tpc, ...sum(rs), kids: group(rs, "cat").map(([cat, cs]) => ({ n: cat, ...sum(cs), kids: cs.sort(byS) })).sort(byS) })).sort(byS);
-  return { tree, T: sum(leaves), n: leaves.length };
+  const view = MF_VIEWS.find(v => v.id === "cat"), ws = mfWeeks(mfPer), cols = mfCols("", null, "", mfShow());
+  const { rows, total } = mfRowsFor(view, [["", ws]]);
+  const col = cols.find(c => c.id === SC.sort) || cols.find(c => c.id === "s_ty");
+  const key = SC.sort === "label" ? r => r.label : r => { const v = col.f(r.a); return v === null ? -Infinity : v; };
+  const sortFn = (x, y) => { const a = key(x), b = key(y); return (typeof a === "string" ? COLLATE.compare(a, b) : a - b) * SC.dir; };
+  return { view, ws, cols, rows, total, sortFn };
 }
 function tradeHtml() {
-  const D = tradeTree(); lastTrade = D; if (!D) return "";
-  const X = sumVs, XL = MFVL[X];
-  const pc = (a, b) => { const v = varp(a, b); return `<td class="${cls(v)}">${pctTxt(v)}</td>`; };
-  const gp = o => div(o.gp_ty, o.s_ty), gpl = o => div(o.gp_ly, o.s_ly);
-  const cells = r => `<td class="gs">${fmtBig(r.w.s_ty, "$")}</td><td class="${cls(r.w.s_ty - r.w["s_" + X])}">${money(r.w.s_ty - r.w["s_" + X])}</td>${pc(r.w.s_ty, r.w["s_" + X])}${pc(r.w.s_ty, r.w.s_ly)}<td>${fmt(gp(r.w), "pct")}</td><td class="${cls(dif(gp(r.w), gpl(r.w)))}">${dif(gp(r.w), gpl(r.w)) === null ? "–" : pts(gp(r.w) - gpl(r.w))}</td>
-    <td class="gs">${fmtBig(r.s.s_ty, "$")}</td><td class="${cls(r.s.s_ty - r.s["s_" + X])}">${money(r.s.s_ty - r.s["s_" + X])}</td>${pc(r.s.s_ty, r.s["s_" + X])}${pc(r.s.s_ty, r.s.s_ly)}`;
-  const out = [];
-  for (const a of D.tree) {
-    const pa = a.n, oa = ttOpen.has(pa);
-    out.push(`<tr class="sub d0" data-tt="${esc(pa)}"><td class="first" title="${esc(a.n)}"><span class="tog">${oa ? "−" : "+"}</span>${esc(a.n)}<span class="cnt">${a.kids.length}</span></td>${cells(a)}</tr>`);
-    if (!oa) continue;
-    for (const b of a.kids) {
-      const pb = pa + "\u0001" + b.n, ob = ttOpen.has(pb);
-      out.push(`<tr class="sub d1" data-tt="${esc(pb)}"><td class="first" title="${esc(b.n)}" style="padding-left:22px"><span class="tog">${ob ? "−" : "+"}</span>${esc(b.n)}<span class="cnt">${b.kids.length}</span></td>${cells(b)}</tr>`);
-      if (ob) for (const c of b.kids) out.push(`<tr><td class="first" title="${esc(c.n)}" style="padding-left:52px">${esc(c.n)}</td>${cells(c)}</tr>`);
-    }
-  }
-  return `<section class="card" id="trade"><div class="toolbar"><h2>Trade by TPC, category and class group</h2><span class="note">MFP sales, ${esc(mfWeekLabel(MF_A))} and season to date, vs ${XL} and LY. Click a row to open it.</span><span class="spacer"></span><button class="btn" id="ttAll">${ttOpen.size ? "Collapse all" : "Expand all"}</button></div>
-    <div class="tscroll" style="max-height:640px"><table class="t sm"><thead><tr class="g"><th class="first"></th><th colspan="6" class="gs">Week · ${esc(mfRange(mfWeeks("wk")))}</th><th colspan="4" class="gs">Season to date · ${esc(mfRange(mfWeeks("std")))}</th></tr>
-    <tr class="c"><th class="first">TPC / category / class group</th><th class="gs">Sales TY</th><th>vs ${XL} $</th><th>vs ${XL} %</th><th>vs LY %</th><th>GP %</th><th>GP % vs LY</th><th class="gs">Sales TY</th><th>vs ${XL} $</th><th>vs ${XL} %</th><th>vs LY %</th></tr></thead>
-    <tbody><tr class="total"><td class="first">Total</td>${cells(D.T)}</tr>${out.join("")}</tbody></table></div></section>`;
+  const D = sumCatData(); lastTrade = D; if (!D) return "";
+  const { view, ws, cols, rows, total, sortFn } = D;
+  // first time: every TPC collapsed
+  if (!SC.collapsed) SC.collapsed = new Set(treeRows(rows, view.levels, sortFn, new Set()).filter(r => r.sub && r.depth === 0).map(r => r.path));
+  const shown = treeRows(rows, view.levels, sortFn, SC.collapsed);
+  const anyOpen = shown.some(r => r.sub && r.depth === 0 && r.open);
+  const rowHtml = r => {
+    const pad = `style="padding-left:${8 + (r.depth || 0) * 16}px"`;
+    if (r.sub) return `<tr class="sub d${r.depth}" data-path="${esc(r.path)}"><td class="first" ${pad} title="${esc(r.label)}"><button class="tog" aria-expanded="${r.open}" aria-label="${r.open ? "Collapse" : "Expand"} ${esc(r.label)}">${r.open ? "▾" : "▸"}</button>${esc(r.label)} <span class="cnt">${r.n}</span></td>${cellsHtml(cols, r.a)}</tr>`;
+    return `<tr><td class="first" ${pad} title="${esc(r.label)}">${esc(r.label)}</td>${cellsHtml(cols, r.a)}</tr>`;
+  };
+  const perSeg = mfSeg("mper", mfPer, MF_PER, "Period");
+  return `<section class="card" id="trade"><div class="toolbar"><h2>Category report · ${MF_PER.find(p => p[0] === mfPer)[1]} (${esc(mfRange(ws))})</h2><span class="note">By TPC, merchandise mix and category. Click a row to open it.</span>
+      <span class="spacer"></span>${perSeg}${scopeSeg()}${showSeg()}<button class="btn" id="ttAll">${anyOpen ? "Collapse all" : "Expand all"}</button></div>
+    <div class="tscroll" style="max-height:640px"><table class="t">${headerHtml(cols, "TPC / mix / category", SC)}<tbody>
+      <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>${shown.map(rowHtml).join("")}</tbody></table></div></section>`;
 }
 function wireTrade() {
   const host = $("#trade"); if (!host) return;
-  const redraw = () => { host.outerHTML = tradeHtml(); wireTrade(); };
-  host.querySelectorAll("tr[data-tt]").forEach(tr => tr.onclick = () => { const k = tr.dataset.tt; if (ttOpen.has(k)) { ttOpen.delete(k); for (const x of [...ttOpen]) if (x.startsWith(k + "\u0001")) ttOpen.delete(x); } else ttOpen.add(k); redraw(); });
+  const redraw = () => { const y = host.querySelector(".tscroll"), sl = y ? y.scrollLeft : 0; host.outerHTML = tradeHtml(); const n = $("#trade .tscroll"); if (n) n.scrollLeft = sl; wireTrade(); };
+  host.querySelector("tbody").onclick = e => { const tr = e.target.closest("tr.sub"); if (!tr) return; const p = tr.dataset.path; if (SC.collapsed.has(p)) SC.collapsed.delete(p); else SC.collapsed.add(p); redraw(); };
+  host.querySelectorAll("thead tr.c th").forEach(th => th.onclick = () => { const k = th.dataset.sort; if (SC.sort === k) SC.dir = -SC.dir; else { SC.sort = k; SC.dir = k === "label" ? 1 : -1; } redraw(); });
+  // the period, regular/clearance and variance toggles are the Category report's own
+  host.querySelectorAll("[data-mper]").forEach(b => b.onclick = () => { mfPer = b.dataset.mper; renderPage(); });
+  host.querySelectorAll("[data-mscope]").forEach(b => b.onclick = () => { mfScope = b.dataset.mscope; renderPage(); });
+  wireShow(host);
   const all = $("#ttAll"); if (all) all.onclick = () => {
-    if (ttOpen.size) ttOpen.clear(); else for (const a of lastTrade.tree) { ttOpen.add(a.n); for (const b of a.kids) ttOpen.add(a.n + "\u0001" + b.n); }
+    const D = lastTrade, tops = treeRows(D.rows, D.view.levels, D.sortFn, new Set()).filter(r => r.sub);
+    if (all.textContent === "Collapse all") SC.collapsed = new Set(tops.filter(r => r.depth === 0).map(r => r.path));
+    else SC.collapsed = new Set();
     redraw();
   };
 }
@@ -2116,13 +2130,14 @@ function exportExcel() {
     rows.push([]);
   }
   if (page.summary && lastTrade) {
-    const X = sumVs, XL = MFVL[X], tt = U() === "$000" ? "$k" : "$";
-    rows.push([C("Trade by TPC, category and class group", "txt", "sec")]);
-    rows.push(["Level", "Name", "Week sales TY", `Week vs ${XL} $`, `Week vs ${XL} %`, "Week vs LY %", "Week GP %", "Week GP % vs LY (pts)", "STD sales TY", `STD vs ${XL} $`, `STD vs ${XL} %`, "STD vs LY %"].map(h => C(h, "txt", "h")));
-    const line = (lvl, r) => rows.push([C(lvl, "txt", "body"), C(r.n, "txt", "body"), C(r.w.s_ty, tt, "body"), C(r.w.s_ty - r.w["s_" + X], tt, "body"), C(varp(r.w.s_ty, r.w["s_" + X]), "pct", "body"), C(varp(r.w.s_ty, r.w.s_ly), "pct", "body"),
-      C(div(r.w.gp_ty, r.w.s_ty), "pct", "body"), C(dif(div(r.w.gp_ty, r.w.s_ty), div(r.w.gp_ly, r.w.s_ly)), "pts", "body"), C(r.s.s_ty, tt, "body"), C(r.s.s_ty - r.s["s_" + X], tt, "body"), C(varp(r.s.s_ty, r.s["s_" + X]), "pct", "body"), C(varp(r.s.s_ty, r.s.s_ly), "pct", "body")]);
-    line("Total", { n: "Total", ...lastTrade.T });
-    for (const a of lastTrade.tree) { line("TPC", a); for (const b of a.kids) { line("Category", b); for (const c of b.kids) line("Class group", c); } }
+    // the summary's Category report, fully expanded, with a Level column
+    const D = lastTrade, tt = U() === "$000" ? "$k" : "$", kind = c => c.t === "$" ? tt : c.t;
+    rows.push([C(`Category report · ${MF_PER.find(p => p[0] === mfPer)[1]} (${mfRange(D.ws)})`, "txt", "sec")]);
+    rows.push(["Level", "Name", ...D.cols.map(c => c.grp + " " + c.label)].map(h => C(h, "txt", "h")));
+    const LV = ["TPC", "Merchandise mix"];
+    const line = (lvl, name, a) => rows.push([C(lvl, "txt", "body"), C(name, "txt", "body"), ...D.cols.map(c => C(c.f(a), kind(c), "body"))]);
+    line("Total", "Total", D.total);
+    for (const r of treeRows(D.rows, D.view.levels, D.sortFn, new Set())) line(r.sub ? LV[r.depth] : "Category", r.label, r.a);
     rows.push([]);
   }
   if (page.summary && lastSummary) {
@@ -2395,8 +2410,9 @@ function hbarUpdate() {
   bar.style.left = Math.max(0, r.left) + "px";
   bar.style.width = Math.max(0, Math.min(r.right, vw) - Math.max(0, r.left)) + "px";
   HBAR.inner.style.width = (best.scrollWidth - (best.clientWidth - bar.clientWidth)) + "px";
-  HBAR.target = best;
-  if (Math.abs(bar.scrollLeft - best.scrollLeft) > 1) bar.scrollLeft = best.scrollLeft;
+  // line the bar up when it picks up a table; after that the scroll listeners keep them in step
+  // (re-syncing here could undo a drag of the bar whose scroll event hasn't fired yet)
+  if (best !== HBAR.target) { HBAR.target = best; bar.scrollLeft = best.scrollLeft; }
 }
 const hbarQueue = () => { if (!HBAR.queued) { HBAR.queued = true; setTimeout(hbarUpdate, 16); } };
 function hbarInit() {

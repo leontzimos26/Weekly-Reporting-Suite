@@ -153,18 +153,28 @@ test("ASR tab has a supplier filter that narrows every ASR table", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("executive summary trade table drills from TPC to category to class group", async () => {
+test("executive summary shows the Category report, collapsed to TPC level", async () => {
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  assert.match(await page.$eval("#trade h2", e => e.textContent), /^Category report/);
   const rows = () => page.$$eval("#trade tbody tr", rs => rs.map(r => r.className.trim() || "leaf"));
   const start = await rows();
   assert.ok(start.length > 1 && start.slice(1).every(c => c === "sub d0"), "starts on TPCs only");
   await page.click("#trade tr.sub.d0"); await page.waitForTimeout(200);
-  assert.ok((await rows()).includes("sub d1"), "a TPC opens to categories");
+  const open = await rows();
+  assert.ok(open.includes("sub d1") && open.includes("leaf"), "a TPC opens to merchandise mix and categories");
   await page.click("#trade tr.sub.d1"); await page.waitForTimeout(200);
-  assert.ok((await rows()).includes("leaf"), "a category opens to class groups");
-  await page.click("#ttAll"); await page.waitForTimeout(200); // collapse all
+  assert.ok((await rows()).filter(c => c === "leaf").length < open.filter(c => c === "leaf").length, "a mix row closes");
+  await page.click("#ttAll"); await page.waitForTimeout(200); // the button reads Collapse all while a TPC is open
   assert.deepEqual([...new Set((await rows()).slice(1))], ["sub d0"]);
+  await page.click("#ttAll"); await page.waitForTimeout(200); // expand all
+  assert.ok((await rows()).includes("leaf"));
+  await page.click("#ttAll"); await page.waitForTimeout(200);
+  const sumCols = await page.$$eval("#trade thead tr.c th", t => t.length);
   assert.doesNotMatch(await page.$eval("#trade", e => e.innerText), /NaN|undefined|Infinity/);
+  // the same columns as the Category report tab
+  await page.click('#tabs a[href="#category"]'); await page.waitForTimeout(500);
+  assert.equal(await page.$$eval("#main thead tr.c th", t => t.length), sumCols);
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
   assert.deepEqual(errors, []);
 });
 
@@ -257,6 +267,7 @@ test("a wide table's left-right scrollbar stays at the bottom of the window", as
   await p.goto(`file://${process.cwd()}/${OUT}/plain.html`);
   await p.waitForSelector("#tabs a", { timeout: 60000 });
   await p.click('#tabs a[href="#brand"]'); await p.waitForSelector(".tscroll table");
+  await p.waitForTimeout(1500); // let the tab finish rendering, which replaces the table
   // find a wide table whose bottom is below the window, and bring its top into view
   const ok = await p.evaluate(() => {
     const s = [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2);
@@ -268,12 +279,37 @@ test("a wide table's left-right scrollbar stays at the bottom of the window", as
   await p.mouse.wheel(0, 1); // a real scroll, as a person would make
   await p.waitForFunction(() => getComputedStyle(document.getElementById("hbar")).display === "block", null, { timeout: 5000 })
     .catch(async () => assert.fail("pinned bar not shown: " + await p.evaluate(() => { const s = [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2); const r = s.getBoundingClientRect(); return JSON.stringify({ top: r.top, bottom: r.bottom, vh: innerHeight, sw: s.scrollWidth, cw: s.clientWidth }); })));
-  await p.$eval("#hbar", b => { b.scrollLeft = 150; });
-  await p.waitForFunction(() => [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2).scrollLeft > 100, null, { timeout: 5000 })
+  await p.waitForFunction(() => {
+    const s = [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2);
+    if (s.scrollLeft > 100) return true;
+    document.getElementById("hbar").scrollLeft = 150; // drag the pinned bar (again, if a re-render reset it)
+    return false;
+  }, null, { timeout: 5000, polling: 250 })
     .catch(async () => assert.fail("scrolling the bar didn't scroll the table: " + await p.evaluate(() => { const b = document.getElementById("hbar"), s = [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2); return JSON.stringify({ bar: [b.scrollLeft, b.scrollWidth, b.clientWidth], table: [s.scrollLeft, s.scrollWidth, s.clientWidth] }); })));
   // once the table's own scrollbar is on screen the floating one goes away
   await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await p.waitForFunction(() => getComputedStyle(document.getElementById("hbar")).display === "none", null, { timeout: 5000 });
   assert.deepEqual(errs, []);
   await p.close();
+});
+
+test("Category report and WSSI: six show toggles, variances to LY, Budget and CP by default", async () => {
+  for (const tab of ["category", "wssi"]) {
+    await page.click(`#tabs a[href="#${tab}"]`); await page.waitForTimeout(500);
+    const heads = () => page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
+    assert.equal(await page.$$eval("[data-mval], [data-mvar]", b => b.length), 6, `${tab}: six toggles`);
+    let h = await heads();
+    // default: TY plus the three variances, in the order LY, Budget, CP, and no LY / BD / CP value columns
+    const sales = h.slice(1, 8);
+    assert.deepEqual(sales, ["TY", "Var $ vs LY", "Var % vs LY", "Var $ vs BD", "Var % vs BD", "Var $ vs CP", "Var % vs CP"], `${tab}: ${sales}`);
+    assert.ok(!h.includes("LY") && !h.includes("BD") && !h.includes("CP"));
+    // each toggle works on its own
+    await page.click('[data-mval="bd"]'); await page.waitForTimeout(300);
+    h = await heads(); assert.deepEqual(h.slice(1, 3), ["BD", "TY"]);
+    await page.click('[data-mvar="ly"]'); await page.waitForTimeout(300);
+    h = await heads(); assert.ok(!h.includes("Var $ vs LY") && h.includes("Var $ vs CP"));
+    await page.click('[data-mval="bd"]'); await page.click('[data-mvar="ly"]'); await page.waitForTimeout(300);
+    assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
+  }
+  assert.deepEqual(errors, []);
 });

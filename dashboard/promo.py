@@ -12,7 +12,7 @@ import pandas as pd
 APPAREL = {"B20", "B25", "B30", "B40", "B45"}
 # B70 concession businesses that belong to an apparel TPC
 CONC = [("intimate", "B25"), ("children", "B30"), ("men's footwear", "B20"), ("women's footwear", "B20"),
-        ("accessori", "B20"), ("men's", "B40"), ("women's", "B45"), ("apparel", "B45")]
+        ("accessori", "B20"), ("women's", "B45"), ("men's", "B40"), ("apparel", "B45")]  # women's before men's: "women's" contains "men's"
 DEPTH = re.compile(r"(\d{1,2})\s*%\s*off|save\s*(\d{1,2})\s*%|(\d{1,2})\s*%", re.I)
 
 

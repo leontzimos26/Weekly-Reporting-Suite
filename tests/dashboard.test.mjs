@@ -278,7 +278,7 @@ test("Swing report: BTA sales risk at the STD run rate", async () => {
 
 test("tabs in the agreed order", async () => {
   const ids = await page.$$eval("#tabs a", a => a.map(x => x.getAttribute("href").slice(1)));
-  const want = ["summary", "category", "wssi", "merchandise", "brand", "product-type", "ncv", "location", "asr", "consumer-spend", "aged-health", "top-styles", "swing", "forward", "promotions"];
+  const want = ["summary", "category", "wssi", "merchandise", "brand", "product-type", "ncv", "location", "asr", "consumer-spend", "aged-health", "top-styles", "swing", "forward", "promotions", "marketing-calendar"];
   assert.deepEqual(ids.filter(i => want.includes(i)), want);
 });
 
@@ -318,6 +318,40 @@ test("Consumer Spend: season to date, latest week open, LY on retail week and we
   assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_Consumer Spend_/);
   await page.selectOption("#csCamp", "-1"); await page.waitForTimeout(300);
   assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
+  assert.deepEqual(errors, []);
+});
+
+test("Marketing calendar: campaign bars by TPC, drill to businesses, offer detail", async () => {
+  await page.click('#tabs a[href="#marketing-calendar"]'); await page.waitForTimeout(500);
+  const heads = () => page.$$eval(".mkh", h => h.map(x => x.textContent.trim()));
+  let h = await heads();
+  assert.equal(h[0], "Week / day");
+  assert.ok(h.some(x => /^B40 /.test(x)) && !h.some(x => /^Unm/.test(x)), h.join("|"));
+  // days down the page, Sunday-first weeks
+  const days = await page.$$eval(".mkd", d => d.map(x => x.textContent));
+  assert.equal(days.length, 26 * 7); assert.match(days[0], /^Wk 1 Sun /); assert.match(days[7], /^Wk 2 Sun /);
+  // season-long programmes are off by default; ticking them adds bars
+  const n0 = await page.$$eval(".mkbar[data-mk]", b => b.length);
+  assert.ok(n0 > 0);
+  await page.check("#mkAlways"); await page.waitForTimeout(300);
+  assert.ok(await page.$$eval(".mkbar[data-mk]", b => b.length) >= n0);
+  // each bar carries the campaign and its offer count; clicking lists its offers
+  assert.match(await page.$eval(".mkbar[data-mk]", b => b.textContent), /\d+ offers?/);
+  await page.click(".mkbar[data-mk]"); await page.waitForSelector(".modal table.mkoff");
+  assert.ok(await page.$$eval(".modal table.mkoff tbody tr", r => r.length) >= 1);
+  await page.click("#mkClose");
+  // drill to one TPC's businesses and back
+  const b40 = await page.$('[data-mktpc="B40"]') || await page.$("[data-mktpc]");
+  await b40.click(); await page.waitForTimeout(300);
+  h = await heads(); assert.ok(!h.some(x => x.endsWith("›")), h.join("|"));
+  assert.match(await mainText(), /Marketing calendar · \S+ · /);
+  await page.click("#mkBack"); await page.waitForTimeout(300);
+  await page.click('[data-mks="0"]'); await page.waitForTimeout(300);
+  assert.ok(await page.$$eval(".mkbar[data-mk]", b => b.length) > 0, "LY season");
+  await page.click('[data-mks="1"]'); await page.uncheck("#mkAlways"); await page.waitForTimeout(300);
+  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  assert.ok(isXlsx(readFileSync(await d.path())));
+  assert.doesNotMatch(await mainText(), /NaN|undefined/);
   assert.deepEqual(errors, []);
 });
 

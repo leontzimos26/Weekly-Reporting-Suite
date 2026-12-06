@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import http from "node:http";
 import { BlobsServer } from "@netlify/blobs/server";
+import { getDeployStore } from "@netlify/blobs";
 
 const PW = "test-password", PORT = 18471, HOOK_PORT = 18472;
 const KEY = createHash("sha256").update("weekly-dashboard-refresh:" + PW).digest("hex");
@@ -15,7 +16,7 @@ let server, hook, hookCalls = [], handler;
 before(async () => {
   server = new BlobsServer({ directory: mkdtempSync(join(tmpdir(), "blobs-")), port: PORT, token: "tok" });
   await server.start();
-  process.env.NETLIFY_BLOBS_CONTEXT = Buffer.from(JSON.stringify({ edgeURL: `http://localhost:${PORT}`, uncachedEdgeURL: `http://localhost:${PORT}`, siteID: "site", token: "tok", deployID: "deploy1" })).toString("base64");
+  process.env.NETLIFY_BLOBS_CONTEXT = Buffer.from(JSON.stringify({ edgeURL: `http://localhost:${PORT}`, uncachedEdgeURL: `http://localhost:${PORT}`, siteID: "site", token: "tok", deployID: "deploy1", primaryRegion: "us-east-2" })).toString("base64");
   process.env.DASHBOARD_PASSWORD = PW;
   process.env.REFRESH_BUILD_HOOK = `http://localhost:${HOOK_PORT}/hook`;
   globalThis.Netlify = { env: { get: k => process.env[k] } };
@@ -87,4 +88,24 @@ test("index files download intact; weekly files don't", async () => {
 
 test("rejects a bad week", async () => {
   assert.equal((await call("commit", { method: "POST", json: { season: "Summer", week: "19", files: {} } })).status, 400);
+});
+
+test("index files come from the live build unless a newer upload is waiting", async () => {
+  // the build keeps the index files it used; Store Index and Index MFP were never uploaded after it
+  const out = getDeployStore("refresh-out"), built = new Date(Date.now() + 60000).toISOString();
+  await out.set("idx_store_index", "store-index-from-build");
+  await out.set("idx_mfp_bridge", "bridge-from-build");
+  await out.setJSON("idx_meta", { built, files: { store_index: 22, mfp_bridge: 17 } });
+  const s = await (await call("status")).json();
+  assert.equal(s.live.built, built);
+  let r = await call("download?file=store_index");
+  assert.equal(Buffer.from(await r.arrayBuffer()).toString(), "store-index-from-build");
+  assert.match(r.headers.get("content-disposition"), /Store Index\.xlsx/);
+  // an optional index file that was only ever in the build still downloads
+  assert.equal(Buffer.from(await (await call("download?file=mfp_bridge")).arrayBuffer()).toString(), "bridge-from-build");
+  // not in the build's list: falls back to the last upload
+  assert.equal(Buffer.from(await (await call("download?file=class_index")).arrayBuffer()).toString(), "class_index-content-11");
+  // an upload newer than the live build wins
+  await out.setJSON("idx_meta", { built: "2000-01-01T00:00:00.000Z", files: { store_index: 22 } });
+  assert.equal(Buffer.from(await (await call("download?file=store_index")).arrayBuffer()).toString(), "store_index-content-11");
 });

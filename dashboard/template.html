@@ -43,6 +43,7 @@ header.mast { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
 table.wssi tr.act td { background: var(--surface-2); color: var(--muted) }
 table.wssi tr.act td.first { color: var(--muted) }
 table.wssi tr.cur td { border-bottom: 2px solid var(--accent) }
+table.wssi tr.wsum:last-of-type td, table.wssi tr.wsum + tr:not(.wsum) td { border-top: 2px solid var(--line) }
 table.t.fc td, table.t.fc th { white-space: nowrap }
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 16px; padding: 8px 16px }
 .chart { margin: 0; min-width: 0 } .chart figcaption { font-size: 12.5px; font-weight: 600; margin-bottom: 4px }
@@ -610,13 +611,27 @@ function renderWssi(page, st, main) {
     if (!nx || nx.half !== w.half) { if (st.subs) pushSub(`${w.season} ${w.half} total`, hws, 0); hws = []; mws = []; }
   }
   const total = mfVal(cube, 0, W.map((_, i) => i));
-  lastTable = { cols, first: "Week", rows: out.map(r => [r.label, ...cols.map(c => c.f(r.a))]), total: ["Year", ...cols.map(c => c.f(total))], kinds: out.map(r => r.sub ? "sub" + r.depth : "") };
+  // period totals under the Year row: quarters, season to date, balance to achieve, and like-for-like totals that
+  // leave out Winter's 27th week (the 53rd week), so they compare with a 52-week LY
+  const idx = f => W.map((w, i) => f(w, i) ? i : -1).filter(i => i >= 0);
+  const is27 = w => w.season === "Winter" && w.wk === 27, has27 = W.some(is27);
+  const qs = [...new Set(W.map(w => w.quarter))];
+  const sumRows = [
+    ...qs.map(q => { const ws = idx(w => w.quarter === q); return { label: `${q} · ${W[ws[0]].season} ${mfRange(ws)}`, ws }; }),
+    { label: `Season to date (${mfRange(mfWeeks("std"))})`, ws: mfWeeks("std") },
+    { label: `Balance to achieve (${mfRange(mfWeeks("bta"))})`, ws: mfWeeks("bta") },
+    { label: `Winter LFL${has27 ? " (excl. wk 27)" : ""}`, ws: idx(w => w.season === "Winter" && !is27(w)) },
+    { label: `Year LFL${has27 ? " (excl. Winter wk 27)" : ""}`, ws: idx(w => !is27(w)) },
+  ].filter(r => r.ws.length).map(r => ({ label: r.label, a: mfVal(cube, 0, r.ws), sub: true, depth: 0, sum: true }));
+  const rowsAll = [...sumRows, ...out];
+  lastTable = { cols, first: "Week", rows: rowsAll.map(r => [r.label, ...cols.map(c => c.f(r.a))]), total: ["Year", ...cols.map(c => c.f(total))], kinds: rowsAll.map(r => r.sub ? "sub" + r.depth : "") };
   main.innerHTML = `<section class="card">
     <div class="toolbar"><h2>WSSI</h2><span class="note">Weeks up to ${esc(mfWeekLabel(MF_A))} are actualised (shaded).</span>
       <span class="spacer"></span><span class="seg" role="group" aria-label="Subtotals"><button data-subs="1" aria-pressed="${!!st.subs}">Month subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Weeks only</button></span>${scopeSeg()}${showSeg()}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
     <div class="tscroll"><table class="t wssi">${headerHtml(cols, "Week", { sort: "", dir: -1 })}<tbody>
       <tr class="total"><td class="first">Year</td>${cellsHtml(cols, total)}</tr>
+      ${sumRows.map(r => `<tr class="sub d0 wsum"><td class="first">${esc(r.label)}</td>${cellsHtml(cols, r.a)}</tr>`).join("")}
       ${out.map(r => `<tr class="${r.sub ? "sub d" + r.depth : ""}${r.act ? " act" : ""}${r.cur ? " cur" : ""}"><td class="first">${esc(r.label)}${r.cur ? ' <span class="cnt">as at</span>' : ""}</td>${cellsHtml(cols, r.a)}</tr>`).join("")}
     </tbody></table></div>${mfNote()}</section>`;
   $$("[data-subs]").forEach(b => b.onclick = () => { st.subs = b.dataset.subs === "1"; renderPage(); });
@@ -1383,6 +1398,16 @@ const SS_COLS = [
   { grp: "Stock to sales", id: "ss_sa", label: "% of sales", f: ssSales, t: "pct" },
   { grp: "Stock to sales", id: "ss_al", label: "Alignment", f: a => dif(ssStock(a), ssSales(a)), t: "pts", c: -1 },
   { grp: "Stock to sales", id: "ss_ix", label: "Stock:sales index", f: a => { const x = ssStock(a), y = ssSales(a); return x === null || !y ? null : x / y; }, t: "dec" },
+];
+// Stock to demand (Location page): each location's share of SOH units against its share of demand units
+// for the chosen period. Alignment = % of stock − % of demand (positive: more stock than its demand share).
+let SD_TOT = { u: 0, d: 0 };
+const sdStock = a => div(a.sohu, SD_TOT.u), sdDem = a => div(g(a, "dem"), SD_TOT.d);
+const SD_COLS = [
+  { grp: "Stock to demand (units)", id: "sd_st", label: "% of SOH units", f: sdStock, t: "pct" },
+  { grp: "Stock to demand (units)", id: "sd_de", label: "% of demand units", f: sdDem, t: "pct" },
+  { grp: "Stock to demand (units)", id: "sd_al", label: "Alignment", f: a => dif(sdStock(a), sdDem(a)), t: "pts", c: -1 },
+  { grp: "Stock to demand (units)", id: "sd_ix", label: "Stock:demand index", f: a => { const x = sdStock(a), y = sdDem(a); return x === null || !y ? null : x / y; }, t: "dec" },
 ];
 const storeFilterOn = () => FILTERS.some(f => f.ent === "loc" && sel[f.key]);
 const AGED_COLS = [
@@ -2578,8 +2603,10 @@ function renderPage() {
     total.aged = ta; total.swac = tw;
   }
   SS_TOT = { wac: total.wac, s: g(total, "s") };
+  SD_TOT = { u: total.sohu, d: g(total, "dem") };
   let cols = tyOnly ? COLS.filter(c => !c.ly && !/_vp?$/.test(c.id)) : hideLY ? COLS.filter(c => !c.ly) : COLS;
   if (["location", "brand", "ncv", "product-type"].includes(page.id)) cols = [...cols, ...SS_COLS];
+  if (page.id === "location") cols = [...cols, ...SD_COLS];
   if (showAged) cols = [...cols, ...AGED_COLS];
   if (view.extraCols) { const x = view.extraCols(); cols = [...x.filter(c => !(hideLY && c.ly)), ...cols]; }
   const col = cols.find(c => c.id === st.sort) || (view.extraCols || (() => []))().find(c => c.id === st.sort) || COLS.find(c => c.id === st.sort) || COLS.find(c => c.id === "s");
@@ -2678,6 +2705,7 @@ function defsHtml() {
     <li>Use the Week / HTD switch to choose the period. Week is the week just finished; HTD (half to date) is season to date. LY is the same period last year. Stock on hand is always the closing position.</li>
     <li>Sell-thru = sales units ÷ (sales units + closing SOH units) for the chosen period, using wholesale class groups only (MEBs and National Brand). Concessions hold no stock data, so they are never part of a quoted sell-thru, including totals, subtotals and Top 100. A row that is all concession shows –.</li>
     <li>Stock to sales: % of stock = the row's SOH at cost ÷ total SOH at cost; % of sales = the row's sales $ ÷ total sales $ for the chosen period. Alignment = % of stock − % of sales (positive, in red, means more stock than its share of sales: overstocked; negative means understocked). Index = % of stock ÷ % of sales (1.0 = aligned). Concessions hold no stock, so they show 0% of stock.</li>
+    <li>Stock to demand (Location page): % of SOH units = the location's SOH units ÷ total SOH units; % of demand units = its demand units ÷ total demand units for the chosen period. Alignment = % of SOH units − % of demand units (positive: more stock than its share of demand). Index = % of SOH units ÷ % of demand units (above 1: stock heavy).</li>
     <li>Fulfilment units = demand units − sales units, for the chosen period. % of demand = fulfilment units ÷ demand units. Shown on the Location page's Fulfilment type view, ranked by fulfilment units.</li>
     <li>NCV: No NCV is full price; any NCV colour is clearance, and each colour is a clearance cycle (when clearance was taken). The NCV page shows this year only, because last year's sales sit under this year's NCV labels.</li>
     <li>Aged stock = SOH at cost aged over 6 months (Aged >6Mth SOH WAC $), from the style extract. % of SOH cost uses the style extract's SOH cost. It is national, so it shows only when no store filter is on, and only by colour or full price / clearance (the style extract has no NCV month).</li>

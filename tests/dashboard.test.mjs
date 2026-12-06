@@ -392,6 +392,22 @@ test("Location: stock to demand columns (shares of SOH units and demand units, a
   assert.deepEqual(errors, []);
 });
 
+test("Merchandise: ASP $ inc GST after Sales $ (sales $ ÷ units × 1.1)", async () => {
+  await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(500);
+  const g = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent.trim()));
+  assert.equal(g[g.findIndex(x => x.startsWith("Sales $")) + 1], "ASP $ inc GST");
+  const heads = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent));
+  const i = heads.indexOf("Var %", heads.indexOf("Var %") + 1);
+  const cells = await page.$$eval("#main tbody tr.total td", t => t.map(x => x.textContent.trim()));
+  const num = s => parseFloat(s.replace(/[$,]/g, ""));
+  const su = num(cells[heads.indexOf("TY")]), s = num(cells[heads.indexOf("TY", heads.indexOf("TY") + 1)]);
+  const asp = num(cells[heads.indexOf("TY", heads.indexOf("TY", heads.indexOf("TY") + 1) + 1)]);
+  assert.ok(Math.abs(asp - (s * 1000 / su) * 1.1) / asp < 0.01, `${asp} vs ${s} / ${su}`);
+  await page.click('#tabs a[href="#brand"]'); await page.waitForTimeout(300);
+  assert.ok(!(await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent.trim()))).includes("ASP $ inc GST"));
+  assert.deepEqual(errors, []);
+});
+
 test("Category report and WSSI: six show toggles, variances to LY, Budget and CP by default", async () => {
   for (const tab of ["category", "wssi"]) {
     await page.click(`#tabs a[href="#${tab}"]`); await page.waitForTimeout(500);

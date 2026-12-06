@@ -1409,6 +1409,15 @@ const SD_COLS = [
   { grp: "Stock to demand (units)", id: "sd_al", label: "Alignment", f: a => dif(sdStock(a), sdDem(a)), t: "pts", c: -1 },
   { grp: "Stock to demand (units)", id: "sd_ix", label: "Stock:demand index", f: a => { const x = sdStock(a), y = sdDem(a); return x === null || !y ? null : x / y; }, t: "dec" },
 ];
+// ASP $ inc GST (Merchandise page) = sales $ ÷ sales units × 1.1, after the Sales $ group
+const GST = 1.1;
+const ASP_COLS = [
+  { grp: "ASP $ inc GST", id: "asp_ly", label: "LY", f: a => { const v = div(g(a, "s_ly"), g(a, "su_ly")); return v === null ? null : v * GST; }, t: "$2", ly: 1 },
+  { grp: "ASP $ inc GST", id: "asp", label: "TY", f: a => { const v = div(g(a, "s"), g(a, "su")); return v === null ? null : v * GST; }, t: "$2" },
+  { grp: "ASP $ inc GST", id: "asp_vp", label: "Var %", f: a => varp(div(g(a, "s"), g(a, "su")), div(g(a, "s_ly"), g(a, "su_ly"))), t: "pct", c: 1 },
+];
+// brands never listed under a class group on the Merchandise page
+const HIDE_SUB_BRAND = /^off range key ?code$/i;
 const storeFilterOn = () => FILTERS.some(f => f.ent === "loc" && sel[f.key]);
 const AGED_COLS = [
   { grp: "Aged stock > 6 mths", id: "aged", label: "SOH cost", f: a => a.aged ?? null, t: "$" },
@@ -2150,7 +2159,7 @@ function activeFilterText() {
   return fs.length ? fs.join(" | ") : "No filters (all data)";
 }
 // Real .xlsx export (no library): builds the Office Open XML parts and zips them (stored, with CRC32).
-const XNUM = { "$": '"$"#,##0;[Red]-"$"#,##0', "$k": '#,##0,;[Red]-#,##0,', int: "#,##0;[Red]-#,##0", dec: "#,##0.0;[Red]-#,##0.0", pct: "0.0%;[Red]-0.0%", pts: '+0.0" pts";[Red]-0.0" pts";0.0" pts"', wc: '0.0" wks"' };
+const XNUM = { "$": '"$"#,##0;[Red]-"$"#,##0', "$2": '"$"#,##0.00;[Red]-"$"#,##0.00', "$k": '#,##0,;[Red]-#,##0,', int: "#,##0;[Red]-#,##0", dec: "#,##0.0;[Red]-#,##0.0", pct: "0.0%;[Red]-0.0%", pts: '+0.0" pts";[Red]-0.0" pts";0.0" pts"', wc: '0.0" wks"' };
 const XROLE = { // font bold/size/colour, fill, border
   "": {}, title: { b: 1, sz: 14 }, note: { col: "FF5A6975" }, sec: { b: 1, sz: 11, fill: "FFDCEFED" },
   h: { b: 1, col: "FFFFFFFF", fill: "FF0B6E69", bd: 1, wrap: 1 }, hg: { b: 1, col: "FFFFFFFF", fill: "FF0B6E69", bd: 1, center: 1 },
@@ -2348,6 +2357,7 @@ function renderTop10(page, st, main) {
 // ---------- formatting ----------
 const nf0 = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf2 = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function fmt(v, t) {
   if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return "–";
   if (t === "int") return nf0.format(v);
@@ -2357,6 +2367,7 @@ function fmt(v, t) {
   if (t === "pts") return (v > 0 ? "+" : "") + nf1.format(v * 100) + " pts";
   if (t === "$") { if (U() === "$000") return nf0.format(Math.round(v / 1000) || 0); return (v < 0 ? "-$" : "$") + nf0.format(Math.abs(v)); }
   if (t === "$full") return (v < 0 ? "-$" : "$") + nf0.format(Math.abs(v));
+  if (t === "$2") return (v < 0 ? "-$" : "$") + nf2.format(Math.abs(v));
   return String(v);
 }
 function fmtBig(v, t) {
@@ -2607,6 +2618,7 @@ function renderPage() {
   let cols = tyOnly ? COLS.filter(c => !c.ly && !/_vp?$/.test(c.id)) : hideLY ? COLS.filter(c => !c.ly) : COLS;
   if (["location", "brand", "ncv", "product-type"].includes(page.id)) cols = [...cols, ...SS_COLS];
   if (page.id === "location") cols = [...cols, ...SD_COLS];
+  if (page.id === "merchandise") { const k = cols.findIndex(c => c.id === "s_vp"); const asp = hideLY ? ASP_COLS.filter(c => !c.ly) : ASP_COLS; cols = k < 0 ? [...cols, ...asp] : [...cols.slice(0, k + 1), ...asp, ...cols.slice(k + 1)]; }
   if (showAged) cols = [...cols, ...AGED_COLS];
   if (view.extraCols) { const x = view.extraCols(); cols = [...x.filter(c => !(hideLY && c.ly)), ...cols]; }
   const col = cols.find(c => c.id === st.sort) || (view.extraCols || (() => []))().find(c => c.id === st.sort) || COLS.find(c => c.id === st.sort) || COLS.find(c => c.id === "s");
@@ -2621,7 +2633,7 @@ function renderPage() {
   const SB = SUB_BY[page.id], brandable = SB && (!SB.view || SB.view === view.id) && !view.lookup() && !view.pair;
   if (brandable && st.brands) {
     const by = subRows(page.dim, SB.child, SB.names), out = [];
-    for (const r of shown) { out.push(r); if (r.sub) continue; const l = by.get(r.g); if (l) l.slice().sort(sortFn).forEach(b => out.push({ label: b.label, a: b.a, brand: true, depth: (r.depth || 0) + 1 })); }
+    for (const r of shown) { out.push(r); if (r.sub) continue; const l = by.get(r.g); if (l) l.filter(b => !(page.id === "merchandise" && HIDE_SUB_BRAND.test(b.label))).sort(sortFn).forEach(b => out.push({ label: b.label, a: b.a, brand: true, depth: (r.depth || 0) + 1 })); }
     shown = out;
   }
   const brandSeg = brandable ? `<span class="seg" role="group" aria-label="Show ${SB.label} underneath" title="List ${SB.label} under each ${esc(view.label.toLowerCase())} that has more than one"><button data-brands="1" aria-pressed="${!!st.brands}">Show ${SB.label}</button><button data-brands="0" aria-pressed="${!st.brands}">Hide ${SB.label}</button></span>` : "";

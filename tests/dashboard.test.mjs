@@ -153,6 +153,28 @@ test("ASR tab has a supplier filter that narrows every ASR table", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("executive summary KPI table: Week, STD, Following week, BTA, each as LY, CP, TY, vs LY, vs CP", async () => {
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  const groups = await page.$$eval("table.fc thead tr.g th.gs", t => t.map(x => x.textContent));
+  assert.deepEqual(groups.map(g => g.split(" · ")[0]), ["Week", "STD", "Following week (plan)", "BTA (plan)"]);
+  assert.match(groups[2], /19/, "the week after the as-at week");
+  const heads = await page.$$eval("table.fc thead tr.c th", t => t.map(x => x.textContent));
+  assert.deepEqual(heads.slice(1, 6), ["LY", "CP", "TY", "vs LY", "vs CP"]);
+  assert.equal(heads.length, 21);
+  assert.doesNotMatch(await page.$eval("table.fc", e => e.innerText), /NaN|undefined|Infinity|MTD/);
+  assert.deepEqual(errors, []);
+});
+
+test("executive summary: headline tiles first, DJs closure line in the Headlines", async () => {
+  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  assert.equal(await page.$eval("#main > *", e => e.className), "kpis");
+  const [heads, hl] = await page.$$eval(".sumgrid .hl ul", u => u.map(e => e.innerText));
+  assert.match(heads, /DJs store performance vs LY this week: closing locations \(\d+ stores, 2026 closures\) \$[^;]+; shared DJ locations \(\d+ stores\)[^;]+; other locations \(\d+ stores\)/);
+  assert.doesNotMatch(heads, /NaN|undefined|Infinity/);
+  assert.doesNotMatch(hl, /NaN|undefined|Infinity/);
+  assert.deepEqual(errors, []);
+});
+
 test("executive summary shows the Category report, collapsed to TPC level", async () => {
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
   assert.match(await page.$eval("#trade h2", e => e.textContent), /^Category report/);
@@ -198,7 +220,10 @@ test("executive email builds with sections in the agreed order", async () => {
   assert.ok(order.every(i => i >= 0), "a section is missing: " + order);
   assert.deepEqual([...order].sort((a, b) => a - b), order, "sections out of order");
   assert.doesNotMatch(txt, /\bNaN\b|undefined/);
-  await page.click("#emClose");
+  // styles in the commentary are named by description only, with no style number
+  const named = [...txt.matchAll(/(?:Biggest|Largest): ([^\n]*)/g)].map(m => m[1]);
+  assert.ok(named.length, "the ASR commentary names styles");
+  for (const n of named) assert.doesNotMatch(n.replace(/\([^)]*\)/g, ""), /\d{5,}/);  await page.click("#emClose");
   assert.deepEqual(errors, []);
 });
 

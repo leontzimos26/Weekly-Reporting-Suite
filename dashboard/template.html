@@ -1,4 +1,4 @@
-<title>Weekly Trading Dashboard</title>
+<title>Apparel Weekly Trading Dashboard</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -221,7 +221,7 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
   <div class="wrap">
     <div class="mast-top">
       <img class="logo logo-d" src="__LOGO_DARK__" alt="Myer"><img class="logo logo-l" src="__LOGO_LIGHT__" alt="Myer">
-      <h1>Weekly Trading Dashboard</h1>
+      <h1>Apparel Weekly Trading Dashboard</h1>
       <span class="period" id="period" hidden></span>
       <span class="sub" id="sub">Loading data…</span>
     </div>
@@ -415,6 +415,7 @@ function mfWeeks(p) {
     else if (p === "ytd") ok = i <= A && w.fy === a.fy;
     else if (p === "l4") ok = i <= A && i > A - 4;
     else if (p === "n4") ok = i > A && i <= A + 4;
+    else if (p === "nw") ok = i === A + 1;
     else if (p === "bta") ok = i > A && w.half === a.half;
     if (ok) out.push(i);
   }
@@ -1244,18 +1245,19 @@ function mfSummaryHtml() {
   if (!MFD || MF_A === null) return "";
   const X = sumVs, XN = X === "cp" ? "latest forecast" : "budget", XL = X === "cp" ? "forecast (CP)" : "budget (BD)";
   const cube = mfCube(() => 0, 1, "all");
-  const P = [["Week", mfWeeks("wk")], ["MTD", mfWeeks("mtd")], ["STD", mfWeeks("std")], ["BTA (plan)", mfWeeks("bta")]];
+  const P = [["Week", mfWeeks("wk")], ["STD", mfWeeks("std")], ["Following week (plan)", mfWeeks("nw")], ["BTA (plan)", mfWeeks("bta")]];
   const V = P.map(([, ws]) => mfVal(cube, 0, ws));
   const pct = (a, b) => { const v = varp(a, b); return `<span class="${cls(v)}">${pctTxt(v)}</span>`; };
   const ptsC = (a, b) => (a === null || b === null) ? "–" : `<span class="${cls(a - b)}">${pts(a - b)}</span>`;
   const line = (lbl, f, kind) => `<tr><td class="first">${lbl}</td>${V.map(o => {
-    if (kind === "r") { const r = k => f(o, k); return `<td class="gs">${fmt(r("ty"), "pct")}</td><td>${fmt(r(X), "pct")}</td><td>${ptsC(r("ty"), r(X))}</td><td>${fmt(r("ly"), "pct")}</td><td>${ptsC(r("ty"), r("ly"))}</td>`; }
-    const r = k => f(o, k); return `<td class="gs">${fmtBig(r("ty"), "$")}</td><td>${fmtBig(r(X), "$")}</td><td>${pct(r("ty"), r(X))}</td><td>${fmtBig(r("ly"), "$")}</td><td>${pct(r("ty"), r("ly"))}</td>`; }).join("")}</tr>`;
+    // LY, CP (or BD), TY, then TY vs LY and vs CP (or BD)
+    if (kind === "r") { const r = k => f(o, k); return `<td class="gs">${fmt(r("ly"), "pct")}</td><td>${fmt(r(X), "pct")}</td><td>${fmt(r("ty"), "pct")}</td><td>${ptsC(r("ty"), r("ly"))}</td><td>${ptsC(r("ty"), r(X))}</td>`; }
+    const r = k => f(o, k); return `<td class="gs">${fmtBig(r("ly"), "$")}</td><td>${fmtBig(r(X), "$")}</td><td>${fmtBig(r("ty"), "$")}</td><td>${pct(r("ty"), r("ly"))}</td><td>${pct(r("ty"), r(X))}</td>`; }).join("")}</tr>`;
   const tbl = `<div class="tscroll" style="max-height:none"><table class="t sm fc"><thead><tr class="g"><th class="first"></th>${P.map(([l, ws]) => `<th colspan="5" class="gs">${l} · ${esc(mfRange(ws))}</th>`).join("")}</tr>
-    <tr class="c"><th class="first">Measure</th>${P.map(() => `<th class="gs">TY</th><th>${MFVL[X]}</th><th>vs ${MFVL[X]}</th><th>LY</th><th>vs LY</th>`).join("")}</tr></thead><tbody>
+    <tr class="c"><th class="first">Measure</th>${P.map(() => `<th class="gs">LY</th><th>${MFVL[X]}</th><th>TY</th><th>vs LY</th><th>vs ${MFVL[X]}</th>`).join("")}</tr></thead><tbody>
     ${line("Sales $", (o, k) => o["s_" + k])}${line("2nd GP $", (o, k) => o["gp_" + k])}${line("GP %", (o, k) => div(o["gp_" + k], o["s_" + k]), "r")}
     ${line("Markdown %", (o, k) => div(o["md_" + k], o["s_" + k]), "r")}${line("Intake at cost", (o, k) => o["in_" + k])}${line("Closing stock at cost", (o, k) => o["st_" + k])}</tbody></table></div>`;
-  const w = V[0], s = V[2], b = V[3];
+  const w = V[0], s = V[1], b = V[3];
   const say = (o, k) => `${pctTxt(varp(o.s_ty, o["s_" + k]))}`;
   const gpTxt = o => `GP % ${fmt(div(o.gp_ty, o.s_ty), "pct")} vs ${fmt(div(o["gp_" + X], o["s_" + X]), "pct")} ${XN} and ${fmt(div(o.gp_ly, o.s_ly), "pct")} LY`;
   const H = [
@@ -1264,6 +1266,9 @@ function mfSummaryHtml() {
     `Balance of ${MF.weeks[MF_A].season.toLowerCase()} (${mfRange(P[3][1])}) is planned at ${fmtBig(b.s_ty, "$")}, ${say(b, X)} to ${XN} and ${say(b, "ly")} to LY. The last 4 weeks traded ${say(mfVal(cube, 0, mfWeeks("l4")), "ly")} to LY.`,
     `Closing stock at cost ${fmtBig(w.st_ty, "$")}, ${pctTxt(varp(w.st_ty, w["st_" + X]))} to ${XN} and ${pctTxt(varp(w.st_ty, w.st_ly))} to LY.`,
   ];
+  const dj = djsPerf();
+  if (dj) { const g = (k, x = "") => `(${dj[k].n} stores${x}) ${fmtBig(dj[k].w.s, "$")}, ${pctTxt(dj[k].w.vp)}`;
+    H.push(`DJs store performance vs LY this week: closing locations ${g("C", ", 2026 closures")}; shared DJ locations ${g("S")}; other locations ${g("O")}. Season to date: closing ${pctTxt(dj.C.h.vp)}, shared ${pctTxt(dj.S.h.vp)}, other ${pctTxt(dj.O.h.vp)}.`); }
   // categories furthest from forecast this week
   const cv = MF_VIEWS[0], G = mfGroups(cv), cc = mfCube(G.groupOf, G.names.length, "all");
   const cats = G.names.map((n, g) => ({ n, o: mfVal(cc, g, mfWeeks("wk")) })).filter(x => x.o["s_" + X] > 0).map(x => ({ ...x, v: x.o.s_ty - x.o["s_" + X] }));
@@ -1650,6 +1655,46 @@ function asrAlerts() {
   return out;
 }
 
+// New brands: no sales LY and sales TY, for the summary period. Top 3 by sales $, and the fastest selling by
+// wholesale sell-thru (brands with at least NB_MIN_ST sales). A brand that owns an MFP class group (ASR_BRAND share
+// of its sales) also gets its performance to forecast (CP).
+const NB_MIN_ST = 1000;
+function newBrands(rows) {
+  const nb = rows.map(r => ({ label: r.label, p: perf(r.a) })).filter(r => r.p.s > 0 && !(r.p.sly > 0));
+  if (!nb.length) return null;
+  let fc = new Map();
+  if (MF && MF_A !== null) {
+    const G = mfGroups(MF_VIEWS.find(v => v.id === "cg")), cube = mfCube(G.groupOf, G.names.length, "all"), wks = mfWeeks(per === "wk" ? "wk" : "std");
+    for (const [gi, b] of cgBrands(G, null)) { const o = mfVal(cube, gi, wks), f = fc.get(b.name) || { ty: 0, cp: 0 }; f.ty += o.s_ty; f.cp += o.s_cp; fc.set(b.name, f); }
+  }
+  const vsF = r => { const f = fc.get(r.label); return f && f.cp > 0 ? `, ${pctTxt(varp(f.ty, f.cp))} to forecast` : ""; };
+  const top = [...nb].sort((a, b) => b.p.s - a.p.s).slice(0, 3);
+  const fast = nb.filter(r => r.p.s >= NB_MIN_ST && r.p.st !== null).sort((a, b) => b.p.st - a.p.st).slice(0, 3);
+  const tot = nb.reduce((a, r) => a + r.p.s, 0);
+  let s = `${nb.length} new brand${nb.length > 1 ? "s" : ""} (no sales LY) took ${fmtBig(tot, "$")} ${per === "wk" ? "this week" : "season to date"}. Top by sales: ${top.map(r => `${r.label} (${fmtBig(r.p.s, "$")}${vsF(r)})`).join(", ")}.`;
+  if (fast.length) s += ` Fastest selling: ${fast.map(r => `${r.label} (${fmt(r.p.st, "pct")} sell-thru${vsF(r)})`).join(", ")}.`;
+  return s;
+}
+// DJs: B&M stores split by the Store Index's David Jones flag. Closing = "2026 Closure", shared = "DJs Store",
+// other = the rest of the B&M stores. For the week and season to date.
+const DJ_SHARED = "DJs Store";
+function djsPerf() {
+  const bm = LOCS.map(l => l.type === "BNM STORES");
+  const G = { C: LOCS.map(l => l.dj === DJ_CLOSE), S: LOCS.map(l => l.dj === DJ_SHARED), O: LOCS.map((l, i) => bm[i] && l.dj !== DJ_CLOSE && l.dj !== DJ_SHARED) };
+  if (!G.C.some(Boolean)) return null;
+  const keep = masks;
+  const run = locOk => { masks = { ...keep, loc: Uint8Array.from(keep.loc, (m, i) => m && locOk[i] ? 1 : 0) }; try { return aggregate({ dim: "loc" }, SUM_LOC); } finally { masks = keep; } };
+  const A = Object.fromEntries(Object.entries(G).map(([k, ok]) => [k, run(ok)]));
+  if (!A.C.rows.length) return null;
+  const out = {}, kp = per;
+  try {
+    for (const k of Object.keys(A)) {
+      per = "wk"; const w = perf(A[k].total); per = "htd"; const h = perf(A[k].total);
+      out[k] = { n: A[k].rows.length, w, h };
+    }
+  } finally { per = kp; }
+  return out;
+}
 function buildSummary() {
   const Lr = aggregate({ dim: "loc" }, SUM_LOC), Pr = aggregate({ dim: "pt" }, SUM_PT), Br = aggregate({ dim: "brand" }, SUM_BR);
   const t = Lr.total, T = perf(t);
@@ -1682,6 +1727,8 @@ function buildSummary() {
     const ly = list.reduce((a, r) => a + r.p.sly, 0);
     H.push(`${list.length} ${k === "Brand" ? "brand" : "product type"}${list.length > 1 ? "s" : ""} that sold ${fmtBig(ly, "$")} LY had little or no sales this period (${list.sort((a, b) => b.p.sly - a.p.sly).slice(0, 4).map(r => r.label).join(", ")}${list.length > 4 ? "…" : ""}).`);
   }
+  const nb = newBrands(Br.rows);
+  if (nb) H.push(nb);
   // alerts: category, store and product type; brand and class group alerts only once one category is selected
   const catOn = !!oneCat();
   const cats = material(aggregate({ dim: "cg" }, SUM_CAT).rows, t, 0.005);
@@ -1725,7 +1772,7 @@ function renderSummary(page, st, main) {
   setTimeout(() => { wireTrade(); const b = $("#email"); if (b) b.onclick = openEmail; $$("[data-svs]").forEach(x => x.onclick = () => { sumVs = x.dataset.svs; renderPage(); }); });
   const perLabel = per === "wk" ? "Week" : "HTD";
   const mini = (title, rows) => `<div class="mini"><h4>${title}</h4>${rows.length ? `<table class="t sm"><thead><tr><th class="first">Name</th><th>Sales $</th><th>Var $</th><th>Var %</th><th>GP %</th><th>GP % LY</th></tr></thead><tbody>${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td><td>${fmt(r.p.s, "$")}</td><td class="${cls(r.p.v)}">${fmt(r.p.v, "$")}</td><td class="${cls(r.p.vp)}">${fmt(r.p.vp, "pct")}</td><td>${fmt(div(r.p.gp, r.p.s), "pct")}</td><td>${fmt(div(r.p.gply, r.p.sly), "pct")}</td></tr>`).join("")}</tbody></table>` : `<p class="note">None</p>`}</div>`;
-  main.innerHTML = mfSummaryHtml() + tradeHtml() + kpiHtml(D.t) + `
+  main.innerHTML = kpiHtml(D.t) + mfSummaryHtml() + tradeHtml() + `
   <section class="card">
     <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by TPC, merchandise mix and category above.</span><span class="spacer"></span><button class="btn pri" id="email" title="Build the weekly executive email with pictures and commentary">Generate executive email</button>${perSeg()}${unitSeg()}${exportBtns()}</div>
     <div class="sumgrid">
@@ -1746,7 +1793,7 @@ function renderSummary(page, st, main) {
 }
 
 // ---------- executive email ----------
-const DASH_URL = "https://weekly-trading-dashboard-lt.netlify.app";
+const DASH_URL = "https://apparel-weekly-trading-dashboard.netlify.app";
 const EMAIL_FONT = "Segoe UI, Arial, Helvetica, sans-serif";
 // Draws a table to a PNG (2x for sharpness). cols: [{label, t, align}]; rows: [{cells, kind: ""|"sub"|"total"|"child"}]
 function tablePng(title, cols, rows) {
@@ -1902,9 +1949,9 @@ function emailAsr() {
     const hot = Q.filter(r => asrOos(r.a) >= 0.1).map(r => `${r.label} ${fmt(asrOos(r.a), "pct")}`);
     if (hot.length) c.push(`Quintiles at 10%+ out of stock: ${hot.join(", ")}.`);
     if (opp.length) { const u = opp.reduce((a, s) => a + (s.gapU || 0), 0);
-      c.push(`${opp.length} styles are selling ahead of forecast with stock outs or under 4 weeks cover (${nf0.format(u)} units short over 13 weeks). Biggest: ${opp.slice(0, 3).map(s => `${s.code} ${s.desc} (${asrSup(s.i) || "unknown supplier"}, +${nf0.format(s.gapU)} u)`).join("; ")}.`); }
+      c.push(`${opp.length} styles are selling ahead of forecast with stock outs or under 4 weeks cover (${nf0.format(u)} units short over 13 weeks). Biggest: ${opp.slice(0, 3).map(s => `${styleName(s.desc)} (${asrSup(s.i) || "unknown supplier"}, +${nf0.format(s.gapU)} u)`).join("; ")}.`); }
     if (over.length) { const e = over.reduce((a, s) => a + s.excess$, 0);
-      c.push(`${over.length} styles hold over 26 weeks cover, ${fmtBig(e, "$")} excess at retail. Largest: ${over.slice(0, 3).map(s => `${s.code} ${s.desc} (${fmtBig(s.excess$, "$")})`).join("; ")}.`); }
+      c.push(`${over.length} styles hold over 26 weeks cover, ${fmtBig(e, "$")} excess at retail. Largest: ${over.slice(0, 3).map(s => `${styleName(s.desc)} (${fmtBig(s.excess$, "$")})`).join("; ")}.`); }
     return { title: "ASR", imgs: [img], c };
   } finally { asrQ = keepQ; }
 }
@@ -1916,13 +1963,14 @@ function emailDjs() {
   if (!cl.some(Boolean)) return null;
   const keep = masks;
   const run = (locOk, page, view) => { masks = { ...keep, loc: Uint8Array.from(keep.loc, (m, i) => m && locOk[i] ? 1 : 0) }; try { return aggregate(page, view); } finally { masks = keep; } };
-  const notCl = bm.map((b, i) => b && !cl[i]);
-  const C = run(cl, { dim: "loc" }, SUM_LOC), N = run(bm, { dim: "loc" }, SUM_LOC), R = run(notCl, { dim: "loc" }, SUM_LOC);
-  const Ct = perf(C.total), Nt = perf(N.total), Rt = perf(R.total);
-  const keepPer = per; per = "htd"; const Ch = perf(C.total), Nh = perf(N.total), Rh = perf(R.total); per = keepPer;
+  // other = B&M stores that are neither closing nor shared DJ locations
+  const sh = LOCS.map(l => l.dj === DJ_SHARED), oth = bm.map((b, i) => b && !cl[i] && !sh[i]);
+  const C = run(cl, { dim: "loc" }, SUM_LOC), N = run(bm, { dim: "loc" }, SUM_LOC), R = run(oth, { dim: "loc" }, SUM_LOC), Sh = run(sh, { dim: "loc" }, SUM_LOC);
+  const Ct = perf(C.total), Nt = perf(N.total), Rt = perf(R.total), St = perf(Sh.total);
+  const keepPer = per; per = "htd"; const Ch = perf(C.total), Nh = perf(N.total), Rh = perf(R.total), Shh = perf(Sh.total); per = keepPer;
   const sRows = C.rows.map(r => ({ label: r.label, p: perf(r.a) })).sort((a, b) => b.p.s - a.p.s);
   const simg = tablePng(`DJs combat plan: stores near 2026 David Jones closures`, [{ label: "Store" }, ...PERF_COLS],
-    [...sRows.map(r => ({ cells: perfCells(r.label, r.p) })), { kind: "sub", cells: perfCells("Closure stores", Ct) }, { kind: "sub", cells: perfCells("Other B&M stores", Rt) }, { kind: "total", cells: perfCells("All B&M stores (national)", Nt) }]);
+    [...sRows.map(r => ({ cells: perfCells(r.label, r.p) })), { kind: "sub", cells: perfCells("Closing locations (2026 closures)", Ct) }, ...(Sh.rows.length ? [{ kind: "sub", cells: perfCells("Shared DJ locations", St) }] : []), { kind: "sub", cells: perfCells("Other locations", Rt) }, { kind: "total", cells: perfCells("All B&M stores (national)", Nt) }]);
   // class groups: growth in closure stores vs their national (all B&M) growth
   const cgView = { lookup: () => null, names: () => CGS.map(c => c.desc) };
   // season to date: steadier than one week, and it covers the period since the closures were announced
@@ -1938,7 +1986,7 @@ function emailDjs() {
   } finally { per = kp; }
   const cimg = cgs.length ? tablePng("Class groups beating their national trend in closure stores (season to date)", [{ label: "Class group" }, { label: "Closure sales" }, { label: "Closure vs LY" }, { label: "National vs LY" }, { label: "Gap" }, { label: "Gain above trend" }, { label: "Share of national" }, { label: "Share LY" }],
     cgs.map(x => ({ cells: [{ text: `${CGS[x.r.g].desc} (${CGS[x.r.g].id})` }, cellV(x.p.s, "$"), pc(x.p.vp), pc(x.n.vp), ptc(x.gap), { text: money(x.gain), tone: "pos" }, cellV(x.share, "pct"), cellV(x.shly, "pct")] }))) : null;
-  const c = [`The ${sRows.length} closure stores traded ${fmtBig(Ct.s, "$")} this week, ${pctTxt(Ct.vp)} vs LY against ${pctTxt(Rt.vp)} for the other B&M stores (${pts(dif(Ct.vp, Rt.vp))}) and ${pctTxt(Nt.vp)} nationally. Season to date they are ${pctTxt(Ch.vp)} vs ${pctTxt(Rh.vp)} for the other stores (${pts(dif(Ch.vp, Rh.vp))}).`];
+  const c = [`The ${sRows.length} closing locations traded ${fmtBig(Ct.s, "$")} this week, ${pctTxt(Ct.vp)} vs LY against ${Sh.rows.length ? `${pctTxt(St.vp)} for the ${Sh.rows.length} shared DJ locations, ` : ""}${pctTxt(Rt.vp)} for the other locations (${pts(dif(Ct.vp, Rt.vp))}) and ${pctTxt(Nt.vp)} for all B&M stores. Season to date they are ${pctTxt(Ch.vp)} vs ${Sh.rows.length ? `${pctTxt(Shh.vp)} shared and ` : ""}${pctTxt(Rh.vp)} for the other locations (${pts(dif(Ch.vp, Rh.vp))}).`];
   const cs = sRows.filter(r => r.p.vp !== null).sort((a, b) => b.p.vp - a.p.vp);
   if (cs.length > 1) c.push(`Strongest closure store: ${cs[0].label} (${pctTxt(cs[0].p.vp)}); softest: ${cs[cs.length - 1].label} (${pctTxt(cs[cs.length - 1].p.vp)}).`);
   if (cgs.length) { const g$ = cgs.reduce((a, x) => a + x.gain, 0);
@@ -2119,7 +2167,7 @@ function exportExcel() {
   if (framed) toast("Downloads may be blocked in the preview. If nothing downloads, use the Netlify site or the HTML file.");
   const page = current; const perLabel = per === "wk" ? "Week" : "HTD";
   const C = (v, t = "txt", r = "") => ({ v, t, r });
-  const rows = [[C(`Weekly Trading Dashboard · ${page.label} · ${perLabel}`, "txt", "title")], [C(activeFilterText(), "txt", "note")],
+  const rows = [[C(`Apparel Weekly Trading Dashboard · ${page.label} · ${perLabel}`, "txt", "title")], [C(activeFilterText(), "txt", "note")],
     [C(`${periodLabel() ? periodLabel() + " · " : ""}Data built ${META.built}`, "txt", "note")], []];
   let widths = [], freezeRow = 0, freezeCol = 0; const merges = [];
   if (page.summary && lastMfSum) {
@@ -2128,12 +2176,12 @@ function exportExcel() {
     const r0 = rows.length + 1;
     rows.push([C("", "txt", "hg"), ...M.P.flatMap(([l, ws]) => [C(`${l} · ${mfRange(ws)}`, "txt", "hg"), C("", "txt", "hg"), C("", "txt", "hg"), C("", "txt", "hg"), C("", "txt", "hg")])]);
     M.P.forEach((_, i) => merges.push(`${xcol(1 + i * 5)}${r0}:${xcol(5 + i * 5)}${r0}`));
-    rows.push([C("Measure", "txt", "h"), ...M.P.flatMap(() => ["TY", XL, "vs " + XL, "LY", "vs LY"].map(h => C(h, "txt", "h")))]);
+    rows.push([C("Measure", "txt", "h"), ...M.P.flatMap(() => ["LY", XL, "TY", "vs LY", "vs " + XL].map(h => C(h, "txt", "h")))]);
     for (const [lbl, f, kind] of M.ms) rows.push([C(kind !== "r" && U() === "$000" ? lbl.replace(/ \$$/, "") + " ($000)" : lbl, "txt", "body"), ...M.V.flatMap(o => {
       const ty = f(o, "ty"), x = f(o, M.X), ly = f(o, "ly");
-      if (kind === "r") return [C(ty, "pct", "body"), C(x, "pct", "body"), C(dif(ty, x), "pts", "body"), C(ly, "pct", "body"), C(dif(ty, ly), "pts", "body")];
+      if (kind === "r") return [C(ly, "pct", "body"), C(x, "pct", "body"), C(ty, "pct", "body"), C(dif(ty, ly), "pts", "body"), C(dif(ty, x), "pts", "body")];
       const tt = U() === "$000" ? "$k" : "$";
-      return [C(ty, tt, "body"), C(x, tt, "body"), C(varp(ty, x), "pct", "body"), C(ly, tt, "body"), C(varp(ty, ly), "pct", "body")];
+      return [C(ly, tt, "body"), C(x, tt, "body"), C(ty, tt, "body"), C(varp(ty, ly), "pct", "body"), C(varp(ty, x), "pct", "body")];
     })]);
     rows.push([]);
   }
@@ -2187,6 +2235,10 @@ function exportExcel() {
 // ---------- top 10 styles with Myer look-up ----------
 const supplierColour = r => { const c = S.scols ? S.scols[r.scol] : ""; return c && !/^no supplier colour$/i.test(c) && c !== "(blank)" ? c : ""; };
 const myerUrl = r => "https://www.myer.com.au/search?query=" + encodeURIComponent(String(r.style));
+// commentary names a style by its description only: no style number, and no supplier style codes inside the
+// description (a word with 4+ digits in a row, or 3+ digits joined by _ or -, such as 10000085, VEJ142N_CVEB or 19632-0001)
+const isStyleCode = w => /\d{4,}/.test(w) || (/[_-]/.test(w) && (w.match(/\d/g) || []).length >= 3);
+const styleName = d => String(d || "").split(/\s+/).filter(w => w && !isStyleCode(w)).join(" ") || String(d || "");
 const imgSearchUrl = r => "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(("Myer " + r.style + " " + supplierColour(r)).trim());
 const TOP10_COLS = [
   { grp: "Style", id: "style", label: "Style", f: r => r.style, t: "txt" },

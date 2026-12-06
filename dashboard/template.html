@@ -178,6 +178,7 @@ details.defs ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; 
 .rf-week select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink) }
 .chip { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; letter-spacing: .02em; text-transform: none }
 .chip.high { background: var(--bad-soft); color: var(--bad) } .chip.med { background: var(--warn-soft); color: var(--warn) }
+.chip.ot { background: var(--accent-soft); color: var(--good) }
 .alerts .dim { color: var(--muted); font-size: 12px }
 .minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 }
 .mini { padding: 10px 12px; min-width: 0; overflow-x: auto }
@@ -1671,16 +1672,19 @@ function buildSummary() {
   return { t, T, H, A, M, O, K, counts: { high: A.filter(a => a.sev === "high").length, med: A.filter(a => a.sev === "med").length } };
 }
 
-function otHtml(K) {
-  const perL = per === "wk" ? "the week" : "season to date";
-  const tbl = (title, rows, hdr, cellP) => `<div class="mini"><h4>${title}</h4>${rows.length ? `<table class="t sm"><thead><tr><th class="first">Class group (brand)</th><th>Sales $</th><th>Extra $</th>${hdr}</tr></thead><tbody>${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td><td>${fmtBig(r.s, "$")}</td><td class="pos">${money(r.x)}</td>${cellP(r)}</tr>`).join("")}</tbody></table>` : `<p class="note">None for this selection.</p>`}</div>`;
-  return `<section class="card"><div class="toolbar"><h2>Key overtrade</h2><span class="note">Positive opportunities: class groups trading ahead, ranked by extra $</span></div>
-    <div class="minis ot">${tbl(`Ahead of CP · ${perL}`, K.cp, "<th>vs CP</th>", r => `<td class="pos">${fmt(r.p, "pct")}</td>`)}
-    ${tbl(`Ahead of LY · ${perL}`, K.ly, "<th>vs LY</th>", r => `<td class="pos">${fmt(r.p, "pct")}</td>`)}
-    ${tbl("Week growth ahead of season trend", K.tr, "<th>Week vs LY</th><th>STD vs LY</th>", r => `<td class="pos">${fmt(r.p, "pct")}</td><td>${fmt(r.ps, "pct")}</td>`)}</div>
-    <p class="note" style="padding:0 12px 12px">From the MFP extract at class group level, for the selected TPC, mix and category. Ahead of CP and ahead of LY list class groups 5%+ ahead, by sales $ over CP or LY. Week growth ahead of season trend lists class groups growing on LY this week by 5+ pts more than their season-to-date growth on LY; extra $ is this week's LY sales times that gap. A brand is named where it is over 99% of the class group's sales. Top ${OT_TOP} of each.</p></section>`;
+// Key overtrade as alerts under the Highlights: top 5 of each lens, ranked by extra $.
+function otAlertsHtml(K) {
+  const perL = per === "wk" ? "week" : "season to date";
+  const L = [
+    ["Ahead of CP", K.cp, r => `${money(r.x)} over CP (${pctTxt(r.p)}) on sales of ${fmtBig(r.s, "$")}, ${perL}`],
+    ["Ahead of LY", K.ly, r => `${money(r.x)} over LY (${pctTxt(r.p)}) on sales of ${fmtBig(r.s, "$")}, ${perL}`],
+    ["Week ahead of trend", K.tr, r => `up ${pctTxt(r.p)} on LY this week vs ${pctTxt(r.ps)} season to date: ${money(r.x)} above trend`],
+  ];
+  const items = L.flatMap(([dim, l, msg]) => l.slice(0, 5).map(r => `<li><span class="chip ot">Overtrade</span><span class="dim">${dim}</span> <b>${esc(r.label)}</b>: ${esc(msg(r))}</li>`));
+  return `<h3 style="margin-top:14px" id="otHead">Key overtrade <span class="chip ot">${K.cp.length + K.ly.length + K.tr.length} opportunities</span></h3>
+    ${items.length ? `<ul class="otl">${items.join("")}</ul>` : `<p class="note">No key overtrade for this selection.</p>`}
+    <p class="note">Positive opportunities from the MFP extract at class group level, ranked by extra $ (top 5 of each, all of them in the export). Ahead of CP and ahead of LY need 5%+; week ahead of trend needs the week growing on LY by 5+ pts more than season to date, with extra $ = this week's LY sales times that gap. A brand is named where it is over 99% of the class group's sales.</p>`;
 }
-
 function renderSummary(page, st, main) {
   const D = buildSummary(); lastSummary = D;
   setTimeout(() => { wireTrade(); const b = $("#email"); if (b) b.onclick = openEmail; $$("[data-svs]").forEach(x => x.onclick = () => { sumVs = x.dataset.svs; renderPage(); }); });
@@ -1690,7 +1694,7 @@ function renderSummary(page, st, main) {
   <section class="card">
     <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by TPC, merchandise mix and category above.</span><span class="spacer"></span><button class="btn pri" id="email" title="Build the weekly executive email with pictures and commentary">Generate executive email</button>${perSeg()}${unitSeg()}${exportBtns()}</div>
     <div class="sumgrid">
-      <div class="hl"><h3>Highlights</h3><ul>${D.H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div>
+      <div class="hl"><h3>Highlights</h3><ul>${D.H.map(h => `<li>${esc(h)}</li>`).join("")}</ul>${D.K ? otAlertsHtml(D.K) : ""}</div>
       <div class="alerts"><h3>Alerts <span class="chip high">${D.counts.high} high</span> <span class="chip med">${D.counts.med} watch</span></h3>
         ${D.A.length ? `<ul>${D.A.slice(0, 14).map(a => `<li><span class="chip ${a.sev}">${a.sev === "high" ? "High" : "Watch"}</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("")}</ul>${D.A.length > 14 ? `<p class="note">${D.A.length - 14} more alerts. Export to see all of them.</p>` : ""}` : `<p class="note">No alerts for this selection.</p>`}
         <p class="note">Alerts flag sales down 15%+ (high at 25%), GP % down 3+ pts (high at 6), markdown % up 5+ pts, and stock at cost up 10%+ while sales fall, by category, store and product type. Categories and product types under 0.5% of sales are left out. Select one category to add brand and class group / brand alerts${oneCat() ? " (shown below for this category; brands under 0.3% of sales are left out)" : ""}.${ASR && MF && oneCat() ? ` Class group / brand alerts (listed first) use MFP sales for class groups in the ASR extract: under or over by 10%+ (high at 20%) on a weighted variance (70% CP, 30% LY: weighted $ variance over the weighted CP and LY sales), ${per === "wk" ? "for the week" : "season to date"}, for class groups at 0.5%+ of those sales. Where one brand is over 99% of a class group's sales, that brand is named.` : ""}</p>
@@ -1700,7 +1704,6 @@ function renderSummary(page, st, main) {
         <p class="note">ASR alerts use the ASR extract: out of stock % is OOS count over sku/loc count, across the selected TPC, mix and category. Quintiles A and B are flagged over 5%, and C, D, E and NA (no quintile) over 7%. Product types (looked up from the style data by style number) and B&M stores and online are flagged over 7%, largest number of out of stock sku/locs over the limit first.</p>` : ""}</div>
     </div>
   </section>
-  ${D.K ? otHtml(D.K) : ""}
   ${["Location", "Product type", "Brand"].map(k => `<section class="card"><div class="toolbar"><h2>${k} performance</h2><span class="note">Top and bottom 5 by sales $ variance to LY${k === "Location" ? " (stores and online)" : ""}</span></div><div class="minis">${mini("Biggest gains", D.M[k].up)}${mini("Biggest declines", D.M[k].down)}</div></section>`).join("")}`;
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });

@@ -96,8 +96,8 @@ def location_info(cgs, sts):
 
 
 def style_info(cgs):
-    header = ["Class Group", None, "Brand", "Supplier", None, "Clearance Cycle Label", "Style", None, "Product Type", "Primary Colour",
-              "Supplier Colour", "Replen-Quintile", "Replenishment Ind"] + MEAS + ["SOH $", "SOH $ Comp LY", "Aged <6Mth SOH $", "Aged >6Mth SOH WAC $"]
+    header = ["Class Group", None, "Brand", "Supplier", None, "Clearance Cycle Label", "Style", None, "Product Type ID", "Primary Colour ID",
+              "Supplier Colour ID", "Replen-Quintile", "Replenishment Ind"] + MEAS + ["SOH $", "SOH $ Comp LY", "Aged <6Mth SOH $", "Aged >6Mth SOH WAC $"]
     rows, styles = [], []
     for k in range(400):
         cg = cgs[k % len(cgs)]

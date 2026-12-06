@@ -3,6 +3,7 @@
 # Usage: bash tests/run.sh   (needs: pip install -r requirements.txt; npm ci; a Playwright Chromium)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 -m unittest discover -s tests -p 'test_*.py'
 export OUT=tests/out
 F=$OUT/fixtures
 rm -rf "$OUT"; mkdir -p "$OUT"

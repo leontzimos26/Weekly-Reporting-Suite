@@ -12,7 +12,7 @@ import pandas as pd
 APPAREL = {"B20", "B25", "B30", "B40", "B45"}
 # B70 concession businesses that belong to an apparel TPC
 CONC = [("intimate", "B25"), ("children", "B30"), ("men's footwear", "B20"), ("women's footwear", "B20"),
-        ("accessori", "B20"), ("men's", "B40"), ("women's", "B45"), ("apparel", "B45")]
+        ("accessori", "B20"), ("women's", "B45"), ("men's", "B40"), ("apparel", "B45")]  # women's before men's: "women's" contains "men's"
 DEPTH = re.compile(r"(\d{1,2})\s*%\s*off|save\s*(\d{1,2})\s*%|(\d{1,2})\s*%", re.I)
 
 
@@ -90,6 +90,9 @@ def read_promo(path):
             "b": day(d["end_date"]).tolist(),
             "dep": [(-1 if v is None else v) for v in map(_depth, d["OFFER name"])],
             "mix": mix.round(4).tolist(),
+            # Brands We Love offers run inside MSS / Stocktake: flagged from the event description so the calendar can colour them
+            "bwl": (d["Event Description"].fillna("").astype(str).str.contains("brands we love", case=False).astype(int).tolist()
+                    if "Event Description" in d.columns else [0] * len(d)),
             "name": d["OFFER name"].fillna("").astype(str).str.strip().str.slice(0, 220).tolist(),
         },
     }

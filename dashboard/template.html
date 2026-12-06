@@ -1781,7 +1781,9 @@ function topStyles(st) {
     if (WS_CG[S.cg[i]]) for (const k in STYLE_WS) r.a[k] += S[STYLE_WS[k]][i];
   }
   const rk = SK[per][st.rank];
-  const all = [...byStyle.values()].filter(r => r.a[rk] !== 0);
+  // the search box narrows the styles before ranking, so it finds the top N of the matches, not matches in the top N
+  const q = (st.q || "").trim().toLowerCase();
+  const all = [...byStyle.values()].filter(r => r.a[rk] !== 0 && (!q || (r.desc + " " + r.style + " " + BRANDS[r.brand]).toLowerCase().includes(q)));
   all.sort((x, y) => y.a[rk] - x.a[rk]);
   const top = all.slice(0, st.topN);
   top.forEach((r, i) => r.rank = i + 1);
@@ -2927,13 +2929,12 @@ function renderStyles(page, st, main) {
   const { rows, total, universe } = topStyles(st);
   const col = STYLE_COLS.find(c => c.id === st.sort) || STYLE_COLS.find(c => c.id === "s");
   const sorted = st.sort === "label" ? rows.slice().sort((a, b) => (a.rank - b.rank) * st.dir) : rows.slice().sort((x, y) => { const a = col.f(x), b = col.f(y); if (typeof a === "string" || typeof b === "string") return String(a).localeCompare(String(b)) * st.dir; return ((a ?? -Infinity) - (b ?? -Infinity)) * st.dir; });
-  const q = st.q.trim().toLowerCase();
-  const shown = q ? sorted.filter(r => (r.desc + " " + r.style + " " + BRANDS[r.brand]).toLowerCase().includes(q)) : sorted;
+  const q = st.q.trim(), shown = sorted;
   const t = total.a;
   lastTable = { cols: STYLE_COLS, first: "Rank", rows: shown.map(r => [r.rank, ...STYLE_COLS.map(c => c.f(r))]), total: ["Top " + rows.length, ...STYLE_COLS.map(c => c.id === "style" ? "" : c.t === "txt" || c.t === "sw" ? "" : c.f(total))] };
   const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
   main.innerHTML = `<section class="kpis" aria-label="Top styles totals">${[
-      tile(`Top ${rows.length} sales $`, fmtBig(sg(total, "s"), "$"), `of ${nf0.format(universe)} selling styles`),
+      tile(`Top ${rows.length} sales $`, fmtBig(sg(total, "s"), "$"), `of ${nf0.format(universe)} selling styles${q ? ` matching "${esc(q)}"` : ""}`),
       tile("Sales units", fmtBig(sg(total, "su")), `ST ${fmt(div(sg(total, "wsu"), sg(total, "wsu") + t.wsohu), "pct")}`),
       tile("Markdown %", fmt(div(sg(total, "md"), sg(total, "s")), "pct"), "of sales"),
       tile("2nd GP $", fmtBig(sg(total, "gp"), "$"), `GP ${fmt(div(sg(total, "gp"), sg(total, "s")), "pct")}`),

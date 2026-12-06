@@ -240,6 +240,22 @@ test("Excel exports are real workbooks", async () => {
   }
 });
 
+test("Top styles: the search finds the top N of the matching styles, not just matches inside the top N", async () => {
+  await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400);
+  await page.selectOption("#topN", "50"); await page.waitForTimeout(300);
+  const brandIx = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent).indexOf("Brand"));
+  const brands = await page.$$eval("#main tbody tr:not(.total)", (trs, i) => trs.map(tr => tr.cells[i] && tr.cells[i].textContent), brandIx);
+  // the brand with the fewest styles in the top 50 still fills a top 50 of its own when searched
+  const counts = {}; brands.forEach(b => counts[b] = (counts[b] || 0) + 1);
+  const rare = Object.entries(counts).sort((a, b) => a[1] - b[1])[0][0];
+  await page.fill("#q", rare); await page.waitForTimeout(600);
+  const got = await page.$$eval("#main tbody tr:not(.total)", (trs, i) => trs.map(tr => tr.cells[i] && tr.cells[i].textContent), brandIx);
+  assert.ok(got.length > counts[rare] && got.every(b => b === rare), `${rare}: ${got.length} rows vs ${counts[rare]} in the top 50`);
+  assert.match(await page.$eval(".kpis", e => e.innerText), /matching/);
+  await page.fill("#q", ""); await page.waitForTimeout(600);
+  assert.deepEqual(errors, []);
+});
+
 test("Excel export name: Weekly Trade WkNN_tab_TPC_mix_category", async () => {
   const pick = async (key, nth) => {
     await page.click(`.fbtn[data-f="${key}"]`); await page.waitForSelector("#popList li");

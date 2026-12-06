@@ -348,6 +348,16 @@ test("Marketing calendar: campaign bars by TPC, drill to businesses, offer detai
   await page.click("#mkBack"); await page.waitForTimeout(300);
   await page.click('[data-mks="0"]'); await page.waitForTimeout(300);
   assert.ok(await page.$$eval(".mkbar[data-mk]", b => b.length) > 0, "LY season");
+  // TY and LY side by side, matched on retail week and weekday
+  await page.click('[data-mks="2"]'); await page.waitForTimeout(300);
+  assert.ok(await page.$$eval(".mkbar.ly[data-mk]", b => b.length) > 0 && await page.$$eval(".mkbar[data-mk]:not(.ly)", b => b.length) > 0);
+  assert.ok((await page.$$eval(".mksub span", s => s.map(x => x.textContent))).some(t => /\(LY\)/.test(t)));
+  assert.match(await page.$eval(".mkd", d => d.textContent), /^Wk 1 Sun .+ · LY /);
+  // hovering a bar lists every offer loaded for it
+  const bar = await page.$(".mkbar[data-mk]"); await bar.hover(); await page.waitForTimeout(150);
+  const tipN = await page.$$eval(".mktip li", l => l.length), barN = +(await bar.textContent()).match(/(\d+) offers?/)[1];
+  assert.equal(tipN, barN);
+  await page.mouse.move(0, 0);
   await page.click('[data-mks="1"]'); await page.uncheck("#mkAlways"); await page.waitForTimeout(300);
   const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
   assert.ok(isXlsx(readFileSync(await d.path())));

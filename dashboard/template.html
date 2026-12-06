@@ -124,6 +124,9 @@ main { padding-block: 4px 40px; display: grid; gap: 14px }
 .note { color: var(--muted); font-size: 12px }
 
 .tscroll { overflow: auto; max-height: calc(100vh - 150px); min-height: 240px }
+/* a wide table's left-right scrollbar, pinned to the bottom of the window while the table's own one is off screen */
+#hbar { position: fixed; left: 0; bottom: 0; z-index: 30; overflow-x: auto; overflow-y: hidden; height: 17px; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -2px 6px rgba(0,0,0,.08); display: none }
+#hbar > div { height: 1px }
 table.t { border-collapse: separate; border-spacing: 0; font: 13px/1.25 var(--font-data); font-variant-numeric: tabular-nums; width: max-content; min-width: 100% }
 table.t th, table.t td { padding: 0 8px; white-space: nowrap; border-bottom: 1px solid var(--line); text-align: right; height: 27px }
 table.t thead th { position: sticky; background: var(--surface-2); color: var(--muted); font-weight: 600; z-index: 2 }
@@ -204,7 +207,7 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
 @media print {
   @page { size: A4 landscape; margin: 10mm }
   body { background: #fff; color: #000 } body::before { display: none }
-  header.mast { position: static } nav.tabs, .filters .fbtn .caret, .reset, #popHost, .toolbar .btn, .toolbar .seg, .toolbar select, .toolbar input, details.defs, .toast { display: none !important }
+  header.mast { position: static } nav.tabs, .filters .fbtn .caret, .reset, #popHost, .toolbar .btn, .toolbar .seg, .toolbar select, .toolbar input, details.defs, .toast, #hbar { display: none !important }
   .filters .fbtn { border: 0; padding: 0 6px 0 0; background: none }
   .tscroll { max-height: none; overflow: visible } table.t thead th, table.t th.first, table.t td.first, table.t tr.total td { position: static }
   table.t { font-size: 9px } table.t th, table.t td { height: auto; padding: 1px 4px }
@@ -226,6 +229,7 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
   </div>
 </header>
 <div class="wrap"><div class="filters" id="filters"></div></div>
+<div id="hbar" aria-hidden="true"><div></div></div>
 <main class="wrap" id="main"><div class="loading" id="loading">Loading data…</div></main>
 <div id="popHost"></div>
 
@@ -2369,6 +2373,51 @@ function wireMore() {
   tr.querySelector("button").onclick = next;
   if ("IntersectionObserver" in window) { io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) next(); }, { rootMargin: "600px" }); io.observe(tr); }
 }
+// Floating horizontal scrollbar: when a table is wider than its box and the box's bottom edge (with its own
+// scrollbar) is below the window, show a scrollbar fixed to the bottom of the window that scrolls that table.
+const HBAR = { el: null, inner: null, target: null, queued: false };
+function hbarUpdate() {
+  HBAR.queued = false;
+  const bar = HBAR.el; if (!bar) return;
+  const vh = window.innerHeight, vw = document.documentElement.clientWidth;
+  let best = null, bestVis = 0;
+  for (const s of document.querySelectorAll(".tscroll, .mini, .mbody")) {
+    if (s.scrollWidth - s.clientWidth < 2 || !s.offsetParent) continue;
+    const r = s.getBoundingClientRect();
+    // only while the table is on screen and its own scrollbar isn't
+    if (r.top > vh - 60 || r.bottom <= vh || r.bottom < 0) continue;
+    const vis = Math.min(r.bottom, vh) - Math.max(r.top, 0);
+    if (vis > bestVis) { best = s; bestVis = vis; }
+  }
+  if (!best) { bar.style.display = "none"; HBAR.target = null; return; }
+  const r = best.getBoundingClientRect();
+  bar.style.display = "block";
+  bar.style.left = Math.max(0, r.left) + "px";
+  bar.style.width = Math.max(0, Math.min(r.right, vw) - Math.max(0, r.left)) + "px";
+  HBAR.inner.style.width = (best.scrollWidth - (best.clientWidth - bar.clientWidth)) + "px";
+  HBAR.target = best;
+  if (Math.abs(bar.scrollLeft - best.scrollLeft) > 1) bar.scrollLeft = best.scrollLeft;
+}
+const hbarQueue = () => { if (!HBAR.queued) { HBAR.queued = true; setTimeout(hbarUpdate, 16); } };
+function hbarInit() {
+  HBAR.el = document.getElementById("hbar"); if (!HBAR.el) return;
+  HBAR.inner = HBAR.el.firstElementChild;
+  // each side follows the other only when they differ, so the two never chase each other
+  HBAR.el.addEventListener("scroll", () => {
+    const t = HBAR.target;
+    if (t && Math.abs(t.scrollLeft - HBAR.el.scrollLeft) > 1) t.scrollLeft = HBAR.el.scrollLeft;
+  });
+  // any scroll (the page, a modal, or the table itself) moves or syncs the bar
+  document.addEventListener("scroll", e => {
+    if (e.target === HBAR.el) return;
+    if (e.target === HBAR.target && Math.abs(HBAR.el.scrollLeft - HBAR.target.scrollLeft) > 1) HBAR.el.scrollLeft = HBAR.target.scrollLeft;
+    hbarQueue();
+  }, true);
+  window.addEventListener("resize", hbarQueue);
+  new MutationObserver(hbarQueue).observe(document.body, { childList: true, subtree: true });
+}
+hbarInit();
+
 function renderPage() {
   renderTabs(); renderFilters();
   const page = current; const st = pageState[page.id];

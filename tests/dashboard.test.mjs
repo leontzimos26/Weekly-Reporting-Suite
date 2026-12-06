@@ -367,6 +367,31 @@ test("a wide table's left-right scrollbar stays at the bottom of the window", as
   await p.close();
 });
 
+test("WSSI: quarter, season to date, balance to achieve and LFL totals under the Year row", async () => {
+  await page.click('#tabs a[href="#wssi"]'); await page.waitForTimeout(500);
+  const labels = await page.$$eval("#main table.wssi tbody tr.wsum td.first", t => t.map(x => x.textContent));
+  assert.ok(labels.some(l => /^Qtr 1 /.test(l)) && labels.some(l => /^Qtr 4 /.test(l)), labels.join(" / "));
+  assert.ok(labels.some(l => l.startsWith("Season to date")) && labels.some(l => l.startsWith("Balance to achieve")), labels.join(" / "));
+  assert.ok(labels.some(l => l.startsWith("Winter LFL")) && labels.some(l => l.startsWith("Year LFL")), labels.join(" / "));
+  assert.doesNotMatch(await page.$eval("#main table.wssi", e => e.innerText), /NaN|undefined|Infinity/);
+  assert.deepEqual(errors, []);
+});
+
+test("Location: stock to demand columns (shares of SOH units and demand units, alignment, index)", async () => {
+  await page.click('#tabs a[href="#location"]'); await page.waitForTimeout(500);
+  const heads = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent));
+  for (const h of ["% of SOH units", "% of demand units", "Stock:demand index"]) assert.ok(heads.includes(h), h);
+  const g = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent));
+  assert.ok(g.some(x => x.includes("Stock to demand")));
+  // the total row holds 100% of each share
+  const tot = await page.$$eval("#main tbody tr.total td", t => t.map(x => x.textContent.trim()));
+  const i = heads.indexOf("% of SOH units");
+  assert.equal(tot[i], "100.0%"); assert.equal(tot[i + 1], "100.0%");
+  await page.click('#tabs a[href="#brand"]'); await page.waitForTimeout(300);
+  assert.ok(!(await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent))).includes("% of demand units"));
+  assert.deepEqual(errors, []);
+});
+
 test("Category report and WSSI: six show toggles, variances to LY, Budget and CP by default", async () => {
   for (const tab of ["category", "wssi"]) {
     await page.click(`#tabs a[href="#${tab}"]`); await page.waitForTimeout(500);

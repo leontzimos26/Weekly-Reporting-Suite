@@ -89,12 +89,20 @@ test("filters hold across tabs", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("executive summary explains class group / brand alerts", async () => {
+test("executive summary alerts: category, store and product type; brand and class group once a category is picked", async () => {
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
-  const txt = await page.$$eval(".alerts", es => es.map(e => e.innerText).join("\n"));
+  const dims = () => page.$$eval(".sumgrid .alerts li .dim", ds => [...new Set(ds.map(d => d.textContent))]);
+  const notes = () => page.$$eval(".alerts", es => es.map(e => e.innerText).join("\n"));
+  for (const d of await dims()) assert.ok(["Category", "Location", "Product type", "Quintile"].includes(d), `no ${d} alerts without a category`);
+  assert.match(await notes(), /Select one category to add brand and class group/);
+  assert.doesNotMatch(await notes(), /Class group \/ brand alerts \(listed first\)/);
+  await page.click('.fbtn[data-f="cat"]'); await page.waitForSelector("#popList li");
+  await page.hover("#popList li:nth-child(1)"); await page.click("#popList li:nth-child(1) .only"); await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+  const txt = await notes();
   assert.match(txt, /Class group \/ brand alerts \(listed first\)/);
   assert.match(txt, /70% CP, 30% LY/);
   assert.doesNotMatch(txt, /NaN|undefined|Infinity/);
+  await page.click("#resetAll"); await page.waitForTimeout(300);
   assert.deepEqual(errors, []);
 });
 
@@ -112,14 +120,18 @@ test("executive summary lists ASR out of stock alerts by quintile, product type 
   assert.deepEqual(errors, []);
 });
 
-test("executive summary shows Key overtrade ranked by extra dollars", async () => {
+test("executive summary shows Key overtrade as alerts under the Highlights, ranked by extra dollars", async () => {
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
-  const txt = await page.$$eval("section.card", cs => cs.map(c => c.innerText).find(x => x.startsWith("Key overtrade")) || "");
-  assert.match(txt, /Ahead of CP/); assert.match(txt, /Ahead of LY/); assert.match(txt, /Week growth ahead of season trend/);
+  assert.ok(await page.$(".sumgrid .hl #otHead"), "Key overtrade header sits in the Highlights column");
+  assert.equal(await page.$(".ot table"), null, "the old Key overtrade tables are gone");
+  const txt = await page.$eval(".sumgrid .hl", e => e.innerText);
   assert.doesNotMatch(txt, /NaN|undefined|Infinity/);
-  const extra = await page.$$eval(".ot table", ts => ts.map(t => [...t.querySelectorAll("tbody tr")].map(r => r.cells[2].textContent)));
+  const rows = await page.$$eval(".otl li", ls => ls.map(l => [l.querySelector(".dim").textContent, l.innerText]));
   const num = s => { const m = s.replace(/[+$,]/g, "").match(/([\d.]+)([km]?)/); return m ? +m[1] * ({ k: 1e3, m: 1e6 }[m[2]] || 1) : NaN; };
-  for (const col of extra) for (let i = 1; i < col.length; i++) assert.ok(num(col[i - 1]) >= num(col[i]), "ranked by extra $");
+  for (const dim of ["Ahead of CP", "Ahead of LY"]) {
+    const xs = rows.filter(r => r[0] === dim).map(r => num(r[1].split(": ").slice(1).join(": ")));
+    for (let i = 1; i < xs.length; i++) assert.ok(xs[i - 1] >= xs[i], `${dim} ranked by extra $`);
+  }
   assert.deepEqual(errors, []);
 });
 

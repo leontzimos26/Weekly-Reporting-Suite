@@ -114,9 +114,12 @@ def style_info(cgs):
 
 def class_index(cgs):
     # leave the last two out so the build exercises its bridging of unindexed class groups
-    rows = [[c["id"], c["desc"], c["tpc_id"], c["tpc"], c["cat_id"], c["cat"], c["mcat_id"], c["mcat"], c["mix"]] for c in cgs[:-2]]
+    # Remit is the optional tenth column; one class group in seven is left blank to exercise "Unmapped"
+    rows = [[c["id"], c["desc"], c["tpc_id"], c["tpc"], c["cat_id"], c["cat"], c["mcat_id"], c["mcat"], c["mix"],
+             None if k % 7 == 3 else f"Remit {'ABC'[k % 3]}"] for k, c in enumerate(cgs[:-2])]
     return pd.DataFrame(rows, columns=["Class Group ID", "Class Group DESC", "Planning TPC ID", "Planning TPC DESC", "Planning Category ID",
-                                       "Planning Category DESC", "Planning Major Category ID", "Planning Major Category DESC", "Merchandise Mix ID"])
+                                       "Planning Category DESC", "Planning Major Category ID", "Planning Major Category DESC", "Merchandise Mix ID",
+                                       "Remit"])
 
 
 def store_index(sts):

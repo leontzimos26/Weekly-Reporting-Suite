@@ -49,10 +49,16 @@ and this repository is public.
 | Swing report | Sales for the last 4 weeks and STD against the next 4 weeks and BTA (rest of the season), with the swing in variance % |
 | Top 100 styles | Style (this year only), ranked by sales $, units or 2nd GP $ for the chosen period |
 
-Filters across the top of every page: TPC, major category, category, class group and
-merchandise mix (Class Group Index); region, store type, store cluster, fulfilment type,
+Filters across the top of every page: TPC, major category, category, class group,
+merchandise mix and remit (Class Group Index); region, store type, store cluster, fulfilment type,
 David Jones index and location (Store Index); brand, product type, NCV colour and NCV cycle.
 Merchandise and store filters cascade, so picking a TPC narrows the category lists.
+
+Remit is read from an optional column headed "Remit" in the Class Group Index (any position after the
+first nine columns). Class groups with a blank remit, or every class group when the file has no Remit column,
+show as "Unmapped". Remit is a filter, a "Rows by" view on Merchandise, Category report, Swing report and
+Aged health, a column in Top 100 styles, and a column in the MFP and aged health bridge downloads. The MFP
+bridge overrides workbook can also carry a Remit column.
 
 ### Column order (Product type, Brand, NCV, Location, Merchandise)
 

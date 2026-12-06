@@ -290,6 +290,8 @@ async function gunzip(src) {
 const M = META.metrics; const NM = M.length; const MI = Object.fromEntries(M.map((k, i) => [k, i]));
 let F = null, S = null;
 const LOCS = META.locs, CGS = META.cgs, BRANDS = META.brands, PTS = META.pts, NCVS = META.ncvs, COLOURS = META.colours;
+// Remit comes from the Class Group Index's optional Remit column; builds without it show "Unmapped"
+const remitOf = i => (CGS[i] && CGS[i].remit) || "Unmapped";
 
 // ---------- filters ----------
 const FILTERS = [
@@ -298,6 +300,7 @@ const FILTERS = [
   { key: "cat", label: "Category", group: "Merchandise", ent: "cg", get: i => CGS[i].cat },
   { key: "cg", label: "Class group", group: "Merchandise", ent: "cg", get: i => CGS[i].id + " " + CGS[i].desc },
   { key: "mix", label: "Merchandise mix", group: "Merchandise", ent: "cg", get: i => CGS[i].mix },
+  { key: "remit", label: "Remit", group: "Merchandise", ent: "cg", get: i => remitOf(i) },
   { key: "region", label: "Region", group: "Store", ent: "loc", get: i => LOCS[i].region },
   { key: "type", label: "Store type", group: "Store", ent: "loc", get: i => LOCS[i].type },
   { key: "cluster", label: "Store cluster", group: "Store", ent: "loc", get: i => LOCS[i].cluster },
@@ -452,6 +455,7 @@ const MF_VIEWS = [
   { id: "cg", label: "Class group", key: i => CGS[i].id + " " + CGS[i].desc, levels: [r => CGS[r].tpc, r => CGS[r].mix, r => CGS[r].cat], levelNames: "TPC, merchandise mix and category" },
   { id: "tpc", label: "TPC", key: i => CGS[i].tpc },
   { id: "mix", label: "Merchandise mix", key: i => CGS[i].mix },
+  { id: "remit", label: "Remit", key: i => remitOf(i) },
 ];
 const mfGroupsMemo = new WeakMap();
 function mfGroups(view) { let g = mfGroupsMemo.get(view); if (!g) mfGroupsMemo.set(view, g = mfGroupsNow(view)); return g; }
@@ -1302,11 +1306,11 @@ const PAGES = [
       const attr = id === "type" ? (i => STORE_TYPE[LOCS[i].type] || LOCS[i].type) : (i => LOCS[i][id]);
       return { id, label, lookup: () => null, names: () => LOCS.map(l => l.name + " (" + l.id + ")"),
         levels: [attr], levelNames: label.toLowerCase(), ...(id === "fulfil" ? { extraCols: () => FF_COLS, defaultSort: "ff" } : {}) }; }) },
-  { id: "merchandise", label: "Merchandise", dim: "cg", views: ["cg:Class group", "tpc:TPC", "mcat:Major category", "cat:Category", "mix:Merchandise mix"].map(s => {
+  { id: "merchandise", label: "Merchandise", dim: "cg", views: ["cg:Class group", "tpc:TPC", "mcat:Major category", "cat:Category", "mix:Merchandise mix", "remit:Remit"].map(s => {
       const [id, label] = s.split(":");
       if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")"),
         levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
-      return groupView(id, label, CGS, c => c[id]); }) },
+      return groupView(id, label, CGS, c => id === "remit" ? c.remit || "Unmapped" : c[id]); }) },
   { id: "aged-health", label: "Aged health", agedHealth: true, views: MF_VIEWS, hidden: !META.agedh },
   { id: "asr", label: "ASR", asr: true },
 
@@ -1473,6 +1477,7 @@ const STYLE_COLS = [
   { grp: "Style", id: "brand", label: "Brand", f: r => BRANDS[r.brand], t: "txt", txt: 1 },
   { grp: "Style", id: "pt", label: "Product type", f: r => PTS[r.pt], t: "txt", txt: 1 },
   { grp: "Style", id: "cg", label: "Class group", f: r => CGS[r.cg].desc, t: "txt", txt: 1 },
+  { grp: "Style", id: "remit", label: "Remit", f: r => remitOf(r.cg), t: "txt", txt: 1 },
   { grp: "Style", id: "colour", label: "NCV colour", f: r => COLOURS[r.colour], t: "sw", txt: 1 },
   { grp: "Style", id: "pcol", label: "Colour", f: r => S.pcols[r.pcol], t: "txt", txt: 1 },
   { grp: "Sales units", id: "su", label: "TY", f: r => sg(r, "su"), t: "int" },

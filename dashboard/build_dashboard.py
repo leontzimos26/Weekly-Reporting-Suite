@@ -131,6 +131,27 @@ def data_uri(path):
     return "data:image/png;base64," + base64.b64encode(pathlib.Path(path).read_bytes()).decode("ascii")
 
 
+def upload_rules():
+    """What each upload must contain, for the Data refresh page to check a file before the rebuild starts.
+    row = the heading row (1-based); cols = headings read by name ("A|B" = either); min = columns read by position;
+    prefix = headings matched on their first N letters and digits (the ASR reader); sheet = a sheet read by name."""
+    from mfp import MEASURES, ASR_COLS
+    return {
+        "location": {"row": 3, "cols": ["Location ID", "Location DESC", "Class Group ID", "Class Group DESC", "Brand ID",
+                                        "Product Type ID", "NCV ID"] + [c for _, c, _ in FACT_METRICS], "ids": ["Location ID", "Class Group ID"]},
+        "style": {"row": 3, "min": 8, "cols": ["Product Type|Product Type ID", "Primary Colour|Primary Colour ID",
+                                               "Supplier Colour|Supplier Colour ID"] + [c for _, c, _ in STYLE_METRICS]},
+        "mfp": {"row": 2, "cols": [c for _, c, _ in MEASURES]},
+        "aged": {"row": 2, "min": 17},
+        "asr": {"row": 1, "prefix": 14, "cols": ["Style", "Location", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]},
+        "promo": {"row": 1, "cols": ["Season", "Week", "OFFER name", "tpc_name", "business_name", "start_date", "end_date", "online"]},
+        "class_index": {"row": 1, "min": 9, "ids": 0},
+        "store_index": {"row": 1, "min": 10, "ids": 0},
+        "mfp_index": {"row": 2, "min": 5, "sheet": "Sheet1"},
+        "mfp_bridge": {"row": 1, "cols": ["Class Group ID", "TPC", "Major category", "Category", "Merchandise mix"]},
+    }
+
+
 def build(args):
     loc = read_extract(args.location)
     sty = read_style_extract(args.style)
@@ -342,6 +363,7 @@ def build(args):
         print(f"asr: {len(asr['styles']['code']):,} styles, {len(asr['sq']['s']):,} style x quintile rows")
 
     meta = {
+        "rfreq": upload_rules(),
         "built": dt.date.today().isoformat(),
         "season": args.season or "",
         "week": args.week or args.week_label or "",

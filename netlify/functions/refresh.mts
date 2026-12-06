@@ -39,7 +39,7 @@ function authorised(req: Request): boolean {
   return timingSafeEqual(Buffer.from(got, "hex"), sha("weekly-dashboard-refresh:" + pw));
 }
 
-type Entry = { v: string; parts: number; size: number; name: string; uploaded: string };
+type Entry = { v: string; parts: number; size: number; name: string; uploaded: string; rows?: number };
 type Manifest = { files: Record<string, Entry>; season?: string; week?: string; batch?: string; committed?: string };
 async function manifest(): Promise<Manifest> {
   return ((await store().get("manifest.json", { type: "json" })) as Manifest | null) || { files: {} };
@@ -84,7 +84,7 @@ export default async (req: Request, context: Context) => {
   }
 
   if (action === "commit" && req.method === "POST") {
-    const b = await req.json().catch(() => null) as { season?: string; week?: string; files?: Record<string, { v: string; parts: number; size: number; name: string }> } | null;
+    const b = await req.json().catch(() => null) as { season?: string; week?: string; files?: Record<string, { v: string; parts: number; size: number; name: string; rows?: number }> } | null;
     if (!b || typeof b.season !== "string" || typeof b.week !== "string" || !/^Week \d{1,2}$/.test(b.week) || !/^[A-Za-z]+( \d{2})?$/.test(b.season)) return json({ error: "Pick a season and week" }, 400);
     const m = await manifest(), old: string[] = [], now = new Date().toISOString();
     for (const [id, f] of Object.entries(b.files || {})) {
@@ -93,7 +93,8 @@ export default async (req: Request, context: Context) => {
       const { blobs } = await store().list({ prefix: `v/${key}/` });
       if (blobs.length !== f.parts) return json({ error: `${FILES[id].name} didn't finish uploading (${blobs.length} of ${f.parts} parts)` }, 409);
       if (m.files[id] && m.files[id].v !== key) old.push(m.files[id].v);
-      m.files[id] = { v: key, parts: f.parts, size: Number(f.size) || 0, name: String(f.name || FILES[id].name).slice(0, 200), uploaded: now };
+      m.files[id] = { v: key, parts: f.parts, size: Number(f.size) || 0, name: String(f.name || FILES[id].name).slice(0, 200), uploaded: now,
+        ...(Number.isInteger(f.rows) && (f.rows as number) > 0 ? { rows: f.rows } : {}) };
     }
     const missing = Object.entries(FILES).filter(([id, f]) => !f.optional && !m.files[id]).map(([, f]) => f.name);
     if (missing.length) return json({ error: "Still needed: " + missing.join(", ") }, 409);

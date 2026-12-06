@@ -177,6 +177,10 @@ details.defs ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; 
 .rf-bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s }
 .rf-bar.big { height: 10px }
 .rf-st { font-size: 12px; min-height: 16px }
+.rf-chk { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 12px }
+.rf-chk li { display: flex; gap: 6px; align-items: baseline } .rf-chk .ic { font-weight: 700; width: 12px; flex: none; text-align: center }
+.rf-chk .pass .ic { color: var(--good) } .rf-chk .warn .ic { color: var(--warn) } .rf-chk .fail { color: var(--bad) } .rf-chk .pend { color: var(--muted) }
+.rf-chk .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0) }
 .rf-st.neg { color: var(--bad) } .rf-st.pos { color: var(--good) } .rf-st.warn { color: var(--warn) }
 .rf-foot { padding: 12px; display: grid; gap: 8px; border-top: 1px solid var(--line) }
 .rf-week { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
@@ -1068,7 +1072,7 @@ function rfTemplate(id, name) {
   a.href = URL.createObjectURL(xlsxBlob(T.sheet, rows, { widths: T.head.map(h => Math.max(12, Math.min(34, h.length + 2))), freezeRow: rows.length }));
   a.download = name.replace(/\.xlsx$/i, "") + " - template.xlsx"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-const RF = { status: null, loading: false, err: "", picks: {}, prog: {}, msgs: {}, busy: false, phase: "", total: 0, note: "", season: null, week: null };
+const RF = { status: null, loading: false, err: "", picks: {}, prog: {}, msgs: {}, busy: false, phase: "", total: 0, note: "", season: null, week: null, checks: {} };
 async function rfKey() {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("weekly-dashboard-refresh:" + (REFRESH_PW || "")));
   return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -1099,6 +1103,203 @@ function rfSetBar(id, frac, msg, tone = "") {
   const b = document.querySelector(`[data-rfbar="${id}"] > i`); if (b) b.style.width = Math.round(Math.min(1, frac) * 100) + "%";
   const m = document.querySelector(`[data-rfmsg="${id}"]`); if (m && msg !== undefined) { m.textContent = msg; m.className = "rf-st " + tone; }
 }
+// ---------- Upload checks ----------
+// Each dropped file is read in the browser before anything is uploaded: the zip directory, the first sheet's top
+// rows and, for the location file, its location and class group IDs. Failures (the build would break) block the
+// rebuild; warnings (the build would run but the numbers may be off) only flag. Rules come from the build (META.rfreq).
+const xUnesc = s => s.replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi, (m, e) => ({ lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" })[e.toLowerCase()] ?? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : +e.slice(1)));
+async function zipDir(file) {
+  const tl = Math.min(file.size, 65557), tail = new DataView(await file.slice(file.size - tl).arrayBuffer());
+  let e = -1; for (let i = tl - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error("This isn't a readable .xlsx file (it may be an older .xls, a CSV renamed to .xlsx, or still open and locked).");
+  const n = tail.getUint16(e + 10, true), size = tail.getUint32(e + 12, true), off = tail.getUint32(e + 16, true);
+  const cd = new DataView(await file.slice(off, off + size).arrayBuffer()), dec = new TextDecoder(), dir = new Map();
+  for (let k = 0, p = 0; k < n && p + 46 <= cd.byteLength; k++) {
+    if (cd.getUint32(p, true) !== 0x02014b50) break;
+    const nl = cd.getUint16(p + 28, true);
+    dir.set(dec.decode(new Uint8Array(cd.buffer, p + 46, nl)), { method: cd.getUint16(p + 10, true), csize: cd.getUint32(p + 20, true), lo: cd.getUint32(p + 42, true) });
+    p += 46 + nl + cd.getUint16(p + 30, true) + cd.getUint16(p + 32, true);
+  }
+  return dir;
+}
+async function* zipText(file, ent) {
+  const h = new DataView(await file.slice(ent.lo, ent.lo + 30).arrayBuffer()), at = ent.lo + 30 + h.getUint16(26, true) + h.getUint16(28, true);
+  let s = file.slice(at, at + ent.csize).stream();
+  if (ent.method === 8) s = s.pipeThrough(new DecompressionStream("deflate-raw"));
+  const r = s.pipeThrough(new TextDecoderStream()).getReader();
+  try { for (;;) { const { done, value } = await r.read(); if (done) return; yield value; } } finally { r.cancel().catch(() => {}); }
+}
+async function zipWhole(file, dir, name) { const e = dir.get(name); if (!e) return ""; let s = ""; for await (const c of zipText(file, e)) s += c; return s; }
+const xColIx = ref => { let n = 0; for (const ch of ref.replace(/\d+$/, "")) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+// rows of a sheet: { r: row number, c: [{ t, v }] by column }; t "s" = shared string index in v
+async function* xlsxRows(file, ent, meta = {}) {
+  let buf = "", rn = 0, seenDim = false;
+  for await (const ch of zipText(file, ent)) {
+    buf += ch;
+    if (!seenDim) { const d = buf.match(/<dimension ref="[A-Z]+\d+:?[A-Z]*(\d*)"/); if (d || buf.includes("<sheetData")) { seenDim = true; if (d && d[1]) meta.dimRows = +d[1]; } }
+    const end = buf.lastIndexOf("</row>"); if (end < 0) continue;
+    const part = buf.slice(0, end + 6); buf = buf.slice(end + 6);
+    for (const m of part.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+      const ra = m[1].match(/\br="(\d+)"/); rn = ra ? +ra[1] : rn + 1;
+      const c = []; let ci = -1;
+      if (m[2]) for (const x of m[2].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const ref = x[1].match(/\br="([A-Z]+)\d*"/); ci = ref ? xColIx(ref[1]) : ci + 1;
+        const t = (x[1].match(/\bt="(\w+)"/) || [])[1] || "n", body = x[2] || "";
+        const v = t === "inlineStr" ? [...body.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(y => y[1]).join("") : (body.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+        if (v !== undefined) c[ci] = { t, v: t === "s" ? +v : xUnesc(v) };
+      }
+      yield { r: rn, c };
+    }
+  }
+}
+// shared strings by index, reading only as far as the highest index wanted
+async function xlsxStrings(file, dir, want) {
+  const ent = dir.get("xl/sharedStrings.xml"), out = new Map(); if (!ent || !want.size) return out;
+  const max = Math.max(...want); let buf = "", i = 0;
+  for await (const ch of zipText(file, ent)) {
+    buf += ch; const end = buf.lastIndexOf("</si>"); if (end < 0) continue;
+    const part = buf.slice(0, end + 5); buf = buf.slice(end + 5);
+    for (const m of part.matchAll(/<si>([\s\S]*?)<\/si>/g)) {
+      if (want.has(i)) out.set(i, xUnesc([...m[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(y => y[1]).join("")));
+      if (++i > max) return out;
+    }
+  }
+  return out;
+}
+async function xlsxSheet(file, dir, name) { // the named sheet, else the first one (what pandas reads by default)
+  const wb = await zipWhole(file, dir, "xl/workbook.xml"), rels = await zipWhole(file, dir, "xl/_rels/workbook.xml.rels");
+  const sheets = [...wb.matchAll(/<sheet\b[^>]*?name="([^"]*)"[^>]*?r:id="([^"]*)"/g)].map(m => ({ name: xUnesc(m[1]), id: m[2] }));
+  const s = name ? sheets.find(x => x.name === name) : sheets[0]; if (!s) return { sheets, ent: null };
+  const tg = (rels.match(new RegExp(`<Relationship\\b[^>]*Id="${s.id}"[^>]*Target="([^"]*)"`)) || rels.match(new RegExp(`<Relationship\\b[^>]*Target="([^"]*)"[^>]*Id="${s.id}"`)) || [])[1] || "";
+  const path = tg.startsWith("/") ? tg.slice(1) : "xl/" + tg.replace(/^\.\//, "");
+  return { sheets, name: s.name, ent: dir.get(path) };
+}
+const rfHdr = s => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+const rfLevel = items => items.some(i => i[0] === "fail") ? "fail" : items.some(i => i[0] === "warn") ? "warn" : "pass";
+async function rfCheckFile(id, file) {
+  const rule = (META.rfreq || {})[id] || {}, items = [], res = { items };
+  const fail = m => items.push(["fail", m]), warn = m => items.push(["warn", m]), ok = m => items.push(["pass", m]);
+  let dir; try { dir = await zipDir(file); } catch (e) { fail(e.message); return res; }
+  const sh = await xlsxSheet(file, dir, rule.sheet);
+  if (!sh.ent) { fail(rule.sheet ? `There's no sheet called "${rule.sheet}" (found: ${sh.sheets.map(s => s.name).join(", ") || "none"}).` : "The workbook has no sheets."); return res; }
+  // the top rows, plus (for the location file) every row's location and class group IDs
+  const hr = rule.row || 1, top = [], meta = {}, ids = rule.ids && Array.isArray(rule.ids) ? rule.ids : null;
+  const idSets = ids ? ids.map(() => new Map()) : null; let last = 0, dataRows = 0;
+  const idx0 = new Map(); // index files: every ID in column A
+  for await (const row of xlsxRows(file, sh.ent, meta)) {
+    last = row.r;
+    if (row.r <= hr) { top[row.r - 1] = row.c; continue; }
+    if (row.c.some(Boolean)) dataRows++;
+    if (rule.ids === 0) { const x = row.c[0]; if (x) idx0.set(x.t === "s" ? "s" + x.v : String(x.v), x); continue; }
+    if (dataRows >= 5) break;
+  }
+  // resolve the shared strings the heading row and the IDs use
+  const want = new Set();
+  top.forEach(r => (r || []).forEach(x => x && x.t === "s" && want.add(x.v)));
+  idx0.forEach(x => x.t === "s" && want.add(x.v));
+  const SS = await xlsxStrings(file, dir, want), txt = x => !x ? "" : x.t === "s" ? (SS.get(x.v) ?? "") : String(x.v);
+  const head = (top[hr - 1] || []).map(txt), headN = head.map(rfHdr);
+  res.rows = Math.max(last, meta.dimRows || 0) - hr;
+  if (rule.ids === 0) res.rows = last - hr;
+  // headings
+  if (rule.cols) {
+    const has = rule.prefix ? (h => { const k = h.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, rule.prefix); return head.some(x => String(x).toLowerCase().replace(/[^a-z0-9]/g, "").startsWith(k)); })
+      : (h => h.split("|").some(a => head.includes(a)));
+    const near = h => h.split("|").map(a => { const i = headN.indexOf(rfHdr(a)); return i >= 0 ? head[i] : null; }).find(Boolean);
+    const miss = rule.cols.filter(h => !has(h));
+    if (miss.length) {
+      // the same headings on another row means the rows above the data have moved
+      const other = top.findIndex((r, i) => i !== hr - 1 && r && miss.every(h => h.split("|").some(a => (r || []).map(txt).includes(a))));
+      if (other >= 0) fail(`The headings are on row ${other + 1}; the build reads them from row ${hr}. Use the export layout from the template.`);
+      else {
+        const close = miss.map(h => [h, near(h)]).filter(([, n]) => n);
+        close.forEach(([h, n]) => fail(`Heading "${n}" doesn't match "${h.split("|").join('" or "')}" exactly (spaces or capitals differ).`));
+        const gone = miss.filter(h => !near(h));
+        if (gone.length) fail(`Missing heading${gone.length > 1 ? "s" : ""} on row ${hr}: ${gone.map(h => h.split("|").join(" or ")).join(", ")}.`);
+      }
+    } else ok(`All ${rule.cols.length} headings found.`);
+  }
+  if (rule.min) { const n = Math.max(head.length, ...top.map(r => (r || []).length)); if (n < rule.min) fail(`Only ${n} columns; the build reads the first ${rule.min} by position.`); else if (!rule.cols) ok(`${n} columns.`); }
+  if (!dataRows && !res.rows) fail(`No data under the headings on row ${hr}.`);
+  // ID columns (location file)
+  if (ids) {
+    const ci = ids.map(h => head.indexOf(h));
+    if (ci.some(i => i < 0)) return res;
+    // second pass over every row now the columns are known
+    for await (const row of xlsxRows(file, sh.ent)) {
+      if (row.r <= hr) continue;
+      ci.forEach((c, k) => { const x = row.c[c], d = row.c[c + 1]; if (x) { const key = x.t === "s" ? "s" + x.v : String(x.v); if (!idSets[k].has(key)) idSets[k].set(key, [x, d]); } });
+      if (row.r % 25000 === 0) rfSetBar(id, 0, `Checking IDs… ${nf0.format(row.r)} rows`);
+      last = row.r;
+    }
+    res.rows = last - hr;
+    const want2 = new Set(); idSets.forEach(m => m.forEach(([x, d]) => { if (x.t === "s") want2.add(x.v); if (d && d.t === "s") want2.add(d.v); }));
+    const SS2 = await xlsxStrings(file, dir, want2), t2 = x => !x ? "" : x.t === "s" ? (SS2.get(x.v) ?? "") : String(x.v);
+    res.ids = ids.map((h, k) => [...idSets[k].values()].map(([x, d]) => [Math.round(+t2(x)), t2(d)]).filter(([n]) => Number.isFinite(n)));
+  }
+  if (rule.ids === 0) {
+    const want3 = new Set([...idx0.values()].filter(x => x.t === "s").map(x => x.v)), SS3 = await xlsxStrings(file, dir, want3);
+    res.index = new Set([...idx0.values()].map(x => Math.round(+(x.t === "s" ? SS3.get(x.v) : x.v))).filter(Number.isFinite));
+  }
+  return res;
+}
+// checks that look across files: the week, row counts against the last upload, duplicates and index coverage
+function rfCross() {
+  const S = RF.status || { current: {}, files: {} }, out = {};
+  const add = (id, l, m) => (out[id] = out[id] || []).push([l, m]);
+  const picks = Object.entries(RF.picks);
+  for (const [id, f] of picks) {
+    const c = RF.checks[id]; if (!c || c.pending) continue;
+    const prev = (S.current || {})[id], spec = (S.files || {})[id] || {};
+    // a week number in the file name that isn't the week picked
+    const wm = f.name.match(/\b(?:wk|week)[\s_-]*0?(\d{1,2})\b/i);
+    if (spec.weekly && wm && +wm[1] !== RF.week) add(id, "warn", `The file name says week ${+wm[1]}, but the rebuild is for week ${RF.week}.`);
+    // the same file in two places
+    const dup = picks.find(([j, g]) => j !== id && g.size === f.size && g.lastModified === f.lastModified && g.name === f.name);
+    if (dup) add(id, "fail", `This is the same file as the one dropped for ${S.files[dup[0]] ? S.files[dup[0]].name : dup[0]}.`);
+    // rows (or, before row counts were kept, file size) against the last upload
+    if (spec.weekly && prev) {
+      const ratio = prev.rows && c.rows ? c.rows / prev.rows : f.size / (prev.size || f.size), what = prev.rows && c.rows ? `${nf0.format(c.rows)} rows vs ${nf0.format(prev.rows)}` : `${rfSize(f.size)} vs ${rfSize(prev.size)}`;
+      if (ratio < 0.7 || ratio > 1.4) add(id, "warn", `${ratio < 1 ? "Much smaller" : "Much bigger"} than last time (${what}). Check the export's filters and dates.`);
+      else if (c.rows) add(id, "pass", `${nf0.format(c.rows)} rows${prev.rows ? `, in line with last time (${nf0.format(prev.rows)})` : ""}.`);
+    } else if (c.rows) add(id, "pass", `${nf0.format(c.rows)} rows.`);
+  }
+  // weekly files saved days apart are likely from different weeks
+  const wk = picks.filter(([id]) => (S.files[id] || {}).weekly && RF.checks[id] && !RF.checks[id].pending);
+  if (wk.length > 1) {
+    const newest = Math.max(...wk.map(([, f]) => f.lastModified));
+    for (const [id, f] of wk) if (newest - f.lastModified > 4 * 864e5) add(id, "warn", `Saved ${Math.round((newest - f.lastModified) / 864e5)} days before the other weekly files. Is it last week's?`);
+  }
+  // index coverage: location and class group IDs in the location file that the indexes don't map
+  const L = RF.checks.location;
+  if (L && L.ids) {
+    const cgIx = RF.checks.class_index && RF.checks.class_index.index || new Set(CGS.filter(c => c.tpc !== "Unmapped").map(c => c.id));
+    const stIx = RF.checks.store_index && RF.checks.store_index.index || new Set(LOCS.filter(l => l.type !== "Unmapped").map(l => l.id));
+    for (const [k, ix, nm, what] of [[1, cgIx, "Class Group Index", "class group"], [0, stIx, "Store Index", "location"]]) {
+      const miss = L.ids[k].filter(([n]) => !ix.has(n));
+      if (miss.length) add("location", "warn", `${miss.length} ${what}${miss.length > 1 ? "s" : ""} not in the ${nm}, so ${miss.length > 1 ? "they" : "it"} will show as Unmapped: ${miss.slice(0, 5).map(([n, d]) => `${n}${d ? " " + d : ""}`).join(", ")}${miss.length > 5 ? ` and ${miss.length - 5} more` : ""}.`);
+      else add("location", "pass", `Every ${what} is in the ${nm}.`);
+    }
+  }
+  // a new index that drops IDs the live data uses
+  for (const [id, live, nm] of [["class_index", CGS.filter(c => c.tpc !== "Unmapped"), "class group"], ["store_index", LOCS.filter(l => l.type !== "Unmapped"), "location"]]) {
+    const c = RF.checks[id]; if (!c || !c.index || L && L.ids) continue;
+    const miss = live.filter(x => !c.index.has(x.id));
+    if (miss.length) add(id, "warn", `${miss.length} ${nm}${miss.length > 1 ? "s" : ""} mapped now ${miss.length > 1 ? "are" : "is"} missing from this file: ${miss.slice(0, 5).map(x => `${x.id} ${x.desc || x.name || ""}`.trim()).join(", ")}${miss.length > 5 ? ` and ${miss.length - 5} more` : ""}.`);
+  }
+  return out;
+}
+function rfChecksHtml(id, cross) {
+  const c = RF.checks[id]; if (!c) return "";
+  if (c.pending) return `<ul class="rf-chk"><li class="pend"><span aria-hidden="true">…</span> Checking the file</li></ul>`;
+  const items = [...c.items, ...(cross[id] || [])], ic = { pass: "✓", warn: "!", fail: "✕" }, lb = { pass: "Pass", warn: "Warning", fail: "Fail" };
+  return `<ul class="rf-chk">${items.map(([l, m]) => `<li class="${l}"><span class="ic" aria-hidden="true">${ic[l]}</span><span class="sr">${lb[l]}: </span>${esc(m)}</li>`).join("")}</ul>`;
+}
+function rfRunCheck(id, file) {
+  const tok = {}; RF.checks[id] = { pending: true, tok };
+  rfCheckFile(id, file).then(r => r, e => ({ items: [["warn", `Couldn't check this file in the browser (${e.message}). The build will still try it.`]] }))
+    .then(r => { if (RF.checks[id] && RF.checks[id].tok === tok && RF.picks[id] === file) { RF.checks[id] = r; RF.msgs[id] = undefined; RF.prog[id] = 0; if (current && current.id === "refresh") renderPage(); } });
+}
 function renderRefresh(page, st, main) {
   $("#filters").innerHTML = "";
   if (!RF.status && !RF.loading && !RF.err) {
@@ -1115,17 +1316,24 @@ function renderRefresh(page, st, main) {
   const latest = id => { const c = cur[id], l = live.files[id];
     return l && !(c && c.uploaded > live.built) ? { name: files[id].name, size: l, when: live.built, live: true } : c ? { name: c.name, size: c.size, when: c.uploaded } : null; };
   const dlIds = Object.keys(files).filter(i => !files[i].weekly && latest(i));
+  const cross = rfCross(), lv = id => RF.checks[id] && !RF.checks[id].pending ? rfLevel([...RF.checks[id].items, ...(cross[id] || [])]) : null;
   const card = (id, f) => { const c = cur[id], p = RF.picks[id], m = RF.msgs[id], L = f.weekly ? null : latest(id);
     return `<div class="rf-card"><h4><span>${esc(f.name)}</span>${f.weekly ? `<span class="chip med">Weekly</span>` : `<span class="chip">Index${f.optional ? ", optional" : ""}</span>`}</h4>
       <div class="rf-cur">${L ? `Current: ${esc(L.name)} · ${rfSize(L.size)} · ${L.live ? "used by the live build of" : "uploaded"} ${esc(rfWhen(L.when))}` : c ? `Current: ${esc(c.name)} · ${rfSize(c.size)} · uploaded ${esc(rfWhen(c.uploaded))}` : "Not uploaded yet"}</div>
       <label class="rf-drop${p ? " picked" : ""}" data-rfdrop="${id}"><input type="file" accept=".xlsx" data-rfin="${id}" ${RF.busy ? "disabled" : ""}>${p ? `${esc(p.name)} · ${rfSize(p.size)}` : "Drop the file here or click to choose"}</label>
       <div class="rf-bar" data-rfbar="${id}"><i style="width:${Math.round((RF.prog[id] || 0) * 100)}%"></i></div>
-      <div class="rf-st ${m ? m[1] : ""}" data-rfmsg="${id}">${m ? esc(m[0]) : ""}</div>
+      <div class="rf-st ${m ? m[1] : ""}" data-rfmsg="${id}">${m ? esc(m[0]) : ""}</div>${p ? rfChecksHtml(id, cross) : ""}
       ${L ? `<button class="btn" data-rfdl="${id}" title="Download the latest version to edit and upload again">Download latest</button>` : ""}
       ${f.weekly && RF_TEMPLATES[id] ? `<button class="btn" data-rftpl="${id}" title="The exact sheet name, rows and headings this file must have">Download template</button>` : ""}</div>`; };
   const ids = Object.keys(files), weekly = ids.filter(i => files[i].weekly), index = ids.filter(i => !files[i].weekly);
   const stale = weekly.filter(i => !RF.picks[i]).map(i => files[i].name);
   const n = Object.keys(RF.picks).length;
+  const pend = Object.keys(RF.picks).filter(i => !RF.checks[i] || RF.checks[i].pending), bad = Object.keys(RF.picks).filter(i => lv(i) === "fail");
+  const warns = Object.keys(RF.picks).filter(i => lv(i) === "warn"), blocked = pend.length > 0 || bad.length > 0;
+  const chkLine = !n ? "" : pend.length ? `<div class="rf-st">Checking ${pend.length} file${pend.length > 1 ? "s" : ""} before upload…</div>`
+    : bad.length ? `<div class="rf-st neg">✕ ${esc(bad.map(i => files[i].name).join(", "))} failed the checks, so the rebuild is blocked. Fix the file${bad.length > 1 ? "s" : ""} and drop ${bad.length > 1 ? "them" : "it"} again.</div>`
+    : warns.length ? `<div class="rf-st warn">! Checks passed with warnings on ${esc(warns.map(i => files[i].name).join(", "))}. You can still rebuild.</div>`
+    : `<div class="rf-st pos">✓ All ${n} file${n > 1 ? "s" : ""} passed the checks.</div>`;
   const outs = Object.entries(outputs).map(([id, nm]) => `<button class="btn" data-rfdl="${id}">${esc(nm)}</button>`).join(" ");
   main.innerHTML = head + `<section class="card">
     <div class="toolbar"><h2>Weekly files</h2><span class="note">These change every week.</span></div><div class="rf-grid">${weekly.map(i => card(i, files[i])).join("")}</div>
@@ -1137,7 +1345,8 @@ function renderRefresh(page, st, main) {
         <select id="rfWeek" aria-label="Week of season" ${RF.busy ? "disabled" : ""}>${weeks.map(w => `<option value="${w}" ${w === RF.week ? "selected" : ""}>Week ${w}</option>`).join("")}</select>
         <span class="note">Live now: ${esc(periodLabel() || "not set")}${RF.status.committed ? ` · last refresh ${esc(rfWhen(RF.status.committed))}` : ""}</span></div>
       ${stale.length && n ? `<div class="rf-st warn">Not replaced, so last week's version will be used: ${esc(stale.join(", "))}.</div>` : ""}
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="rfGo" ${RF.busy ? "disabled" : ""}>${n ? `Upload ${n} file${n > 1 ? "s" : ""} and rebuild` : "Rebuild with the current files"} for ${esc(RF.season)} week ${RF.week}</button>
+      ${chkLine}
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="rfGo" ${RF.busy || blocked ? "disabled" : ""}>${n ? `Upload ${n} file${n > 1 ? "s" : ""} and rebuild` : "Rebuild with the current files"} for ${esc(RF.season)} week ${RF.week}</button>
         ${RF.phase === "live" ? `<button class="btn" id="rfReload">Reload the dashboard</button>` : ""}</div>
       <div class="rf-bar big" data-rfbar="all"><i style="width:${Math.round((RF.prog.all || 0) * 100)}%"></i></div>
       <div class="rf-st ${RF.msgs.all ? RF.msgs.all[1] : ""}" data-rfmsg="all">${RF.msgs.all ? esc(RF.msgs.all[0]) : ""}</div>
@@ -1145,7 +1354,7 @@ function renderRefresh(page, st, main) {
   const pick = (id, file) => {
     if (!file) return;
     if (!/\.xlsx$/i.test(file.name)) { rfSetBar(id, 0, "That isn't an .xlsx file.", "neg"); return; }
-    RF.picks[id] = file; RF.prog[id] = 0;
+    RF.picks[id] = file; RF.prog[id] = 0; rfRunCheck(id, file);
     RF.msgs[id] = rfNorm(file.name) === rfNorm(files[id].name) ? ["Ready to upload", ""] : [`Ready. Check this is the right file: expected ${files[id].name}.`, "warn"];
     renderPage();
   };
@@ -1192,12 +1401,12 @@ async function rfRun() {
         rfSetBar(id, (i + 1) / parts, `Uploading ${Math.round((i + 1) / parts * 100)}%`);
         rfSetBar("all", 0.5 * done / total, `Uploading ${rfSize(done)} of ${rfSize(total)}`);
       }
-      sent[id] = { v, parts, size: file.size, name: file.name };
+      sent[id] = { v, parts, size: file.size, name: file.name, ...(RF.checks[id] && RF.checks[id].rows > 0 ? { rows: RF.checks[id].rows } : {}) };
       rfSetBar(id, 1, "Uploaded", "pos");
     }
     rfSetBar("all", 0.5, "Saving and starting the rebuild…");
     const r = await (await rfApi("commit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ season: RF.season, week: "Week " + RF.week, files: sent }) })).json();
-    RF.picks = {}; RF.status = null; RF.err = "";
+    RF.picks = {}; RF.checks = {}; RF.status = null; RF.err = "";
     if (!r.built) { RF.busy = false; RF.phase = ""; rfSetBar("all", 1, "Files saved, but the automatic rebuild isn't switched on yet, so ask Claude to rebuild.", "warn"); renderPage(); return; }
     RF.phase = "build"; const t0 = Date.now(), EST = 4 * 60 * 1000;
     rfSetBar("all", 0.5, "Rebuilding the dashboard. This usually takes 3 to 5 minutes; you can keep using this page.");

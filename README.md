@@ -122,6 +122,22 @@ The live site rebuilds itself from the dashboard's **Data refresh** page (passwo
 - The build runs `netlify/plugins/refresh-data` (pulls the files into `.refresh-data/`), then
   `dashboard/netlify_build.py`, which publishes the encrypted page to `site/`. It refuses to publish
   without `DASHBOARD_PASSWORD`.
+- **Upload checks.** Each dropped file is read in the browser before anything uploads, using the rules the build
+  publishes (`upload_rules()` in `build_dashboard.py`). The page streams the zip and reads only what it needs.
+  - **Fail, which blocks the rebuild:**
+    - The file isn't a readable .xlsx.
+    - A sheet the build reads by name is missing.
+    - A heading read by name is missing, or differs only by spaces or capitals.
+    - The headings are on the wrong row.
+    - There are too few columns for a file read by position.
+    - There is no data.
+    - The same file was dropped in two places.
+  - **Warning, which doesn't block:**
+    - The row count is far from the last upload. Before row counts were stored, the file size is compared instead.
+    - The file name's week isn't the week picked.
+    - A weekly file was saved days before the others.
+    - Location or class group IDs in the location file aren't in the Store or Class Group Index.
+    - A new index drops IDs that are mapped now.
 - Index files can be downloaded from the page, edited and uploaded again. The MFP and aged health class
   group bridges from each build are downloadable too.
 

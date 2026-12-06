@@ -262,10 +262,13 @@ test("Swing report: BTA sales risk at the STD run rate", async () => {
   assert.ok(g.some(x => x.startsWith("BTA sales risk at STD run rate")), g.join("|"));
   const h = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
   for (const x of ["BTA at STD rate", "Risk $ vs TY", "Risk % vs TY"]) assert.ok(h.includes(x), x);
-  // the swing by quarter (current quarter to year end, like for like) sits at the end, after the swing and the BTA risk
+  // the swing by quarter (quarters not yet started, like for like) sits at the end, after the swing and the BTA risk
   const q0 = g.findIndex(x => /^Qtr \d/.test(x));
   assert.ok(q0 > g.findIndex(x => x.startsWith("BTA sales risk")) && q0 > g.indexOf("Swing"), g.join("|"));
-  assert.ok(g.slice(q0).every(x => /^Qtr \d/.test(x)) && g.slice(q0).length >= 2, g.join("|"));
+  assert.ok(g.slice(q0).every(x => /^Qtr \d/.test(x)) && g.slice(q0).length >= 1, g.join("|"));
+  // a quarter that has started is left out (BTA covers it): every quarter shown starts after the as-at week
+  const asAt = +(await mainText()).match(/As at \S+ wk (\d+)/)[1];
+  for (const x of g.slice(q0)) assert.ok(+x.match(/wks? (\d+)/)[1] > asAt, `${x} vs wk ${asAt}`);
   assert.ok(h.filter(x => x === "Swing vs STD").length === g.slice(q0).length, "one swing column per quarter");
   const k = await page.$$eval(".kpis .kpi .k", t => t.map(x => x.textContent));
   assert.ok(k.includes("BTA at STD run rate") && k.includes("BTA sales risk"), k.join("|"));
@@ -282,6 +285,14 @@ test("Forward look: projected cover against a target band, with flags, export an
   assert.deepEqual(fh.slice(fh.indexOf("Planned sales"), fh.indexOf("Planned sales") + 3), ["Planned sales", "Sales at trend", "Planned intake"]);
   assert.ok(fh.includes("Cover ex in transit") && fh.includes("Cover incl. in transit"), fh.join("|"));
   assert.doesNotMatch(txt, /NaN|undefined|Infinity/);
+  // the trend window matches the look-ahead; cover is on the next 13 weeks; rows with no forward sales are left out
+  assert.ok(fh.includes("L6 trend vs LY"), fh.join("|"));
+  assert.match(txt, /following 13 weeks/);
+  const ip = fh.indexOf("Planned sales"), noFwd = await page.$$eval("#main tbody tr:not(.total)", (trs, i) => trs.filter(tr => {
+    const td = tr.querySelectorAll("td"), z = x => !x || /^[–0$.,\s-]*$/.test(x.textContent.trim());
+    return z(td[i]) && z(td[i + 1]);
+  }).length, ip);
+  assert.equal(noFwd, 0);
   const flags = await page.$$eval("#main tbody td.txt", t => t.map(x => x.textContent).filter(s => /In band|Below band|Overstocked|Stock-out/.test(s)));
   assert.ok(flags.length > 3, flags.join(","));
   // a tighter band flags more rows; 4 weeks shortens the horizon
@@ -292,6 +303,7 @@ test("Forward look: projected cover against a target band, with flags, export an
   assert.ok(await count() >= before);
   await page.click('[data-fwdh="4"]'); await page.waitForTimeout(300);
   assert.match(await mainText(), /next 4 weeks/);
+  assert.ok((await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()))).includes("L4 trend vs LY"));
   const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
   assert.ok(isXlsx(readFileSync(await d.path())));
   await page.click('[data-fwdh="6"]'); await page.fill("#fwdLo", "6"); await page.dispatchEvent("#fwdLo", "change"); await page.waitForTimeout(300);
@@ -347,6 +359,11 @@ test("executive email builds with sections in the agreed order", async () => {
   const imgs = await page.$$eval(".modal .mbody img", is => is.length);
   const txt = await page.$eval(".modal .mbody", m => m.innerText);
   assert.ok(imgs >= 6, `only ${imgs} images`);
+  // at total level the topline is one Sales and GP table (TY, variance to LY, CP and budget); no weekly chart
+  const topImgs = () => page.$$eval('.modal .mbody img[alt="Topline performance to forecast"]', is => is.length);
+  assert.equal(await topImgs(), 1);
+  assert.match(txt, /By merchandise mix: National Brands .+ to CP, .+ to budget/);
+  assert.doesNotMatch(txt, /week by week|by region \(week\)/);
   const order = ["Topline performance", "Top 10 brands", "Top 10 product types", "ASR", "Locations", "Aged inventory"].map(s => txt.indexOf(s));
   assert.ok(order.every(i => i >= 0), "a section is missing: " + order);
   assert.deepEqual([...order].sort((a, b) => a - b), order, "sections out of order");
@@ -388,6 +405,15 @@ test("Remit from the Class Group Index: a filter, and a Rows by view on Merchand
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
   assert.ok(!(await page.$$eval("#main h2", h => h.map(x => x.textContent))).includes("Remit performance"));
   assert.ok(await page.$('.fbtn[data-f="remit"]'), "Remit is a merchandise filter on the summary");
+  // remit performance in the headlines and the email: vs LY, and vs forecast or budget per the toggle
+  const hl = () => page.$$eval(".hl li", l => l.map(x => x.textContent).find(t => t.startsWith("Remit performance")) || "");
+  assert.match(await hl(), /^Remit performance this week: .+ to LY and [-+\d.%]+ to forecast \(STD .+ to forecast\)/);
+  await page.click('[data-svs="bd"]'); await page.waitForTimeout(400);
+  assert.match(await hl(), /to budget/); assert.doesNotMatch(await hl(), /to forecast/);
+  await page.click("#email"); await page.waitForSelector(".modal .mbody img");
+  assert.match(await page.$eval(".modal .mbody", m => m.innerText), /Remit performance this week: .+ to budget/);
+  await page.click("#emClose");
+  await page.click('[data-svs="cp"]'); await page.waitForTimeout(400);
   assert.deepEqual(errors, []);
 });
 
@@ -400,6 +426,7 @@ test("executive email drills to class groups when one category is selected", asy
   await page.click("#email"); await page.waitForSelector(".modal .mbody img");
   const txt = await page.$eval(".modal .mbody", m => m.innerText);
   assert.ok(txt.includes(`Topline: ${cat} total`), "topline is for the one category");
+  assert.equal(await page.$$eval('.modal .mbody img[alt="Topline performance to forecast"]', is => is.length), 2, "one category keeps both tables");
   assert.doesNotMatch(txt, /All (categories|TPCs)/);
   assert.doesNotMatch(txt, /\bNaN\b|undefined/);
   await page.click("#emClose");

@@ -330,7 +330,17 @@ test("Remit from the Class Group Index: a filter, and a Rows by view on Merchand
     await page.click('[data-view]'); await page.waitForTimeout(200);
   }
   await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400);
-  assert.ok(await page.$('#main [data-sort="remit"], #main th[data-c="remit"]') || (await page.content()).includes(">Remit<"), "Top styles has a Remit column");
+  // Top styles: Supplier in place of Remit, Supplier colour before Colour, unit cost and current RRP after SOH units
+  { const h = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
+    assert.ok(!h.includes("Remit") && h.includes("Supplier"), h.join("|"));
+    assert.equal(h.indexOf("Supplier colour") + 1, h.indexOf("Colour"));
+    assert.deepEqual(h.slice(h.indexOf("SOH units"), h.indexOf("SOH units") + 3), ["SOH units", "Unit Cost $", "Current RRP $"]);
+    const r = await page.$$eval("#main tbody tr:not(.total)", (trs, ix) => { const tr = trs.find(t => t.cells[ix[0]].textContent !== "0"); return ix.map(i => tr.cells[i].textContent); },
+      ["SOH cost", "SOH $", "SOH units", "Unit Cost $", "Current RRP $"].map(x => h.indexOf(x) + 0));
+    const n = s => +s.replace(/[$,]/g, "");
+    // cells: shown in $000 or $, so check the ratio to the units rather than exact cents
+    assert.match(r[3], /^\$[\d,]+\.\d\d$/); assert.match(r[4], /^\$[\d,]+\.\d\d$/);
+    assert.ok(n(r[4]) > n(r[3]), "retail above cost"); }
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
   assert.ok(!(await page.$$eval("#main h2", h => h.map(x => x.textContent))).includes("Remit performance"));
   assert.ok(await page.$('.fbtn[data-f="remit"]'), "Remit is a merchandise filter on the summary");

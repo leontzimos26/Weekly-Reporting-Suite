@@ -46,6 +46,9 @@ table.wssi tr.cur td { border-bottom: 2px solid var(--accent) }
 table.wssi tr.wsum td { font-style: italic; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line) }
 table.t.fc td, table.t.fc th { white-space: nowrap }
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 16px; padding: 8px 16px }
+.charts.boxed { gap: 12px; padding: 12px 16px }
+.charts.boxed .chart { border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 8px; padding: 10px 12px 8px; background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,.06) }
+.charts.boxed .chart figcaption { font-size: 13px; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--line) }
 .chart { margin: 0; min-width: 0 } .chart figcaption { font-size: 12.5px; font-weight: 600; margin-bottom: 4px }
 .chart svg { width: 100%; height: auto; display: block }
 .chart .cv { font: 600 11.5px var(--font-data); fill: var(--ink) } .chart .cl { font: 11.5px var(--font); fill: var(--muted) }
@@ -867,7 +870,8 @@ const ASR_K = ["sohr", "sohu", "sit", "soa", "soo", "s13", "f13", "skuloc", "oos
 const asrZero = () => Object.fromEntries(ASR_K.map(k => [k, 0]));
 const asrOos = a => div(a.oos, a.skuloc);
 const asrWc = a => div(a.sohu, a.f13 / 13);
-const asrPipe = a => a.sit + a.soa + a.soo;
+// inbound = in transit + allocated; stock on order (SOO) is left out of the ASR tabs
+const asrPipe = a => a.sit + a.soa;
 // per style: weekly STD run rate from the style data (HTD units / weeks elapsed)
 function asrStdRate(code) {
   if (!ASR.weeks) return null;
@@ -951,7 +955,7 @@ function asrTable(title, rows, firstLabel, extra = []) {
     { label: "Fcst vs sales", f: a => varp(a.f13, a.s13), t: "pct", c: 1 },
     { label: "Sku/loc", f: a => a.skuloc, t: "int" }, { label: "OOS", f: a => a.oos, t: "int" }, { label: "OOS %", f: asrOos, t: "pct", c: -1, flag: v => v >= 0.1 },
     { label: "SOH units", f: a => a.sohu, t: "int" }, { label: "SOH $", f: a => a.sohr, t: "$" }, { label: "Weeks cover", f: asrWc, t: "wc" },
-    { label: "SIT", f: a => a.sit, t: "int" }, { label: "SOA", f: a => a.soa, t: "int" }, { label: "SOO", f: a => a.soo, t: "int" },
+    { label: "SIT", f: a => a.sit, t: "int" }, { label: "SOA", f: a => a.soa, t: "int" },
     { label: "Cover incl. inbound", f: a => div(a.sohu + asrPipe(a), a.f13 / 13), t: "wc" },
   ];
   const cell = (c, r) => { const v = c.f(r.a, r); const txt = c.t === "wc" ? wcTxt(v) : c.t === "txt" ? esc(v) : fmt(v, c.t);
@@ -990,9 +994,9 @@ function renderAsr(page, st, main) {
     tile("Out of stock", fmt(oos, "pct"), `${nf0.format(T.oos)} of ${nf0.format(T.skuloc)} sku/locs`),
     tile("Weeks cover", wcTxt(wc), `on forecast; ${wcTxt(div(T.sohu + asrPipe(T), T.f13 / 13))} incl. inbound`),
     tile("SOH", fmtBig(T.sohr, "$"), `${fmtBig(T.sohu)} units at retail`),
-    tile("Inbound", fmtBig(asrPipe(T)), `units: ${fmtBig(T.sit)} in transit · ${fmtBig(T.soa)} allocated · ${fmtBig(T.soo)} on order`),
+    tile("Inbound", fmtBig(asrPipe(T)), `units: ${fmtBig(T.sit)} in transit · ${fmtBig(T.soa)} allocated`),
   ].join("")}</section>`;
-  const charts = `<div class="charts">${barSvg("Out of stock % by quintile", Q.map(r => ({ label: r.label, v: asrOos(r.a), tip: `${nf0.format(r.a.oos)} of ${nf0.format(r.a.skuloc)} sku/locs` })), v => fmt(v, "pct"), { ref: oos, refLabel: "total " + fmt(oos, "pct") })}
+  const charts = `<div class="charts boxed">${barSvg("Out of stock % by quintile", Q.map(r => ({ label: r.label, v: asrOos(r.a), tip: `${nf0.format(r.a.oos)} of ${nf0.format(r.a.skuloc)} sku/locs` })), v => fmt(v, "pct"), { ref: oos, refLabel: "total " + fmt(oos, "pct") })}
     ${barSvg("Weeks cover by quintile (SOH ÷ weekly forecast)", Q.map(r => ({ label: r.label, v: asrWc(r.a), tip: `${nf0.format(r.a.sohu)} units on hand` })), wcTxt, { ref: wc, refLabel: "total " + wcTxt(wc) })}
     ${barSvg("Share of last 13 wks sales by quintile", Q.map(r => ({ label: r.label, v: div(r.a.s13, Q.reduce((x, q) => x + q.a.s13, 0)) })), v => fmt(v, "pct"))}</div>`;
   const qt = asrTable("By quintile", Q.map(r => ({ label: r.label, a: r.a, n: r.styles.size })), "Quintile", [{ label: "Styles", f: (a, r) => r ? r.n : null, t: "int" }]);
@@ -1752,8 +1756,9 @@ const STYLE_COLS = [
   { grp: "Style", id: "brand", label: "Brand", f: r => BRANDS[r.brand], t: "txt", txt: 1 },
   { grp: "Style", id: "pt", label: "Product type", f: r => PTS[r.pt], t: "txt", txt: 1 },
   { grp: "Style", id: "cg", label: "Class group", f: r => CGS[r.cg].desc, t: "txt", txt: 1 },
-  ...(REMIT_ON ? [{ grp: "Style", id: "remit", label: "Remit", f: r => remitOf(r.cg), t: "txt", txt: 1 }] : []),
+  { grp: "Style", id: "sup", label: "Supplier", f: r => S.suppliers ? S.suppliers[r.sup] : "", t: "txt", txt: 1 },
   { grp: "Style", id: "colour", label: "NCV colour", f: r => COLOURS[r.colour], t: "sw", txt: 1 },
+  { grp: "Style", id: "scol", label: "Supplier colour", f: r => supplierColour(r), t: "txt", txt: 1 },
   { grp: "Style", id: "pcol", label: "Colour", f: r => S.pcols[r.pcol], t: "txt", txt: 1 },
   { grp: "Sales units", id: "su", label: "TY", f: r => sg(r, "su"), t: "int" },
   { grp: "Sales units", id: "st", label: "Sell-thru", f: r => div(sg(r, "wsu"), sg(r, "wsu") + r.a.wsohu), t: "pct" },
@@ -1764,6 +1769,9 @@ const STYLE_COLS = [
   { grp: "Stock on hand", id: "wac", label: "SOH cost", f: r => r.a.wac, t: "$" },
   { grp: "Stock on hand", id: "sohr", label: "SOH $", f: r => r.a.sohr, t: "$" },
   { grp: "Stock on hand", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
+  // current average prices of the stock on hand: cost (SOH cost / SOH units) and retail inc GST (SOH $ / SOH units x 1.1)
+  { grp: "Stock on hand", id: "ucost", label: "Unit Cost $", f: r => r.a.sohu > 0 ? r.a.wac / r.a.sohu : null, t: "$2" },
+  { grp: "Stock on hand", id: "rrp", label: "Current RRP $", f: r => r.a.sohu > 0 ? r.a.sohr / r.a.sohu * GST : null, t: "$2" },
 ];
 const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr"];
 const STYLE_WS = { wsu: "su", wsuh: "suh", wsohu: "sohu" }; // wholesale-only copies for sell-through
@@ -1776,7 +1784,7 @@ function topStyles(st) {
   for (let i = 0; i < S.n; i++) {
     if (!(mc[S.cg[i]] && mb[S.brand[i]] && mp[S.pt[i]] && mco[S.colour[i]])) continue;
     const id = S.style[i]; let r = byStyle.get(id);
-    if (!r) { r = { style: id, desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], scol: S.scol ? S.scol[i] : 0, a: Object.fromEntries([...STYLE_MET, ...Object.keys(STYLE_WS)].map(k => [k, 0])) }; byStyle.set(id, r); }
+    if (!r) { r = { style: id, desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], scol: S.scol ? S.scol[i] : 0, sup: S.supplier ? S.supplier[i] : 0, a: Object.fromEntries([...STYLE_MET, ...Object.keys(STYLE_WS)].map(k => [k, 0])) }; byStyle.set(id, r); }
     for (const k of STYLE_MET) r.a[k] += STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i];
     if (WS_CG[S.cg[i]]) for (const k in STYLE_WS) r.a[k] += S[STYLE_WS[k]][i];
   }

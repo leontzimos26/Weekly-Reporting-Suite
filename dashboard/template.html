@@ -2395,8 +2395,9 @@ function hbarUpdate() {
   bar.style.left = Math.max(0, r.left) + "px";
   bar.style.width = Math.max(0, Math.min(r.right, vw) - Math.max(0, r.left)) + "px";
   HBAR.inner.style.width = (best.scrollWidth - (best.clientWidth - bar.clientWidth)) + "px";
-  HBAR.target = best;
-  if (Math.abs(bar.scrollLeft - best.scrollLeft) > 1) bar.scrollLeft = best.scrollLeft;
+  // line the bar up when it picks up a table; after that the scroll listeners keep them in step
+  // (re-syncing here could undo a drag of the bar whose scroll event hasn't fired yet)
+  if (best !== HBAR.target) { HBAR.target = best; bar.scrollLeft = best.scrollLeft; }
 }
 const hbarQueue = () => { if (!HBAR.queued) { HBAR.queued = true; setTimeout(hbarUpdate, 16); } };
 function hbarInit() {

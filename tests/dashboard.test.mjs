@@ -257,6 +257,7 @@ test("a wide table's left-right scrollbar stays at the bottom of the window", as
   await p.goto(`file://${process.cwd()}/${OUT}/plain.html`);
   await p.waitForSelector("#tabs a", { timeout: 60000 });
   await p.click('#tabs a[href="#brand"]'); await p.waitForSelector(".tscroll table");
+  await p.waitForTimeout(1500); // let the tab finish rendering, which replaces the table
   // find a wide table whose bottom is below the window, and bring its top into view
   const ok = await p.evaluate(() => {
     const s = [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2);
@@ -268,8 +269,12 @@ test("a wide table's left-right scrollbar stays at the bottom of the window", as
   await p.mouse.wheel(0, 1); // a real scroll, as a person would make
   await p.waitForFunction(() => getComputedStyle(document.getElementById("hbar")).display === "block", null, { timeout: 5000 })
     .catch(async () => assert.fail("pinned bar not shown: " + await p.evaluate(() => { const s = [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2); const r = s.getBoundingClientRect(); return JSON.stringify({ top: r.top, bottom: r.bottom, vh: innerHeight, sw: s.scrollWidth, cw: s.clientWidth }); })));
-  await p.$eval("#hbar", b => { b.scrollLeft = 150; });
-  await p.waitForFunction(() => [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2).scrollLeft > 100, null, { timeout: 5000 })
+  await p.waitForFunction(() => {
+    const s = [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2);
+    if (s.scrollLeft > 100) return true;
+    document.getElementById("hbar").scrollLeft = 150; // drag the pinned bar (again, if a re-render reset it)
+    return false;
+  }, null, { timeout: 5000, polling: 250 })
     .catch(async () => assert.fail("scrolling the bar didn't scroll the table: " + await p.evaluate(() => { const b = document.getElementById("hbar"), s = [...document.querySelectorAll(".tscroll")].find(x => x.scrollWidth > x.clientWidth + 2); return JSON.stringify({ bar: [b.scrollLeft, b.scrollWidth, b.clientWidth], table: [s.scrollLeft, s.scrollWidth, s.clientWidth] }); })));
   // once the table's own scrollbar is on screen the floating one goes away
   await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));

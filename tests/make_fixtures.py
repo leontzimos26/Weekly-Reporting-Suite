@@ -185,6 +185,31 @@ def aged_health(cgs):
     return pd.DataFrame(rows + [tot] + body)
 
 
+OL_HEAD = ["Location ID", "Location DESC", "Class Group ID", "Class Group DESC", "Supplier ID", "Supplier DESC", "Brand ID", "Quintile SHORT_DESC",
+           "Sku Count", "Sku/Loc Count", "SKU Count LY", "Sku/Loc Count LY", "OOS Count", "OOS %", "OOS Count LY", "OOS % LY",
+           "13 Wk Avg Gross Sales (inc GST) $", "Sales Gross $ (inc GST)", "Sales Gross Un", "2nd GP $", "SOH $", "SOH Un", "SIT Un", "SOO Un", "SOA Un",
+           "SOH WAC $", "SOH WAC Margin %", "13 Wk Avg Gross Sales Un / Sku Loc", "Repl Avg SOH Un per SKU/Loc", "13 Wk Avg WksCover",
+           "Aged SOH Un (>=26Wks)", "Aged SOH Un (>= 26Wks) %", "Aged SOH Un (>=52Wks)", "Aged SOH Un (>= 52Wks) %",
+           "Aged SOH WAC $ (>=26Wks)", "Aged SOH WAC $ (>=26Wks) %", "Aged SOH WAC $ (>=52Wks)", "Aged SOH WAC $ (>=52Wks) %"]
+
+
+def oos_location(cgs, sts):
+    """MYER OOS LOCATION: location x class group x supplier x brand x quintile, TY and LY counts."""
+    rows = [OL_HEAD]
+    for st in sts:
+        for cg in cgs[:12]:
+            sup = 4500000 + cg["id"] % 7
+            for q in QUINTILES:
+                sk = R.randint(2, 20); sl = sk * R.randint(1, 3); sly = max(1, sl + R.randint(-3, 3))
+                oos = R.randint(0, max(1, sl // 6)); oly = R.randint(0, max(1, sly // 8)); soh = R.randint(0, 80)
+                r13 = round(R.uniform(0, 6), 4); wc = soh / (r13 * sk / 13) if r13 else 0
+                rows.append([st["id"], st["name"], cg["id"], cg["desc"], sup, f"Supplier {sup % 10}", BRANDS[cg["id"] % len(BRANDS)], q,
+                             sk, sl, sk, sly, oos, oos / sl, oly, oly / sly, R.uniform(50, 900), R.uniform(0, 900), R.randint(0, 20), R.uniform(0, 300),
+                             soh * R.uniform(30, 90), soh, R.randint(0, 5), R.randint(0, 5), R.randint(0, 5), soh * R.uniform(10, 40), 0.6,
+                             r13, soh / sk, wc, 0, 0, 0, 0, R.uniform(0, 200), 0, 0, 0])
+    return pd.DataFrame(rows)
+
+
 def asr_oos(styles, sts):
     head = ["Style", None, "Location", None, "Quintile", "Class Group", "SOH $", "SOH Un", "SIT Un", "SOA Un", "SOO Un",
             "Sales Gross Un Last 13 Wks", "Repl Fcst Un (Next 13 Wk)", "Sku/Loc Count", "OOS Count"]
@@ -258,6 +283,7 @@ def main(out):
     w(mfp_upload(cgs), "MFP Upload.xlsx", False)
     w(aged_health(cgs), "Aged Health.xlsx", False)
     w(asr_oos(styles, sts), "ASR OOS.xlsx", False)
+    w(oos_location(cgs, sts), "MYER OOS LOCATION.xlsx", False)
     w(promo(), "Promo.xlsx", True)
     customer_spend(cgs).to_excel(out / "Customer Spend Report.xlsx", index=False, sheet_name="Data CUBE DNCG_Brand_ProdType_")
     print("fixtures written to", out)

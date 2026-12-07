@@ -82,7 +82,7 @@ test("filters hold across tabs", async () => {
   await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(300);
   const tpc = await pick("tpc", 1), reg = await pick("region", 1);
   // a class group tab keeps the TPC and holds the store filter for later
-  await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(300);
+  await page.click('#tabs a[href="#aged-health"]'); await page.waitForTimeout(300);
   assert.equal(await val("tpc"), tpc); assert.equal(await val("region"), null);
   assert.match(await page.$eval("#filters .kept", e => e.textContent), /Region/);
   // the style page keeps the TPC too, plus its own MEBs / National Brand default
@@ -979,15 +979,32 @@ test("Category report and WSSI: six show toggles, variances to LY, Budget and CP
   assert.deepEqual(errors, []);
 });
 
-test("ASR style table: STD and SOH vs LY, this week's sales and ST %, inbound and forward cover", async () => {
+test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, TPC quintile mix), Style info, Alerts", async () => {
   await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(300);
-  await page.click('[data-asrv="styles"]'); await page.waitForTimeout(400);
-  const heads = await page.$$eval("table.asr thead tr.c", trs => trs.length ? [...trs[0].querySelectorAll("th")].map(t => t.textContent) : []);
-  assert.deepEqual(heads.slice(4, 16), ["Sales $", "Sales units", "ST %", "STD units", "STD units vs LY %", "STD rate / wk", "Fcst / wk", "OOS %", "SOH units", "SOH units vs LY %", "Inbound", "Forward cover"]);
-  for (const gone of ["Sales 13 wks", "L4W avg / wk", "Cover at sell rate", "Cover at fcst", "Pipeline"]) assert.ok(!heads.includes(gone), gone);
-  const txt = await page.$eval("#main", e => e.innerText);
-  assert.doesNotMatch(txt, /NaN|undefined|Infinity|[Pp]ipeline/);
+  assert.deepEqual(await page.$$eval("[data-asrv]", b => b.map(x => x.textContent)), ["Overview", "Style info", "Alerts"]);
+  await page.click('[data-asrv="overview"]'); await page.waitForTimeout(500);
+  const ov = await mainText();
+  for (const t of ["In stock", "Out of stock % by quintile, TY vs LY", "Out of stock % by region and quintile", "Share of last 13 weeks sales by quintile, by TPC", "By quintile", "Drill down", "By region", "By category", "By supplier", "By store"])
+    assert.ok(ov.toLowerCase().includes(t.toLowerCase()), t);
+  assert.match(ov, /\d+\.\d wks/, "weeks cover under the quintiles");
+  assert.ok((await page.$$("table.heat td.hm")).length >= 10, "heatmap cells");
+  assert.equal(await page.$$eval("figure.chart svg text.cl", t => t.filter(x => /Footwear|Intimate|Childrens|Menswear|Womens/.test(x.textContent)).length), 5, "one bar per TPC");
+  assert.doesNotMatch(ov, /NaN|undefined|Infinity/);
+  // style info: every style in the style data, with its ASR figures
+  await page.click('[data-asrv="styles"]'); await page.waitForFunction(() => !document.querySelector("#main .loading")); await page.waitForTimeout(500);
+  const heads = await page.$$eval("table.asr thead tr.c th", t => t.map(x => x.textContent));
+  assert.deepEqual(heads.slice(6, 19), ["Sales $", "Sales units", "ST %", "STD units", "STD units vs LY %", "STD rate / wk", "Fcst / wk", "OOS %", "SOH units", "SOH units vs LY %", "Inbound", "Forward cover", "Flag"]);
+  const n = await page.$eval("#main", m => +m.innerText.match(/([\d,]+) styles/)[1].replace(/,/g, ""));
+  assert.ok(n > 100, "all styles, not a top list");
+  await page.fill("#asrSq", "Style 1"); await page.waitForTimeout(700);
+  assert.ok((await page.$$eval("table.asr tbody tr", t => t.filter(x => x.cells.length > 1).map(x => x.cells[1].textContent))).every(x => /Style 1/.test(x)));
+  await page.fill("#asrSq", ""); await page.waitForTimeout(700);
+  assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
+  // alerts
+  await page.click('[data-asrv="alerts"]'); await page.waitForTimeout(500);
+  const al = await mainText();
+  for (const t of ["Out of stock alerts", "opportunities", "overages"]) assert.ok(al.toLowerCase().includes(t.toLowerCase()), t);
+  assert.doesNotMatch(al, /NaN|undefined|Infinity/);
   await page.click('[data-asrv="overview"]'); await page.waitForTimeout(300);
-  assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /[Pp]ipeline/);
   assert.deepEqual(errors, []);
 });

@@ -10,7 +10,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 python3 tests/make_fixtures.py "$F"
 ARGS=(--location "$F/LOCATION INFO.xlsx" --style "$F/STYLE INFO.xlsx" --class-index "$F/Class Group Index.xlsx" --store-index "$F/Store Index.xlsx"
       --season Summer --week "Week 18" --mfp "$F/MFP Upload.xlsx" --mfp-index "$F/Index MFP.xlsx" --mfp-bridge-out "$OUT/mfp_bridge.xlsx"
-      --aged "$F/Aged Health.xlsx" --aged-bridge-out "$OUT/aged_bridge.xlsx" --asr "$F/ASR OOS.xlsx" --promo "$F/Promo.xlsx" --cs "$F/Customer Spend Report.xlsx")
+      --aged "$F/Aged Health.xlsx" --aged-bridge-out "$OUT/aged_bridge.xlsx" --asr "$F/ASR OOS.xlsx" --oos-loc "$F/MYER OOS LOCATION.xlsx" --promo "$F/Promo.xlsx" --cs "$F/Customer Spend Report.xlsx")
 python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/plain.html"
 DASHBOARD_PASSWORD=test-password python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/locked.html"
 # style colour level exports (heading "Style Colour", text codes)

@@ -212,6 +212,20 @@ table.t tr.sub:hover td { background: var(--accent-soft) }
 .tog { font: inherit; background: none; border: 0; padding: 0 6px 0 0; color: var(--accent); cursor: pointer; width: 18px }
 .cnt { color: var(--muted); font-weight: 400; font-size: 11.5px; margin-left: 4px }
 table.t td.txt { text-align: left; max-width: 320px; overflow: hidden; text-overflow: ellipsis }
+/* ASR overview charts: TY vs LY bars, quintile shades (sequential, A darkest), OOS heatmap */
+:root { --q1: #d3ece9; --q2: #9fd3cd; --q3: #5fb2aa; --q4: #2a8a83; --q5: #0b5e59; --bly: #b9c4ca;
+  --qt1: #17222b; --qt2: #17222b; --qt3: #17222b; --qt4: #ffffff; --qt5: #ffffff }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --q1: #1f4744; --q2: #2c6e68; --q3: #3f978f; --q4: #6dbfb6; --q5: #aee3dc; --bly: #4a5960;
+  --qt1: #e4eaee; --qt2: #e4eaee; --qt3: #0e1418; --qt4: #0e1418; --qt5: #0e1418 } }
+:root[data-theme="dark"] { --q1: #1f4744; --q2: #2c6e68; --q3: #3f978f; --q4: #6dbfb6; --q5: #aee3dc; --bly: #4a5960;
+  --qt1: #e4eaee; --qt2: #e4eaee; --qt3: #0e1418; --qt4: #0e1418; --qt5: #0e1418 }
+.chart .bty { fill: var(--accent) } .chart .bly { fill: var(--bly) }
+.lgd { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: 6px; white-space: nowrap } .lgd .sw { border-radius: 2px; margin: 0 3px 0 6px; border: 0 }
+.lgd .sw.bty { background: var(--accent) } .lgd .sw.bly { background: var(--bly) }
+.chart .cv.sv { font-size: 11px }
+table.heat td.hm { text-align: center; line-height: 1.15; padding: 4px 6px; border: 2px solid var(--surface) } table.heat td.hm b { display: block; font: 600 12.5px var(--font-data) }
+table.heat td.hm .hd { display: block; font: 11px var(--font-data); color: var(--muted) } table.heat td.hm .hd.neg { color: var(--bad) } table.heat td.hm .hd.pos { color: var(--good) }
+ul.alist { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 12.5px; line-height: 1.4 }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; border: 1px solid var(--line) }
 .empty { padding: 40px 16px; text-align: center; color: var(--muted) }
 .loading { padding: 60px 16px; text-align: center; color: var(--muted) }
@@ -1245,8 +1259,7 @@ function asrEnrich(styles) {
     .sort((a, b) => b.excess$ - a.excess$).slice(0, 30);
   return { enriched, opp, over };
 }
-function renderAsr(page, st, main) {
-  if (!ASR) { main.innerHTML = `<div class="empty">The ASR data isn't in this build.</div>`; return; }
+function renderAsrLegacy(page, st, main) { // the ASR file's own overview, when there's no OOS by location file
   const styles = asrStyles();
   const T = asrZero(); styles.forEach(s => ASR_K.forEach(x => T[x] += s.a[x]));
   const Q = asrByQuintile();
@@ -1290,7 +1303,7 @@ function renderAsr(page, st, main) {
   const styleExport = { cols: [{ label: "Flag", t: "txt" }, { label: "Supplier", t: "txt" }, { label: "Category", t: "txt" }, { label: "Sales $", t: "$" }, { label: "Sales units", t: "int" }, { label: "ST %", t: "pct" }, { label: "STD units", t: "int" }, { label: "STD units vs LY %", t: "pct" }, { label: "STD rate / wk", t: "dec" }, { label: "Fcst / wk", t: "dec" }, { label: "OOS %", t: "pct" }, { label: "SOH units", t: "int" }, { label: "SOH units vs LY %", t: "pct" }, { label: "Inbound", t: "int" }, { label: "Forward cover", t: "wc" }, { label: "Opportunity units / excess $", t: "int" }],
     first: "Style", rows: [...opp.map(s => [s, "Opportunity"]), ...over.map(s => [s, "Overage"])].map(([s, f]) => [s.code + " " + s.desc, f, asrSup(s.i), CGS[s.cg].cat, sx(s).ws, sx(s).wu, sx(s).st, s.std ? s.std.htd : null, sx(s).stdLy, s.rr, s.fw, s.oosP, s.a.sohu, sx(s).sohLy, asrPipe(s.a), s.coverF, f === "Opportunity" ? s.gapU : s.excess$]),
     total: ["", "", "", "", null, null, null, null, null, null, null, null, null, null, null, null, null] };
-  const vSeg = mfSeg("asrv", asrView, [["overview", "Overview"], ["styles", "Style highlights & lowlights"]], "ASR view");
+  const vSeg = mfSeg("asrv", asrView, ASR_VIEWS, "ASR view");
   const head = `<section class="card"><div class="toolbar"><h2>Automatic replenishment (ASR)</h2>${vSeg}<span class="spacer"></span><label class="note">Quintile</label>${qSeg}${exportBtns()}</div></section>`;
   if (asrView === "overview") {
     const supTot = { a: asrZero(), n: sups.reduce((x, r) => x + r.n, 0) }; sups.forEach(r => ASR_K.forEach(x => supTot.a[x] += r.a[x]));
@@ -1722,6 +1735,252 @@ function mkOpen(x, colLabel) {
   $("#mkClose", host).onclick = close;
 }
 
+// ---------- OOS by location (MYER OOS LOCATION): in stock vs LY by quintile, region, store, category, supplier ----------
+const OLK = ["sk", "sl", "sk_ly", "sl_ly", "oos", "oos_ly", "su", "sohr", "sohu", "sit", "soo", "soa", "wac", "aged", "w13"];
+const olZero = () => Object.fromEntries(OLK.map(k => [k, 0]));
+const olOos = a => div(a.oos, a.sl), olOosLy = a => div(a.oos_ly, a.sl_ly);
+const olIn = a => a.sl ? 1 - a.oos / a.sl : null, olInLy = a => a.sl_ly ? 1 - a.oos_ly / a.sl_ly : null;
+const olWc = a => div(a.sohu, a.w13); // weeks cover: SOH units / average weekly units sold over the last 13 weeks
+const olRegion = l => { const x = ASR.ol.lx[l]; return x >= 0 ? LOCS[x].region || "Unmapped" : "Not in the store index"; };
+// sums the location file by key(row) -> label, under the class group, store, brand and supplier filters and the quintile pick
+function olGroup(key, q = asrQ) {
+  const O = ASR.ol, out = new Map(), mc = masks.cg, ml = masks.loc, mb = masks.brand, ms = masks.sup, locOn = storeFilterOn();
+  const qi = q === "all" ? -1 : O.q.indexOf(q);
+  for (let k = 0; k < O.n; k++) {
+    if (!mc[O.c[k]] || (qi >= 0 && O.qq[k] !== qi) || (ms && !ms[O.p[k]])) continue;
+    const lx = O.lx[O.l[k]], bx = O.bx[O.b[k]];
+    if (lx >= 0 ? !ml[lx] : locOn) continue;
+    if (bx >= 0 && !mb[bx]) continue;
+    const g = key(k); if (g === null) continue;
+    let r = out.get(g); if (!r) out.set(g, r = { label: g, a: olZero() });
+    const a = r.a; for (const x of OLK) a[x] += O[x][k];
+  }
+  return out;
+}
+const olTot = rows => { const a = olZero(); rows.forEach(r => OLK.forEach(x => a[x] += r.a[x])); return a; };
+function olTable(rows, firstLabel, { max = 520, extra = [] } = {}) {
+  const cols = [
+    ...extra,
+    { label: "In stock %", f: olIn, t: "pct" }, { label: "In stock % LY", f: olInLy, t: "pct" },
+    { label: "vs LY", f: a => olIn(a) === null || olInLy(a) === null ? null : olIn(a) - olInLy(a), t: "pts", c: 1 },
+    { label: "OOS %", f: olOos, t: "pct", flag: (v, r) => v > (r && r.lim !== undefined ? r.lim : OOS_LIMIT.loc) },
+    { label: "OOS % LY", f: olOosLy, t: "pct" },
+    { label: "Sku/loc", f: a => a.sl, t: "int" }, { label: "Sku/loc LY", f: a => a.sl_ly, t: "int" }, { label: "OOS", f: a => a.oos, t: "int" },
+    { label: "SOH units", f: a => a.sohu, t: "int" }, { label: "SOH $", f: a => a.sohr, t: "$" }, { label: "Weeks cover", f: olWc, t: "wc" },
+    { label: "Inbound", f: a => a.sit + a.soa, t: "int" }, { label: "Aged >6M cost", f: a => a.aged, t: "$" },
+  ];
+  const cell = (c, r) => { const v = c.f(r.a, r); const txt = c.t === "wc" ? wcTxt(v) : c.t === "txt" ? esc(v ?? "") : fmt(v, c.t);
+    return `<td class="${c.t === "txt" ? "txt " : ""}${c.c && v !== null ? cls(v) : ""}${c.flag && v !== null && c.flag(v, r) ? " neg flag" : ""}">${txt}</td>`; };
+  const tot = { a: olTot(rows) };
+  return { cols, html: `<div class="tscroll" style="max-height:${max}px"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(firstLabel)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label + (c.t === "$" && U() === "$000" ? " ($000)" : ""))}</th>`).join("")}</tr></thead><tbody>
+      <tr class="total"><td class="first">Total</td>${cols.map(c => c.t === "txt" ? "<td></td>" : cell(c, tot)).join("")}</tr>
+      ${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td>${cols.map(c => cell(c, r)).join("")}</tr>`).join("")}</tbody></table></div>` };
+}
+// quintile OOS % TY next to LY (paired bars, one scale), with weeks cover written under each quintile
+function olQuintileChart(Q) {
+  const w = 560, h = 236, pad = { l: 8, r: 8, t: 30, b: 46 }, iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
+  const vals = Q.flatMap(r => [olOos(r.a) ?? 0, olOosLy(r.a) ?? 0]), mx = Math.max(...vals, 0.01) * 1.18;
+  const step = iw / Q.length, bw = Math.min(30, step / 2 - 6), y = v => pad.t + ih - (Math.max(0, v) / mx) * ih;
+  const bar = (x, v, cl, tip) => { const yy = y(v ?? 0), hh = pad.t + ih - yy;
+    return `<g><title>${esc(tip)}</title><path d="M${x},${pad.t + ih} V${yy + Math.min(4, hh)} q0,-4 4,-4 h${bw - 8} q4,0 4,4 V${pad.t + ih} Z" class="${cl}"></path>
+      <rect x="${x - 2}" y="${pad.t}" width="${bw + 4}" height="${ih}" fill="transparent"></rect><text x="${x + bw / 2}" y="${yy - 5}" text-anchor="middle" class="cv">${esc(fmt(v, "pct"))}</text></g>`; };
+  const g = Q.map((r, i) => { const x0 = pad.l + step * i + step / 2 - bw - 1, ty = olOos(r.a), ly = olOosLy(r.a), wc = olWc(r.a);
+    return bar(x0, ty, "bty", `${qName(r.label)} TY: ${fmt(ty, "pct")} out of stock (${nf0.format(r.a.oos)} of ${nf0.format(r.a.sl)} sku/locs)`) +
+      bar(x0 + bw + 2, ly, "bly", `${qName(r.label)} LY: ${fmt(ly, "pct")} out of stock (${nf0.format(r.a.oos_ly)} of ${nf0.format(r.a.sl_ly)} sku/locs)`) +
+      `<text x="${pad.l + step * i + step / 2}" y="${h - 26}" text-anchor="middle" class="cl"><tspan font-weight="600">${esc(r.label === "No quintile" ? "NA" : r.label)}</tspan></text>
+       <text x="${pad.l + step * i + step / 2}" y="${h - 9}" text-anchor="middle" class="cl"><title>Weeks cover: SOH units ÷ average weekly units sold, last 13 weeks</title>${esc(wcTxt(wc))}</text>`; }).join("");
+  return `<figure class="chart"><figcaption>Out of stock % by quintile, TY vs LY <span class="lgd"><i class="sw bty"></i>TY <i class="sw bly"></i>LY</span> <span class="note">· weeks cover under each quintile</span></figcaption>
+    <svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Out of stock % by quintile, TY vs LY"><line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" class="cax"></line>${g}</svg></figure>`;
+}
+// region x quintile heatmap of OOS %, shade = OOS % (one hue), vs LY in each cell
+function olHeatmap(regions, Q) {
+  const qs = Q.map(r => r.label), cells = new Map();
+  const by = olGroup(k => olRegion(ASR.ol.l[k]) + "\u0001" + ASR.ol.q[ASR.ol.qq[k]], "all");
+  let mx = 0.0001; for (const r of by.values()) { const v = olOos(r.a); if (v !== null && r.a.sl >= 50) mx = Math.max(mx, v); }
+  const td = (a, strong) => { if (!a || !a.sl) return `<td class="hm">–</td>`; const v = olOos(a), ly = olOosLy(a), d = v !== null && ly !== null ? v - ly : null;
+    const pct = Math.round(Math.min(1, (v ?? 0) / mx) * 58);
+    return `<td class="hm" style="background:color-mix(in oklab, var(--bad) ${pct}%, var(--surface))" title="${esc(fmt(v, "pct"))} out of stock (${nf0.format(a.oos)} of ${nf0.format(a.sl)} sku/locs); LY ${esc(fmt(ly, "pct"))}"><b${strong ? "" : ' style="font-weight:600"'}>${esc(fmt(v, "pct"))}</b><span class="hd ${d === null ? "" : d > 0 ? "neg" : "pos"}">${d === null ? "" : (d > 0 ? "+" : "") + nf1.format(d * 100) + " pts"}</span></td>`; };
+  const rows = regions.map(r => `<tr><td class="first">${esc(r.label)}</td>${qs.map(q => td((by.get(r.label + "\u0001" + q) || {}).a)).join("")}${td(r.a, true)}</tr>`).join("");
+  const tq = Q.map(r => td(r.a, true)).join("");
+  return `<figure class="chart"><figcaption>Out of stock % by region and quintile <span class="note">· darker = more out of stock; pts = vs LY</span></figcaption>
+    <div class="tscroll"><table class="t sm heat"><thead><tr class="c"><th class="first">Region</th>${qs.map(q => `<th>${esc(q === "No quintile" ? "NA" : q)}</th>`).join("")}<th>All</th></tr></thead>
+    <tbody>${rows}<tr class="total"><td class="first">All regions</td>${tq}${td(olTot(Q), true)}</tr></tbody></table></div></figure>`;
+}
+// share of last 13 weeks units by quintile, one 100% stacked bar per TPC (quintiles shaded light to dark, A darkest)
+function olTpcStack(qs) {
+  const by = olGroup(k => CGS[ASR.ol.c[k]].tpc + "\u0001" + ASR.ol.q[ASR.ol.qq[k]], "all"), tp = new Map();
+  for (const [k, r] of by) { const [t, q] = k.split("\u0001"); if (!tp.has(t)) tp.set(t, {}); tp.get(t)[q] = (tp.get(t)[q] || 0) + r.a.w13 * 13; }
+  const tpcs = [...tp].map(([t, m]) => ({ t, m, tot: Object.values(m).reduce((x, y) => x + y, 0) })).filter(x => x.tot > 0 && x.t !== "Unmapped").sort((a, b) => b.tot - a.tot);
+  const w = 560, rowH = 30, pad = { l: 132, r: 12, t: 8 }, h = pad.t + tpcs.length * rowH + 8, iw = w - pad.l - pad.r;
+  const shade = i => i < 5 ? `var(--q${5 - i})` : "var(--bly)", tfill = i => i < 5 ? `var(--qt${5 - i})` : "var(--ink)";
+  const bars = tpcs.map((x, j) => { let acc = 0; const y = pad.t + j * rowH;
+    const segs = qs.map((q, i) => { const v = (x.m[q] || 0) / x.tot; if (!v) return ""; const x0 = pad.l + acc * iw, ww = Math.max(0, v * iw - 2); acc += v;
+      return `<g><title>${esc(x.t)} · ${esc(qName(q))}: ${fmt(v, "pct")} of last 13 weeks units (${nf0.format(x.m[q])})</title><rect x="${x0}" y="${y + 4}" width="${ww}" height="${rowH - 10}" rx="${i === qs.length - 1 || acc >= 0.999 ? 3 : 0}" fill="${shade(i)}"></rect>${ww > 30 ? `<text x="${x0 + ww / 2}" y="${y + rowH / 2 + 3}" text-anchor="middle" class="cv sv" style="fill:${tfill(i)}">${Math.round(v * 100)}%</text>` : ""}</g>`; }).join("");
+    return `<text x="${pad.l - 8}" y="${y + rowH / 2 + 3}" text-anchor="end" class="cl">${esc(x.t)}</text>${segs}`; }).join("");
+  return `<figure class="chart"><figcaption>Share of last 13 weeks sales by quintile, by TPC <span class="lgd">${qs.map((q, i) => `<i class="sw" style="background:${shade(i)}"></i>${esc(q === "No quintile" ? "NA" : q)}`).join(" ")}</span></figcaption>
+    ${tpcs.length ? `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Share of last 13 weeks units by quintile for each TPC">${bars}</svg>` : `<p class="note">No sales for this selection.</p>`}</figure>`;
+}
+// ---------- Style info: every style (colour) in the style data, with its ASR figures ----------
+let asrSort = "s", asrSq = "";
+const ASR_SORTS = [["s", "Sales $"], ["oos", "OOS %"], ["cov", "Forward cover"], ["sohu", "SOH units"]];
+// ASR rows summed to the style data's key (the code itself, or the style number when the style data is by style)
+function asrByKey() {
+  const m = new Map();
+  for (const s of asrStyles()) {
+    const k = ASR.styles.k ? ASR.styles.k[s.i] : String(s.code); let o = m.get(k);
+    if (!o) m.set(k, o = { a: asrZero(), qs: new Set(), n: 0 });
+    for (const x of ASR_K) o.a[x] += s.a[x]; s.a.qs.forEach(q => o.qs.add(q)); o.n++;
+  }
+  return m;
+}
+function asrStyleRows() {
+  return memo("asrsty|" + asrQ, () => {
+    const T = styleTotals(), A = asrByKey(), W = ASR.weeks, ms = masks.sup;
+    const supIx = S.suppliers && ASR.suppliers ? S.suppliers.map(n => ASR.suppliers.indexOf(n)) : null;
+    const rows = [];
+    for (let x = 0; x < T.U; x++) {
+      const i = T.first[x]; if (i < 0) continue;
+      if (ms && supIx && S.supplier) { const si = supIx[S.supplier[i]]; if (si >= 0 && !ms[si]) continue; }
+      const g = k => T.acc[k] ? T.acc[k][x] : 0, code = String(S.style[i]), o = A.get(code) || null;
+      if (asrQ !== "all" && !o) continue;
+      const su = g("su"), suh = g("suh"), sohu = g("sohu");
+      if (!o && !g("s") && !suh && !sohu) continue;
+      const rate = W ? suh / W : null, fw = o ? o.a.f13 / 13 : null, best = Math.max(rate || 0, fw || 0);
+      const inb = o ? asrPipe(o.a) : null, oosP = o ? asrOos(o.a) : null;
+      const r = { code, desc: S.desc[i], brand: BRANDS[S.brand[i]], sup: S.suppliers ? S.suppliers[S.supplier[i]] : "", cat: CGS[S.cg[i]].cat,
+        qs: o ? [...o.qs].sort().join(" ") : "", s: g("s"), su, st: div(su, su + sohu), suh, suhLy: varp(suh, g("suhly")), rate, fw, oosP,
+        sohu, sohLy: varp(sohu, g("sohu_ly")), inb, cov: best ? (sohu + (inb || 0)) / best : null, a: o ? o.a : null, unitR: o && o.a.sohu ? o.a.sohr / o.a.sohu : 0 };
+      // opportunity: selling faster than the forecast with stock outs or under 4 weeks cover; overage: over 26 weeks cover
+      r.flag = o && rate !== null && rate >= 1 && fw !== null && rate > fw * 1.1 && (oosP >= 0.1 || (r.cov !== null && r.cov < 4)) ? "Opportunity"
+        : o && r.cov !== null && r.cov > 26 && sohu > 0 ? "Overage" : "";
+      r.gapU = r.flag === "Opportunity" ? (rate - fw) * 13 : null;
+      r.excess = r.flag === "Overage" ? (sohu + (inb || 0) - best * 13) * r.unitR : null;
+      rows.push(r);
+    }
+    return rows;
+  });
+}
+const ASR_SCOLS = () => [
+  { label: "Description", f: r => r.desc, t: "txt" }, { label: "Brand", f: r => r.brand, t: "txt" }, { label: "Supplier", f: r => r.sup, t: "txt" },
+  { label: "Category", f: r => r.cat, t: "txt" }, { label: "Quintile", f: r => r.qs, t: "txt" },
+  { label: "Sales $", f: r => r.s, t: "$full" }, { label: "Sales units", f: r => r.su, t: "int" }, { label: "ST %", f: r => r.st, t: "pct" },
+  { label: "STD units", f: r => r.suh, t: "int" }, { label: "STD units vs LY %", f: r => r.suhLy, t: "pct", v: 1 },
+  { label: "STD rate / wk", f: r => r.rate, t: "dec" }, { label: "Fcst / wk", f: r => r.fw, t: "dec" },
+  { label: "OOS %", f: r => r.oosP, t: "pct", flag: v => v >= 0.1 }, { label: "SOH units", f: r => r.sohu, t: "int" },
+  { label: "SOH units vs LY %", f: r => r.sohLy, t: "pct", v: 1 }, { label: "Inbound", f: r => r.inb, t: "int" },
+  { label: "Forward cover", f: r => r.cov, t: "wc" }, { label: "Flag", f: r => r.flag, t: "txt", cl: v => v === "Opportunity" ? "pos" : v ? "neg" : "" },
+];
+function asrStyleTable(rows, extra = null, max = 620) {
+  const cols = [...ASR_SCOLS(), ...(extra ? [extra] : [])];
+  const td = (c, r) => { const v = c.f(r); if (c.t === "txt") return `<td class="txt${c.cl ? " " + c.cl(v) : ""}" title="${esc(v ?? "")}">${esc(v ?? "")}</td>`;
+    return `<td class="${c.v && v !== null ? cls(v) : ""}${c.flag && v !== null && c.flag(v) ? " neg flag" : ""}">${c.t === "wc" ? wcTxt(v) : c.v ? pctTxt(v) : fmt(v, c.t)}</td>`; };
+  const rowHtml = r => `<tr><td class="first" title="${esc(r.code)}">${esc(r.code)}</td>${cols.map(c => td(c, r)).join("")}</tr>`;
+  return { cols, html: rows.length ? `<div class="tscroll" style="max-height:${max}px"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(META.skey === "Style colour" ? "Style colour" : "Style")}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${max > 700 ? firstBatch(rows, rowHtml, cols.length + 1) : rows.map(rowHtml).join("")}</tbody></table></div>` : `<p class="note" style="padding:0 12px">None for this selection.</p>` };
+}
+// ---------- Alerts: out of stock vs LY and limits from the location file, then style opportunities and overages ----------
+function olAlerts() {
+  const out = [], line = a => `${fmt(olOos(a), "pct")} out of stock (${nf0.format(a.oos)} of ${nf0.format(a.sl)} sku/locs), LY ${fmt(olOosLy(a), "pct")}`;
+  const worse = a => { const t = olOos(a), l = olOosLy(a); return t !== null && l !== null ? t - l : null; };
+  const add = (dim, rows, lim, minSl, top) => {
+    const hits = [];
+    for (const r of rows) { const p = olOos(r.a), d = worse(r.a), L = typeof lim === "function" ? lim(r.label) : lim; if (p === null || r.a.sl < minSl) continue;
+      const over = p > L, up = d !== null && d >= 0.01;
+      if (over || up) hits.push({ sev: over && up ? "high" : "med", dim, label: dim === "Quintile" ? qName(r.label) : r.label,
+        msg: `${line(r.a)}${over ? `, over the ${fmt(L, "pct")} limit` : ""}${up ? `, up ${nf1.format(d * 100)} pts on LY` : ""}`, impact: r.a.oos - Math.min(L, olOosLy(r.a) ?? L) * r.a.sl }); }
+    hits.sort((a, b) => (a.sev === b.sev ? 0 : a.sev === "high" ? -1 : 1) || b.impact - a.impact);
+    out.push(...hits.slice(0, top));
+  };
+  add("Quintile", [...olGroup(k => ASR.ol.q[ASR.ol.qq[k]], "all").values()], oosLimit, 0, 10);
+  add("Region", [...olGroup(k => olRegion(ASR.ol.l[k])).values()], OOS_LIMIT.loc, 500, 12);
+  const key = new Set(["BNM STORES", "ONLINE STORE"]);
+  add("Store", [...olGroup(k => { const x = ASR.ol.lx[ASR.ol.l[k]]; return x >= 0 && key.has(LOCS[x].type) ? ASR.ol.lname[ASR.ol.l[k]] : null; }).values()], OOS_LIMIT.loc, 500, 15);
+  add("Category", [...olGroup(k => CGS[ASR.ol.c[k]].cat).values()], OOS_LIMIT.loc, 1000, 12);
+  add("Supplier", [...olGroup(k => ASR.suppliers[ASR.ol.p[k]]).values()], OOS_LIMIT.loc, 1000, 12);
+  return out;
+}
+const ASR_VIEWS = [["overview", "Overview"], ["styles", "Style info"], ["alerts", "Alerts"]];
+function renderAsr(page, st, main) {
+  if (!ASR) { main.innerHTML = `<div class="empty">The ASR data isn't in this build.</div>`; return; }
+  if (!ASR_VIEWS.some(v => v[0] === asrView)) asrView = "overview";
+  if (asrView === "overview" && !ASR.ol) return renderAsrLegacy(page, st, main);
+  const qList = ASR.ol ? ASR.ol.q : ASR.q;
+  const qSeg = mfSeg("asrq", asrQ, [["all", "All"], ...qList.map(q => [q, q === "No quintile" ? "NA" : q])], "Quintile");
+  const head = `<section class="card"><div class="toolbar"><h2>Automatic replenishment (ASR)</h2>${mfSeg("asrv", asrView, ASR_VIEWS, "ASR view")}<span class="spacer"></span><label class="note">Quintile</label>${qSeg}${exportBtns()}</div></section>`;
+  const wire = () => {
+    $$("[data-asrv]").forEach(b => b.onclick = () => { asrView = b.dataset.asrv; renderPage(); });
+    $$("[data-asrq]").forEach(b => b.onclick = () => { asrQ = b.dataset.asrq; renderPage(); });
+    $$("[data-asrs]").forEach(b => b.onclick = () => { asrSort = b.dataset.asrs; renderPage(); });
+    const q = $("#asrSq"); if (q) { let t = 0; q.oninput = () => { clearTimeout(t); t = setTimeout(() => { asrSq = q.value; const pos = q.selectionStart; renderPage(); const n = $("#asrSq"); n.focus(); n.setSelectionRange(pos, pos); }, 250); }; }
+    wireExport();
+  };
+  if (asrView !== "overview" && !S) {
+    main.innerHTML = head + `<div class="loading">Loading style data…</div>`; wire();
+    ensureStyles().then(() => { masksBySig.clear(); rebuildMasks(); if (current === page) renderPage(); },
+      err => { if (current === page) main.innerHTML = head + `<div class="empty">The style data could not be loaded (${esc(err.message)}). Reload the page to try again.</div>`; });
+    return;
+  }
+  const qOrder = (a, b) => qList.indexOf(a.label) - qList.indexOf(b.label);
+  if (asrView === "overview") {
+    const Q = [...olGroup(k => ASR.ol.q[ASR.ol.qq[k]], "all").values()].sort(qOrder).map(r => ({ ...r, lim: oosLimit(r.label) }));
+    const T = olTot(Q), inTy = olIn(T), inLy = olInLy(T), Tq = asrQ === "all" ? T : olTot(Q.filter(r => r.label === asrQ));
+    const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
+    const pts = (a, b) => a === null || b === null ? "" : `<span class="${cls(a - b)}">${(a - b > 0 ? "+" : "") + nf1.format((a - b) * 100)} pts</span> vs LY`;
+    const kp = `<section class="kpis" aria-label="In stock totals">${[
+      tile("In stock", fmt(olIn(Tq), "pct"), `${pts(olIn(Tq), olInLy(Tq))} (${fmt(olInLy(Tq), "pct")})`),
+      tile("Out of stock", fmt(olOos(Tq), "pct"), `${nf0.format(Tq.oos)} of ${nf0.format(Tq.sl)} sku/locs · LY ${fmt(olOosLy(Tq), "pct")}`),
+      tile("Sku/locs ranged", fmtBig(Tq.sl), `<span class="${cls(varp(Tq.sl, Tq.sl_ly))}">${pctTxt(varp(Tq.sl, Tq.sl_ly))}</span> vs LY (${fmtBig(Tq.sl_ly)})`),
+      tile("Weeks cover", wcTxt(olWc(Tq)), `SOH ÷ average weekly units, last 13 wks`),
+      tile("SOH", fmtBig(Tq.sohu), `units · ${fmtBig(Tq.sohr, "$")} at retail`),
+      tile("Inbound", fmtBig(Tq.sit + Tq.soa), `units: ${fmtBig(Tq.sit)} in transit · ${fmtBig(Tq.soa)} allocated`),
+    ].join("")}</section>`;
+    const regions = [...olGroup(k => olRegion(ASR.ol.l[k]), "all").values()].filter(r => r.a.sl).sort((a, b) => b.a.sl - a.a.sl);
+    const charts = `<div class="charts boxed asrc">${olQuintileChart(Q.filter(r => r.a.sl))}${olTpcStack(qList)}</div><div class="charts boxed">${olHeatmap(regions, Q.filter(r => r.a.sl))}</div>`;
+    const qt = olTable(Q.filter(r => r.a.sl || r.a.sl_ly), "Quintile");
+    const sortOos = (a, b) => (olOos(b.a) ?? 0) - (olOos(a.a) ?? 0);
+    const reg = olTable([...olGroup(k => olRegion(ASR.ol.l[k])).values()].sort(sortOos), "Region", { max: 420 });
+    const cats = olTable([...olGroup(k => CGS[ASR.ol.c[k]].cat).values()].sort((a, b) => b.a.sl - a.a.sl), "Category");
+    const supRows = [...olGroup(k => ASR.suppliers[ASR.ol.p[k]]).values()].sort((a, b) => b.a.sl - a.a.sl), sups = olTable(supRows, "Supplier");
+    const stores = olTable([...olGroup(k => ASR.ol.lname[ASR.ol.l[k]] + " (" + ASR.ol.lid[ASR.ol.l[k]] + ")").values()].sort(sortOos), "Store");
+    lastTable = { cols: sups.cols.map(c => ({ label: c.label, t: c.t === "wc" ? "dec" : c.t })), first: "Supplier", rows: supRows.map(r => [r.label, ...sups.cols.map(c => c.f(r.a, r))]), total: ["Total", ...sups.cols.map(c => c.f(olTot(supRows)))] };
+    main.innerHTML = head + kp + `<section class="card"><div class="toolbar"><h2>Overview</h2><span class="note">From the OOS by location file${asrQ !== "all" ? `; tiles and drill down for quintile ${esc(asrQ)}` : ""}. In stock % = 1 − OOS count ÷ sku/loc count; LY from the same file. Weeks cover = SOH units ÷ average weekly units sold over the last 13 weeks.</span></div>
+      ${charts}<h3 class="sec">By quintile</h3>${qt.html}</section>
+      <section class="card"><div class="toolbar"><h2>Drill down</h2><span class="spacer"></span><span class="note">The quintile pick applies here. Worst out of stock first for regions and stores. Export to Excel downloads the supplier list.</span></div>
+      <h3 class="sec">By region</h3>${reg.html}<h3 class="sec">By category</h3>${cats.html}<h3 class="sec">By supplier</h3>${sups.html}<h3 class="sec">By store</h3>${stores.html}</section>`;
+    return wire();
+  }
+  const all = asrStyleRows(), noun = META.skey === "Style colour" ? "style colour" : "style";
+  const xcols = ASR_SCOLS();
+  const exportOf = (rows, first) => ({ cols: xcols.map(c => ({ label: c.label, t: c.t === "wc" ? "dec" : c.t === "$full" ? "$" : c.t })), first, rows: rows.map(r => [r.code, ...xcols.map(c => c.f(r))]), total: ["", ...xcols.map(() => null)] });
+  const joinNote = ASR.jk === "style" ? ` The ASR file is by style colour and the style data by style, so ASR figures are summed to the style.` : "";
+  if (asrView === "styles") {
+    const q = asrSq.trim().toLowerCase();
+    let rows = q ? all.filter(r => (r.code + " " + r.desc + " " + r.brand + " " + r.sup).toLowerCase().includes(q)) : all.slice();
+    const key = { s: r => r.s, oos: r => r.oosP ?? -1, cov: r => r.cov ?? -1, sohu: r => r.sohu }[asrSort] || (r => r.s);
+    rows.sort((a, b) => key(b) - key(a) || b.s - a.s);
+    const t = asrStyleTable(rows, null, 1200);
+    lastTable = exportOf(rows.slice(0, 20000), noun === "style" ? "Style" : "Style colour");
+    main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Style info</h2><input id="asrSq" type="search" placeholder="Find a ${noun}, description, brand or supplier" value="${esc(asrSq)}" aria-label="Search">
+      <label class="note">Sort by</label>${mfSeg("asrs", asrSort, ASR_SORTS, "Sort by")}<span class="spacer"></span><span class="note">${nf0.format(rows.length)} ${noun}s</span></div>
+      <p class="note" style="padding:0 12px 8px">Every ${noun} in the style data that sold, holds stock or is in the ASR file, with its ASR figures where it's in the ASR file (OOS %, forecast, inbound, quintile). Sales are this week; STD rate = season-to-date units ÷ ${ASR.weeks ?? "?"} weeks; forward cover = (SOH + inbound) ÷ the higher of STD rate and forecast. Opportunity = selling over 10% faster than the forecast with 10%+ out of stock or under 4 weeks cover; overage = over 26 weeks cover.${joinNote}</p>${t.html}</section>`;
+    return wire();
+  }
+  // alerts
+  const A = ASR.ol ? olAlerts() : oosAlerts().map(a => ({ ...a }));
+  const opp = all.filter(r => r.flag === "Opportunity").sort((a, b) => b.gapU - a.gapU).slice(0, 40);
+  const over = all.filter(r => r.flag === "Overage").sort((a, b) => b.excess - a.excess).slice(0, 40);
+  const oT = asrStyleTable(opp, { label: "Fcst gap (13 wks)", f: r => r.gapU, t: "int" }), vT = asrStyleTable(over, { label: "Excess at retail", f: r => r.excess, t: "$full" });
+  lastTable = { ...exportOf([...opp, ...over], noun === "style" ? "Style" : "Style colour") };
+  const by = d => A.filter(a => a.dim === d);
+  const list = d => { const L = by(d); return L.length ? `<div class="mini"><h4>${esc(d)}</h4><ul class="alist">${L.map(a => `<li><span class="chip ${a.sev}">${a.sev === "high" ? "High" : "Watch"}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("")}</ul></div>` : ""; };
+  const dims = ["Quintile", "Region", "Store", "Category", "Supplier", "Product type", "Location"];
+  main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Out of stock alerts</h2><span class="chip high">${A.filter(a => a.sev === "high").length} high</span><span class="chip med">${A.filter(a => a.sev === "med").length} watch</span><span class="spacer"></span>
+      <span class="note">Over the OOS limit (A and B ${fmt(OOS_LIMIT.A, "pct")}, others and locations ${fmt(OOS_LIMIT.loc, "pct")}) or up 1 pt or more on LY. High = both.${ASR.ol ? " Regions and stores with 500+ sku/locs, categories and suppliers with 1,000+." : ""}</span></div>
+      ${A.length ? `<div class="minis">${dims.map(list).join("")}</div>` : `<p class="note" style="padding:0 12px 12px">No out of stock alerts for this selection.</p>`}</section>
+    <section class="card"><div class="toolbar"><h2>${noun === "style" ? "Style" : "Style colour"} opportunities</h2><span class="note">Selling over 10% faster than the forecast with 10%+ out of stock or under 4 weeks cover; biggest forecast gap first (top 40).</span></div>${oT.html}</section>
+    <section class="card"><div class="toolbar"><h2>${noun === "style" ? "Style" : "Style colour"} overages</h2><span class="note">Over 26 weeks forward cover; biggest excess at retail first (top 40). Excess = SOH + inbound − 13 weeks at the higher of STD rate and forecast, at the ASR average SOH retail per unit.${joinNote}</span></div>${vT.html}</section>`;
+  wire();
+}
+
 // ---------- Data refresh ----------
 // Uploads go in 4 MB chunks to /api/refresh (Netlify function -> private Blobs), then "commit" points the
 // build at them and triggers a rebuild. Files not dropped keep their last upload.
@@ -1737,7 +1996,11 @@ const RF_TEMPLATES = {
     "BU WP Ttl MD R", "BU LY Ttl MD R", "BU CP Ttl MD R", "BU BD Ttl MD R", "BU WP Int C", "BU LY Int C", "BU CP Int C", "BU BD Int C", "BU WP CSOH C", "BU LY CSOH C", "BU BD CSOH C", "BU CP CSOH C"] },
   aged: { sheet: "Data Cube Aged Stock WLCG - (L", rows: [["Class Group", "", "Aged Stock Over 6Mths", "", "", "", "Aged Stock Mix % (WAC)", "", "", "Full Priced", "", "", "", "Clearance"]],
     head: ["", "", "LY", "TY", "var $", "var %", "LY Mix %", "TY Mix %", "var", "TY", "var $", "var %", "TY mix %", "TY", "var $", "var %", "TY mix %"] },
-  asr: { sheet: "Cube OOS Quintile LW Detail", rows: [], head: ["Style", "", "Location", "", "Quintile", "Class Group", "SOH $", "SOH Un", "SIT Un", "SOA Un", "SOO Un", "Sales Gross Un Last 13 Wks", "Repl Fcst Un (Next 13 Wk)", "Sku/Loc Count", "OOS Count"] },
+  asr: { sheet: "Cube OOS Quintile LW Detail", rows: [], head: ["Style Colour", "", "Quintile", "Class Group", "SOH $", "SOH Un", "SIT Un", "SOA Un", "SOO Un", "Sales Gross Un Last 13 Wks", "Repl Fcst Un (Next 13 Wk)", "Sku/Loc Count", "OOS Count"] },
+  oos_loc: { sheet: "Cube OOS Quintile Trend Summary", rows: [], head: ["Location ID", "Location DESC", "Class Group ID", "Class Group DESC", "Supplier ID", "Supplier DESC", "Brand ID", "Quintile SHORT_DESC",
+    "Sku Count", "Sku/Loc Count", "SKU Count LY", "Sku/Loc Count LY", "OOS Count", "OOS %", "OOS Count LY", "OOS % LY", "13 Wk Avg Gross Sales (inc GST) $", "Sales Gross $ (inc GST)", "Sales Gross Un", "2nd GP $",
+    "SOH $", "SOH Un", "SIT Un", "SOO Un", "SOA Un", "SOH WAC $", "SOH WAC Margin %", "13 Wk Avg Gross Sales Un / Sku Loc", "Repl Avg SOH Un per SKU/Loc", "13 Wk Avg WksCover",
+    "Aged SOH Un (>=26Wks)", "Aged SOH Un (>= 26Wks) %", "Aged SOH Un (>=52Wks)", "Aged SOH Un (>= 52Wks) %", "Aged SOH WAC $ (>=26Wks)", "Aged SOH WAC $ (>=26Wks) %", "Aged SOH WAC $ (>=52Wks)", "Aged SOH WAC $ (>=52Wks) %"] },
   promo: { sheet: "Sheet1", rows: [], head: ["Season", "Week", "Campaign", "Event Description", "Offer ID", "event_id", "OFFER name", "tpc_name", "business_name", "duration", "start_date", "end_date", "Offer status",
     "run_in_store_if_not_external", "external_medium", "approval_only_in_store", "approval_selected_external", "add_item_required", "new_offer", "online", "exception", "store_availability", "store_distribution", "exclusions",
     "terms_and_conditions", "three_pl_availability", "ndc_availability", "is_locked", "marketing_medium", "promo_id", "comp_id", "promo_load_by_date", "promo_loaded_by_user", "promo_approved_by_user", "submitted_by_user",
@@ -2503,9 +2766,9 @@ function styleIds() {
   return SU = { src: S, u, n: seen.size };
 }
 const STYLE_KEYS = () => [...STYLE_MET, ...Object.keys(STYLE_WS)];
-function topStyles(st) {
-  // per-style totals in flat arrays, once per set of filters; ranking, search and Top N reuse them
-  const T = memo("styles", () => {
+// per-style (or style colour) totals in flat arrays, once per set of filters: Top styles and the ASR style info use them
+function styleTotals() {
+  return memo("styles", () => {
     const mc = masks.cg, mb = masks.brand, mp = masks.pt, mco = masks.colour, { u, n: U } = styleIds();
     const first = new Int32Array(U).fill(-1), rp = S.rp ? new Int32Array(U).fill(-1) : null, ri = S.ri ? new Int32Array(U).fill(-1) : null;
     const acc = {}; for (const k of STYLE_KEYS()) acc[k] = new Float64Array(U);
@@ -2522,6 +2785,10 @@ function topStyles(st) {
     }
     return { U, first, rp, ri, acc };
   });
+}
+function topStyles(st) {
+  // per-style totals in flat arrays, once per set of filters; ranking, search and Top N reuse them
+  const T = styleTotals();
   const rk = SK[per][st.rank] || st.rank; // stock measures are point in time, the same in both periods
   // the search box narrows the styles before ranking, so it finds the top N of the matches, not matches in the top N
   const q = (st.q || "").trim().toLowerCase(), rv = T.acc[rk] || new Float64Array(T.U);
@@ -2600,7 +2867,9 @@ function filterApplies(f) {
   if (current && current.summary) return SUMMARY_KEYS.has(f.key);
   // the promotional file has no class groups, so the marketing calendar drops that one selection
   if (current && current.mk) return f.ent === "cg" && f.key !== "cg";
-  if (current && (current.mfp || current.id === "aged-health" || current.asr || current.promo || current.cs)) return f.ent === "cg";
+  // ASR: class group filters; with the OOS by location file, stores and brands too
+  if (current && current.asr) return f.ent === "cg" || (!!(ASR && ASR.ol) && (f.ent === "loc" || f.ent === "brand"));
+  if (current && (current.mfp || current.id === "aged-health" || current.promo || current.cs)) return f.ent === "cg";
   if (current && (current.styles || current.newness)) return !(f.ent === "loc" || f.key === "ncv");
   return true;
 }
@@ -2648,7 +2917,9 @@ function oosAlerts() {
     }
   }
   const key = new Set(LOCS.filter(l => ["BNM STORES", "ONLINE STORE"].includes(l.type)).map(l => l.id));
-  for (const r of asrByLoc("all")) {
+  const locRows = ASR.ol ? [...olGroup(k => { const x = ASR.ol.lx[ASR.ol.l[k]]; return x >= 0 ? String(x) : null; }, "all")].map(([x, r]) => ({ id: LOCS[+x].id, label: LOCS[+x].name + " (" + LOCS[+x].id + ")", a: { oos: r.a.oos, skuloc: r.a.sl } }))
+    : asrByLoc("all");
+  for (const r of locRows) {
     if (!key.has(r.id)) continue;
     const p = asrOos(r.a);
     if (p !== null && p > OOS_LIMIT.loc) out.push({ sev: "med", dim: "Location", label: r.label, msg: `${line(r.a)}, over the ${fmt(OOS_LIMIT.loc, "pct")} limit`, impact: r.a.oos - OOS_LIMIT.loc * r.a.skuloc });

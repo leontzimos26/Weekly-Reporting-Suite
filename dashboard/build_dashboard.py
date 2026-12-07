@@ -100,7 +100,7 @@ def style_codes(series):
             return ""
         if isinstance(v, (int, np.integer)) or (isinstance(v, float) and v.is_integer()):
             return str(int(v))
-        s = str(v).strip()
+        s = re.sub(r"\s+", " ", str(v)).strip()
         return s[:-2] if re.fullmatch(r"\d+\.0", s) else s
     return series.map(one)
 
@@ -207,7 +207,9 @@ def upload_rules():
                                                "Supplier Colour|Supplier Colour ID"] + [c for _, c, _ in STYLE_METRICS]},
         "mfp": {"row": 2, "cols": [c for _, c, _ in MEASURES]},
         "aged": {"row": 2, "min": 17},
-        "asr": {"row": 1, "prefix": 14, "cols": ["Style", "Location", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]},
+        "asr": {"row": 1, "prefix": 14, "cols": ["Style", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]},
+        "oos_loc": {"row": 1, "cols": ["Location ID", "Location DESC", "Class Group ID", "Supplier DESC", "Brand ID", "Quintile SHORT_DESC|Quintile",
+                                       "Sku/Loc Count", "Sku/Loc Count LY", "OOS Count", "OOS Count LY", "SOH Un", "SIT Un", "SOA Un"]},
         "promo": {"row": 1, "cols": ["Season", "Week", "OFFER name", "tpc_name", "business_name", "start_date", "end_date", "online"]},
         "cs": {"row": 1, "cols": ["Day", "Class Group", "Class Group Name", "Week", "Customer Spend $", "B&M", "Online Spend"], "ids": ["Class Group"]},
         "class_index": {"row": 1, "min": 9, "ids": 0},
@@ -427,6 +429,7 @@ def build(args):
         cs_gz = gzip.compress(json.dumps(cs, separators=(",", ":")).encode(), 9, mtime=0)
         print(f"customer spend: {n_cs:,} rows, {len(set(cs['d'])):,} days, as at day {cs['last']} (week {cs['wk']})")
     asr_gz = b""
+    asr = None
     if args.asr:
         from mfp import read_asr
         cgs, asr, _a = read_asr(args.asr, cgs)
@@ -436,7 +439,13 @@ def build(args):
         # so sum them before matching to the ASR style codes.
         sb = sty.assign(_k=sty["_code"]).groupby("_k")[
             ["Sales Un HTD", "Sales Un HTD LY", "Avg Sales Un L4Wks", "SOH Un", "SOH Un Comp LY", "Sales Un", "Sales $"]].sum()
-        codes = pd.Index([str(c) for c in asr["styles"]["code"]])
+        # join key: the code itself when both files are at the same level; a style colour ASR export ("100997110 Blush")
+        # against a style-level style export joins on the style number (its leading digits)
+        by_style = styles["key"] == "Style" and any(not str(c).isdigit() for c in asr["styles"]["code"])
+        jk = lambda c: (re.match(r"\s*(\d+)", str(c)).group(1) if re.match(r"\s*\d+", str(c)) else str(c)) if by_style else str(c)
+        asr["styles"]["k"] = [jk(c) for c in asr["styles"]["code"]]
+        asr["jk"] = "style" if by_style else "same"
+        codes = pd.Index(asr["styles"]["k"])
         sb = sb.reindex(codes)
         asr["styles"]["m"] = sb["Sales Un HTD"].notna().astype(int).tolist()
         asr["styles"]["htd"] = sb["Sales Un HTD"].fillna(0).round().astype(int).tolist()
@@ -463,8 +472,35 @@ def build(args):
         lq = _a.assign(sp=_a["style"].map(s_sup)).groupby(["loc", "ci", "qi", "sp"])[keys].sum().reset_index()
         asr["lq"] = {"l": lq["loc"].map(l_ix).tolist(), "c": lq["ci"].astype(int).tolist(), "q": lq["qi"].tolist(), "p": lq["sp"].astype(int).tolist(),
                      **{k: (np.round(lq[k].to_numpy(), 1).tolist() if k in ("sohr", "f13") else lq[k].to_numpy().astype(int).tolist()) for k in keys}}
-        asr_gz = gzip.compress(json.dumps(asr, separators=(",", ":")).encode(), 9, mtime=0)
         print(f"asr: {len(asr['styles']['code']):,} styles, {len(asr['sq']['s']):,} style x quintile rows")
+
+    # ---- OOS by location (overview of the ASR tab: in stock vs LY by region, store, category, supplier) ----
+    if args.oos_loc:
+        from mfp import read_oos_location
+        cgs, ol = read_oos_location(args.oos_loc, cgs)
+        if asr is None:  # the location file alone still fills the ASR overview
+            asr = {"q": ol["q"], "styles": {"code": [], "desc": [], "cg": []}, "sq": {"s": [], "q": []}, "locs": {"id": [], "name": []},
+                   "lq": {"l": [], "c": [], "q": []}, "weeks": None, "hasLoc": False}
+        # one supplier list for the supplier filter: the style data's and this file's
+        old = asr.get("suppliers") or []
+        allsup = sorted(set(old) | set(ol["sups"]))
+        six = {v: i for i, v in enumerate(allsup)}
+        if old:
+            asr["styles"]["sup"] = [six[old[i]] for i in asr["styles"]["sup"]]
+            if "p" in asr["lq"]:
+                asr["lq"]["p"] = [six[old[i]] for i in asr["lq"]["p"]]
+        asr["suppliers"] = allsup
+        ol["p"] = [six[ol["sups"][i]] for i in ol["p"]]
+        # locations and brands against the dashboard's own lists (-1 = not in them)
+        loc_ix = {l["id"]: i for i, l in enumerate(locs)}
+        ol["lx"] = [loc_ix.get(l, -1) for l in ol["lid"]]
+        bl = {b.lower(): i for i, b in enumerate(brands)}
+        ol["bx"] = [bl.get(b.lower(), -1) for b in ol["brands"]]
+        del ol["sups"]
+        asr["ol"] = ol
+        print(f"oos by location: {ol['n']:,} rows, {len(ol['lid'])} locations")
+    if asr is not None:
+        asr_gz = gzip.compress(json.dumps(asr, separators=(",", ":")).encode(), 9, mtime=0)
 
     meta = {
         "rfreq": upload_rules(),
@@ -549,6 +585,7 @@ if __name__ == "__main__":
     ap.add_argument("--mfp-bridge-out", default="", help="write the class group bridge used to this .xlsx")
     ap.add_argument("--aged", default="", help="Aged Health workbook (class group level)")
     ap.add_argument("--aged-bridge-out", default="", help="write the aged health class group bridge to this .xlsx")
+    ap.add_argument("--oos-loc", default="", help="MYER OOS LOCATION: OOS by location, class group, supplier, brand and quintile, TY and LY")
     ap.add_argument("--promo", default="", help="Promotional activity sheet (offers by season and week)")
     ap.add_argument("--cs", default="", help="Customer Spend Report (day x class group: customer spend, B&M, online)")
     ap.add_argument("--asr", default="", help="ASR / OOS workbook (style x location x quintile)")

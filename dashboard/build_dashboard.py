@@ -289,6 +289,16 @@ def build(args):
     }
     for key, col, money in STYLE_METRICS:
         styles[key] = to_int32(sty[col], money).tolist()
+    # replenishment indicator: the replen quintile (A-Replen ... E-Replen), else Replenishment Ind; best band first
+    if "Replen-Quintile" in sty.columns or "Replenishment Ind" in sty.columns:
+        rq = sty.get("Replen-Quintile", pd.Series("", index=sty.index)).map(clean_str)
+        ri = sty.get("Replenishment Ind", pd.Series("", index=sty.index)).map(clean_str)
+        lab = [q[0].upper() + "-Replen" if re.match(r"(?i)^[A-E](-Replen)?$", q) else ("Replen (no quintile)" if ri_.lower() == "replenishment" else "Non-replen")
+               for q, ri_ in zip(rq, ri)]
+        reps = sorted(set(lab), key=lambda v: (v == "Non-replen", v == "Replen (no quintile)", v))
+        r_ix = {v: i for i, v in enumerate(reps)}
+        styles["reps"] = reps
+        styles["rp"] = [r_ix[v] for v in lab]
 
     # ---- Top 10 images (optional; needs SERPAPI_KEY) ------------------------
     from images import find_images

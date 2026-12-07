@@ -291,6 +291,20 @@ test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, a
     assert.match(await page.$eval(".kpis", e => e.innerText), k === "aged" ? /aged styles/ : /stocked styles/);
   }
   await page.selectOption("#rankBy", "s"); await page.waitForTimeout(400);
+  // replenishment indicator: a column, and a filter that only this page offers
+  ({ h, rows } = await grab());
+  { const ri = h.indexOf("Replenishment"); assert.ok(ri > 0, h.join("|"));
+    const vals = new Set(rows.slice(1).map(r => r[ri])); assert.ok([...vals].every(v => /^([A-E]-Replen|Non-replen|Replen \(no quintile\))$/.test(v)), [...vals].join("|"));
+    await page.click('.fbtn[data-f="rep"]'); await page.waitForSelector("#popList li");
+    const opts = await page.$$eval("#popList li", l => l.map(x => x.textContent));
+    const li = await page.$$("#popList li"); const k = opts.findIndex(o => /A-Replen/.test(o));
+    await li[k].hover(); await (await li[k].$(".only")).click(); await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+    ({ h, rows } = await grab());
+    assert.ok(rows.length > 1 && rows.slice(1).every(r => r[ri] === "A-Replen"), rows.slice(1, 4).map(r => r[ri]).join("|"));
+    await page.click('.fbtn[data-f="rep"]'); await page.waitForSelector("#popAll"); await page.click("#popAll"); await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+    await page.click('#tabs a[href="#brand"]'); await page.waitForTimeout(300);
+    assert.equal(await page.$('.fbtn[data-f="rep"]'), null, "no replenishment filter off the style page");
+    await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400); }
   // up to the top 2000, drawn 200 rows at a time
   await page.selectOption("#topN", "2000"); await page.waitForTimeout(600);
   { const n = await page.$$eval("#main tbody tr:not(.total):not(.more)", t => t.length), more = await page.$("#moreRows");

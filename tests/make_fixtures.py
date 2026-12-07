@@ -108,7 +108,7 @@ def style_info(cgs):
         rows.append([cg["id"], cg["desc"], R.choice(BRANDS), 4500000 + k % 25, f"SUPPLIER {k % 25:02d} PTY LTD",
                      R.choice(["No Clearance Cycle Label", "Orange", "Red"]), code, f"Style {k:03d} {R.choice(PTS)}", R.choice(PTS),
                      R.choice(["Black", "White", "Navy"]), R.choice(["Black", "Ivory", "Indigo"]), R.choice(QUINTILES + ["No Replen-Quintile"]),
-                     R.choice(["Y", "N"])] + [m[x] for x in MEAS] + [round(soh, 2), round(soh * 0.9, 2), round(soh * 0.7, 2), round(m["SOH WAC $"] * 0.2, 2)])
+                     R.choice(["Replenishment", "No Replenishment IND"])] + [m[x] for x in MEAS] + [round(soh, 2), round(soh * 0.9, 2), round(soh * 0.7, 2), round(m["SOH WAC $"] * 0.2, 2)])
     return extract_frame(header, rows), styles
 
 

@@ -293,7 +293,7 @@ test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, a
   await page.selectOption("#rankBy", "s"); await page.waitForTimeout(400);
   // replenishment indicator: a column, and a filter that only this page offers
   ({ h, rows } = await grab());
-  { const ri = h.indexOf("Replenishment"); assert.ok(ri > 0, h.join("|"));
+  { const ri = h.indexOf("Replen quintile"); assert.ok(ri > 0 && h.includes("Replen Ind"), h.join("|"));
     const vals = new Set(rows.slice(1).map(r => r[ri])); assert.ok([...vals].every(v => /^([A-E]-Replen|Non-replen|Replen \(no quintile\))$/.test(v)), [...vals].join("|"));
     await page.click('.fbtn[data-f="rep"]'); await page.waitForSelector("#popList li");
     const opts = await page.$$eval("#popList li", l => l.map(x => x.textContent));
@@ -302,6 +302,15 @@ test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, a
     ({ h, rows } = await grab());
     assert.ok(rows.length > 1 && rows.slice(1).every(r => r[ri] === "A-Replen"), rows.slice(1, 4).map(r => r[ri]).join("|"));
     await page.click('.fbtn[data-f="rep"]'); await page.waitForSelector("#popAll"); await page.click("#popAll"); await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+    // Replen Ind: its own filter, Replenishment or Non-replen
+    const ii = h.indexOf("Replen Ind");
+    await page.click('.fbtn[data-f="ri"]'); await page.waitForSelector("#popList li");
+    const li2 = await page.$$("#popList li"), o2 = await page.$$eval("#popList li", l => l.map(x => x.textContent));
+    assert.ok(o2[0].startsWith("Replenishment") && o2[1].startsWith("Non-replen"), o2.join("|"));
+    await li2[0].hover(); await (await li2[0].$(".only")).click(); await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+    ({ h, rows } = await grab());
+    assert.ok(rows.length > 1 && rows.slice(1).every(r => r[ii] === "Replenishment"), rows.slice(1, 4).map(r => r[ii]).join("|"));
+    await page.click('.fbtn[data-f="ri"]'); await page.waitForSelector("#popAll"); await page.click("#popAll"); await page.keyboard.press("Escape"); await page.waitForTimeout(300);
     await page.click('#tabs a[href="#brand"]'); await page.waitForTimeout(300);
     assert.equal(await page.$('.fbtn[data-f="rep"]'), null, "no replenishment filter off the style page");
     await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400); }
@@ -318,6 +327,31 @@ test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, a
     const tot = await page.$eval("#main tbody tr.total", tr => [...tr.cells].map(c => c.textContent.trim()));
     assert.match(tot[hh.indexOf("% of SOH cost")], /\d.*%/, id + " aged % total");
   }
+  assert.deepEqual(errors, []);
+});
+
+test("Newness: brand report of styles ranged 1-4 or 1-8 weeks, with ASP, online mix and newness mix", async () => {
+  await page.click('#tabs a[href="#newness"]'); await page.waitForTimeout(500);
+  const read = async () => ({ h: await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim())),
+    g: await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent.trim())),
+    rows: await page.$$eval("#main tbody tr", trs => trs.map(tr => [...tr.cells].map(c => c.textContent.trim()))) });
+  let { h, g, rows } = await read();
+  assert.equal(h[0], "Brand");
+  for (const x of ["New styles", "% of sales", "% of SOH cost", "Sell-thru TY"]) assert.ok(h.includes(x), x + ": " + h.join("|"));
+  assert.ok(g.some(x => /ASP/.test(x)) && g.some(x => /Online mix/.test(x)), g.join("|"));
+  assert.ok(!h.includes("LY"), "this year only");
+  const n = v => +v.replace(/[$,%]/g, "") || 0, ns = h.indexOf("New styles");
+  const four = n(rows[0][ns]);
+  assert.ok(four > 0 && rows.length > 2);
+  await page.click('[data-nw="8"]'); await page.waitForTimeout(400);
+  ({ h, rows } = await read());
+  assert.ok(n(rows[0][ns]) > four, `8 weeks ${rows[0][ns]} vs 4 weeks ${four}`);
+  assert.match((await page.$$eval("#main .toolbar .note", e => e.map(x => x.textContent))).join(" "), /ranged 1–8 weeks/);
+  // product type rows too, and no broken numbers
+  await page.click('[data-view="pt"]'); await page.waitForTimeout(400);
+  assert.equal((await read()).h[0], "Product type");
+  assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
+  await page.click('[data-nw="4"]'); await page.click('[data-view="brand"]'); await page.waitForTimeout(300);
   assert.deepEqual(errors, []);
 });
 
@@ -343,7 +377,7 @@ test("Swing report: BTA sales risk at the STD run rate", async () => {
 
 test("tabs in the agreed order", async () => {
   const ids = await page.$$eval("#tabs a", a => a.map(x => x.getAttribute("href").slice(1)));
-  const want = ["summary", "category", "wssi", "merchandise", "brand", "product-type", "ncv", "location", "asr", "consumer-spend", "aged-health", "top-styles", "swing", "forward", "promotions", "marketing-calendar"];
+  const want = ["summary", "category", "wssi", "merchandise", "brand", "newness", "product-type", "ncv", "location", "asr", "consumer-spend", "aged-health", "top-styles", "swing", "forward", "promotions", "marketing-calendar"];
   assert.deepEqual(ids.filter(i => want.includes(i)), want);
 });
 

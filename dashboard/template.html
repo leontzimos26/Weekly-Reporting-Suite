@@ -383,7 +383,8 @@ const FILTERS = [
   { key: "colour", label: "NCV colour", group: "Product", ent: "colour", get: i => COLOURS[i] },
   { key: "ncv", label: "NCV cycle", group: "Product", ent: "ncv", get: i => NCVS[i].name },
   { key: "sup", label: "Supplier", group: "Product", ent: "sup", get: i => ASR.suppliers[i] }, // ASR tab only: supplier from the style data
-  { key: "rep", label: "Replenishment", group: "Product", ent: "rep", get: i => S.reps[i] }, // Top 100 styles only: the style data's replenishment indicator
+  { key: "ri", label: "Replen Ind", group: "Product", ent: "ri", get: i => S.ris[i] }, // Top 100 styles only: Replenishment Ind from the style data
+  { key: "rep", label: "Replen quintile", group: "Product", ent: "rep", get: i => S.reps[i] }, // Top 100 styles only: Replen-Quintile (else Replenishment Ind)
 ];
 function priceStatus(colour) { return colour === "No NCV" ? "Full price" : "Clearance"; }
 const ENT_SIZE = { cg: CGS.length, loc: LOCS.length, brand: BRANDS.length, pt: PTS.length, colour: COLOURS.length, ncv: NCVS.length };
@@ -418,7 +419,7 @@ function rebuildMasks() {
   masksBySig.set(sig, masks);
 }
 function buildMasks() {
-  masks = { cg: entityMask("cg"), loc: entityMask("loc"), brand: entityMask("brand"), pt: entityMask("pt"), colour: entityMask("colour"), ncvOnly: entityMask("ncv"), sup: entityMask("sup"), rep: entityMask("rep") };
+  masks = { cg: entityMask("cg"), loc: entityMask("loc"), brand: entityMask("brand"), pt: entityMask("pt"), colour: entityMask("colour"), ncvOnly: entityMask("ncv"), sup: entityMask("sup"), rep: entityMask("rep"), ri: entityMask("ri") };
   const nm = new Uint8Array(NCVS.length);
   for (let i = 0; i < NCVS.length; i++) nm[i] = masks.ncvOnly[i] && masks.colour[NCVS[i].colour] ? 1 : 0;
   masks.ncv = nm;
@@ -429,6 +430,7 @@ function optionsFor(f) {
   const vals = [...seen.keys()];
   if (f.ent === "colour") return vals;
   if (f.ent === "rep") return S.reps.filter(v => seen.has(v)); // A to E, then replenishment without a quintile, then non-replen
+  if (f.ent === "ri") return S.ris.filter(v => seen.has(v));
   return vals.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
 }
 
@@ -2199,6 +2201,10 @@ const PAGES = [
         levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
       return groupView(id, label, CGS, c => id === "remit" ? c.remit || "Unmapped" : c[id]); }) },
   { id: "brand", label: "Brand", dim: "brand", aged: true, views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS, agedField: "brand", agedKey: b => b }, ...(REMIT_ON ? [remitView(() => BRANDS, "brand")] : [])] },
+  { id: "newness", label: "Newness", dim: "brand", newness: true, tyOnly: true, views: [
+      { id: "brand", label: "Brand", field: "brand", lookup: () => null, names: () => BRANDS },
+      { id: "pt", label: "Product type", field: "pt", lookup: () => null, names: () => PTS },
+      { id: "cg", label: "Class group", field: "cg", lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")") }] },
   { id: "product-type", label: "Product type", dim: "pt", aged: true, views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS, agedField: "pt", agedKey: p => p }, ...(REMIT_ON ? [remitView(() => PTS, "product type")] : [])] },
   { id: "ncv", label: "NCV cycle colour", dim: "ncv", tyOnly: true, aged: true, views: [
       { id: "colour", label: "Colour", lookup: () => Int32Array.from(NCVS, n => n.colour), names: () => COLOURS, swatch: true, agedKey: c => c,
@@ -2416,7 +2422,8 @@ const STYLE_COLS = [
   { grp: "Style", id: "brand", label: "Brand", f: r => BRANDS[r.brand], t: "txt", txt: 1 },
   { grp: "Style", id: "pt", label: "Product type", f: r => PTS[r.pt], t: "txt", txt: 1 },
   { grp: "Style", id: "cg", label: "Class group", f: r => CGS[r.cg].desc, t: "txt", txt: 1 },
-  { grp: "Style", id: "rep", label: "Replenishment", f: r => S.reps && r.rp !== undefined ? S.reps[r.rp] : "", t: "txt", txt: 1 },
+  { grp: "Style", id: "ri", label: "Replen Ind", f: r => S.ris && r.ri !== undefined ? S.ris[r.ri] : "", t: "txt", txt: 1 },
+  { grp: "Style", id: "rep", label: "Replen quintile", f: r => S.reps && r.rp !== undefined ? S.reps[r.rp] : "", t: "txt", txt: 1 },
   { grp: "Style", id: "sup", label: "Supplier", f: r => S.suppliers ? S.suppliers[r.sup] : "", t: "txt", txt: 1 },
   { grp: "Style", id: "colour", label: "NCV colour", f: r => COLOURS[r.colour], t: "sw", txt: 1 },
   { grp: "Style", id: "scol", label: "Supplier colour", f: r => supplierColour(r), t: "txt", txt: 1 },
@@ -2447,9 +2454,9 @@ const STYLE_COLS = [
   { grp: "Replenishment (ASR)", id: "oosp", label: "OOS %", f: r => r.a.skuloc ? r.a.oos / r.a.skuloc : null, t: "pct", c: -1 },
   // current average prices of the stock on hand: cost (SOH cost / SOH units) and retail inc GST (SOH $ / SOH units x 1.1)
 ];
-const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","sohu_ly","aged","osu","su_ly","suhly"];
+const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","sohu_ly","aged","osu","su_ly","suhly","osd","oshd"];
 const STYLE_WS = { wsu: "su", wsuh: "suh", wsohu: "sohu" }; // wholesale-only copies for sell-through
-const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","aged"]);
+const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","aged","osd","oshd"]);
 // OOS by style code from the ASR extract, built once
 let asrOosMap = null;
 function asrOosBy() {
@@ -2471,10 +2478,12 @@ function topStyles(st) {
   for (let i = 0; i < S.n; i++) {
     if (!(mc[S.cg[i]] && mb[S.brand[i]] && mp[S.pt[i]] && mco[S.colour[i]])) continue;
     if (S.rp && !masks.rep[S.rp[i]]) continue;
+    if (S.ri && !masks.ri[S.ri[i]]) continue;
     const id = S.style[i]; let r = byStyle.get(id);
     if (!r) { r = { style: id, desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], scol: S.scol ? S.scol[i] : 0, sup: S.supplier ? S.supplier[i] : 0, a: Object.fromEntries([...STYLE_MET, ...Object.keys(STYLE_WS)].map(k => [k, 0])) }; byStyle.set(id, r); }
     for (const k of STYLE_MET) if (S[k]) r.a[k] += STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i];
     if (S.rp && (r.rp === undefined || S.rp[i] < r.rp)) r.rp = S.rp[i];
+    if (S.ri && (r.ri === undefined || S.ri[i] < r.ri)) r.ri = S.ri[i];
     if (WS_CG[S.cg[i]]) for (const k in STYLE_WS) r.a[k] += S[STYLE_WS[k]][i];
   }
   const rk = SK[per][st.rank] || st.rank; // stock measures are point in time, the same in both periods
@@ -2489,16 +2498,53 @@ function topStyles(st) {
   return { rows: top, total: { a: tot }, universe: all.length };
 }
 
+// ---------- Newness: styles ranged 1-4 or 1-8 weeks (# of wks ranged in the style extract) ----------
+let newWks = 4;
+const NEW_ON = () => !!(S && S.wr);
+// style-data keys -> the location fact keys the Brand report's columns read, so the same columns work here
+const NEW_MAP = { su: "su", suh: "su_h", s: "s", sh: "sh", md: "md", mdh: "mdh", gp: "gp", gph: "gp_h", sohu: "sohu", wac: "wac",
+  su_ly: "su_ly", suhly: "su_h_ly", s_ly: "s_ly", shly: "sh_ly", sohu_ly: "sohu_ly" };
+function newnessAgg(page, view) {
+  return memo("new|" + view.id + "|" + newWks + "|" + per, () => {
+    const F_ = S[view.field], G = view.names().length, mc = masks.cg, mb = masks.brand, mp = masks.pt, mco = masks.colour;
+    const acc = Array.from({ length: G }, () => ({})), sty = Array.from({ length: G }, () => new Set()), tot = {}, tst = new Set();
+    const on = per === "wk" ? "osd" : "oshd";
+    for (let i = 0; i < S.n; i++) {
+      if (!(mc[S.cg[i]] && mb[S.brand[i]] && mp[S.pt[i]] && mco[S.colour[i]])) continue;
+      const a = acc[F_[i]], isNew = S.wr[i] >= 1 && S.wr[i] <= newWks, ws = WS_CG[S.cg[i]];
+      // every style's sales and stock, for the newness mix
+      a.all_s = (a.all_s || 0) + S.s[i] / 100; a.all_sh = (a.all_sh || 0) + S.sh[i] / 100; a.all_wac = (a.all_wac || 0) + S.wac[i] / 100;
+      if (!isNew) continue;
+      for (const k in NEW_MAP) if (S[k]) a[NEW_MAP[k]] = (a[NEW_MAP[k]] || 0) + (STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i]);
+      if (ws) { a.w_su = (a.w_su || 0) + S.su[i]; a.w_su_h = (a.w_su_h || 0) + S.suh[i]; a.w_sohu = (a.w_sohu || 0) + S.sohu[i]; }
+      if (S[on]) a.on_s = (a.on_s || 0) + S[on][i] / 100;
+      sty[F_[i]].add(S.style[i]); tst.add(S.style[i]);
+    }
+    const rows = [];
+    const keys = ["su", "su_h", "s", "sh", "md", "mdh", "gp", "gp_h", "sohu", "wac", "w_su", "w_su_h", "w_sohu", "on_s", "su_ly", "su_h_ly", "s_ly", "sh_ly", "sohu_ly"];
+    const fill = a => { for (const k of keys) a[k] = a[k] || 0; a.on_sly = 0; return a; };
+    acc.forEach((a, g_) => { if (!sty[g_].size) return; a.nst = sty[g_].size; rows.push({ label: view.names()[g_], g: g_, a: fill(a) }); addInto(tot, a); });
+    tot.nst = tst.size;
+    return { rows, total: fill(tot) };
+  });
+}
+const NEW_COLS = [
+  { grp: "Newness", id: "nst", label: "New styles", f: a => a.nst ?? null, t: "int" },
+  { grp: "Newness", id: "nmix", label: "% of sales", f: a => div(g(a, "s"), per === "wk" ? a.all_s : a.all_sh), t: "pct" },
+  { grp: "Newness", id: "nstk", label: "% of SOH cost", f: a => div(a.wac, a.all_wac), t: "pct" },
+];
+
 // ---------- executive summary ----------
 const SUMMARY_KEYS = new Set(["tpc", "mix", "cat", "remit"]);
 function filterApplies(f) {
   if (f.ent === "sup") return !!(current && current.asr && ASR && ASR.suppliers);
   if (f.ent === "rep") return !!(current && current.styles && S && S.reps);
+  if (f.ent === "ri") return !!(current && current.styles && S && S.ris);
   if (current && current.summary) return SUMMARY_KEYS.has(f.key);
   // the promotional file has no class groups, so the marketing calendar drops that one selection
   if (current && current.mk) return f.ent === "cg" && f.key !== "cg";
   if (current && (current.mfp || current.id === "aged-health" || current.asr || current.promo || current.cs)) return f.ent === "cg";
-  if (current && current.styles) return !(f.ent === "loc" || f.key === "ncv");
+  if (current && (current.styles || current.newness)) return !(f.ent === "loc" || f.key === "ncv");
   return true;
 }
 const SUM_LOC = { lookup: () => null, names: () => LOCS.map(l => l.name) };
@@ -3569,7 +3615,8 @@ function renderPage() {
   if (page.top10) return renderTop10(page, st, main);
   if (page.styles) return renderStyles(page, st, main);
   const view = page.views.find(v => v.id === st.view) || page.views[0];
-  const { rows, total } = aggregate(page, view);
+  if (page.newness && !NEW_ON()) { main.innerHTML = `<div class="empty">Newness needs a "# of wks ranged" column in the style info export. Add it to the export and rebuild, and this tab fills in.</div>`; return; }
+  const { rows, total } = page.newness ? (r => ({ rows: r.rows.slice(), total: { ...r.total } }))(newnessAgg(page, view)) : aggregate(page, view);
   const tyOnly = !!page.tyOnly;
   const showAged = page.aged && view.agedKey && !storeFilterOn();
   if (showAged) {
@@ -3595,6 +3642,10 @@ function renderPage() {
     rows.forEach(r => put(r.a, byG.get(r.g))); put(total, on.total);
   }
   if (showAged) cols = [...cols, ...AGED_COLS];
+  if (page.newness) { // ASP and online mix (TY) after Sales $, the newness mix up front
+    const k = cols.findIndex(c => c.id === "s"), add = [...ONL_COLS, ...ASP_COLS].filter(c => !c.ly && !/_vp?$/.test(c.id));
+    cols = [...NEW_COLS, ...cols.slice(0, k + 1), ...add, ...cols.slice(k + 1)];
+  }
   if (view.extraCols) { const x = view.extraCols(); cols = [...x.filter(c => !(hideLY && c.ly)), ...cols]; }
   const col = cols.find(c => c.id === st.sort) || (view.extraCols || (() => []))().find(c => c.id === st.sort) || COLS.find(c => c.id === st.sort) || COLS.find(c => c.id === "s");
   const key0 = st.sort === "label" ? r => r.label : r => { const v = col.f(r.a); return v === null ? -Infinity : v; };
@@ -3628,9 +3679,9 @@ function renderPage() {
     <div class="toolbar"><h2>By ${esc(view.label.toLowerCase())}</h2>${viewSeg}
       <input type="search" id="q" placeholder="Find ${esc(view.label.toLowerCase())}" value="${esc(st.q)}" aria-label="Find a row">
       <span class="spacer"></span>
-      ${brandSeg}${subSeg}${perSeg()}${tyOnly ? "" : `<span class="seg" role="group" aria-label="Last year columns"><button data-ly="0" aria-pressed="${!hideLY}">Show LY</button><button data-ly="1" aria-pressed="${hideLY}">Hide LY</button></span>`}${unitSeg()}
+      ${page.newness ? `<span class="seg" role="group" aria-label="Newness window" title="Styles by # of weeks ranged"><button data-nw="4" aria-pressed="${newWks === 4}">4 Weeks New</button><button data-nw="8" aria-pressed="${newWks === 8}">8 Weeks New</button></span>` : ""}${brandSeg}${subSeg}${perSeg()}${tyOnly ? "" : `<span class="seg" role="group" aria-label="Last year columns"><button data-ly="0" aria-pressed="${!hideLY}">Show LY</button><button data-ly="1" aria-pressed="${hideLY}">Hide LY</button></span>`}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}
-      <span class="note">${leaves.length} of ${rows.length} rows${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : `. Aged stock shows in the ${page.views.filter(v => v.agedKey).map(v => v.label).join(" and ")} view${page.views.filter(v => v.agedKey).length > 1 ? "s" : ""}`) : ""}</span></div>
+      <span class="note">${leaves.length} of ${rows.length} rows${page.newness ? `. New = styles ranged 1–${newWks} weeks (# of wks ranged in the style info export), national; % of sales and % of SOH cost are against every style in the row` : ""}${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : `. Aged stock shows in the ${page.views.filter(v => v.agedKey).map(v => v.label).join(" and ")} view${page.views.filter(v => v.agedKey).length > 1 ? "s" : ""}`) : ""}</span></div>
     <div class="tscroll"><table class="t">${headerHtml(cols, view.label, st)}<tbody>
       <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
       ${firstBatch(shown, rowHtml, cols.length + 1)}
@@ -3718,6 +3769,7 @@ function wireTable(st) {
     renderPage(); });
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
+  $$("[data-nw]").forEach(b => b.onclick = () => { newWks = +b.dataset.nw; renderPage(); });
   $$("[data-ly]").forEach(b => b.onclick = () => { hideLY = b.dataset.ly === "1"; renderPage(); });
   $$("[data-subs]").forEach(b => b.onclick = () => { st.subs = b.dataset.subs === "1"; renderPage(); });
   $$("table.t tbody").forEach(tb => tb.onclick = e => { const tr = e.target.closest("tr.sub"); if (!tr || !tb.contains(tr)) return; const p = tr.dataset.path; if (st.collapsed.has(p)) st.collapsed.delete(p); else st.collapsed.add(p); renderPage(); });
@@ -3777,7 +3829,7 @@ async function boot() {
       F.mets.push(a); off += 4 * n;
     }
     const [sRaw, mRaw, aRaw, cRaw] = await Promise.all([gunzip(STYLE_B64), MF && MFP_B64 ? gunzip(MFP_B64) : null, ASR_B64 ? gunzip(ASR_B64) : null, CS_B64 ? gunzip(CS_B64) : null]);
-    S = JSON.parse(new TextDecoder().decode(sRaw)); if (S.reps) ENT_SIZE.rep = S.reps.length;
+    S = JSON.parse(new TextDecoder().decode(sRaw)); if (S.reps) ENT_SIZE.rep = S.reps.length; if (S.ris) ENT_SIZE.ri = S.ris.length;
     if (mRaw) MFD = decodeMFP(mRaw);
     if (aRaw) { ASR = JSON.parse(new TextDecoder().decode(aRaw)); if (ASR.suppliers) ENT_SIZE.sup = ASR.suppliers.length; }
     if (cRaw) CSD = JSON.parse(new TextDecoder().decode(cRaw));

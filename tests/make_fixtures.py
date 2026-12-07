@@ -220,6 +220,13 @@ def asr_oos(styles, sts):
             soh = R.randint(0, 30)
             rows.append([code, f"Style {code % 1000}", st["id"], st["name"], q, cg["id"], soh * R.uniform(30, 90), soh, R.randint(0, 5),
                          R.randint(0, 3), R.randint(0, 10), R.randint(0, 40), round(R.uniform(0, 45), 4), R.randint(1, 8), R.randint(0, 2)])
+    # a warehouse too (own random stream, so the other fixtures stay as they were)
+    import random
+    w = random.Random(7)
+    wh = [st for st in sts if st["type"] == "WAREHOUSES"][:1]
+    for code, cg in styles[:150]:
+        for st in wh:
+            rows.append([code, f"Style {code % 1000}", st["id"], st["name"], w.choice(QUINTILES), cg["id"], 900.0, 30, 0, 0, 0, 0, 0.0, w.randint(1, 8), w.randint(0, 3)])
     return pd.DataFrame(rows)
 
 

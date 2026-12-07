@@ -1755,7 +1755,9 @@ function locSrc() {
     sl: L.skuloc, oos: L.oos, sohu: L.sohu, sohr: L.sohr, sit: L.sit, soo: L.soo, soa: L.soa, w13: L.s13.map(v => v / 13),
     sk: z, sk_ly: z, sl_ly: z, oos_ly: z, su: z, wac: z, aged: z };
 }
-const olRegion = (l, O = locSrc()) => { const x = O.lx[l]; return x >= 0 ? LOCS[x].region || "Unmapped" : "Not in the store index"; };
+// locations the store index codes as warehouses sit together under "Warehouses" (not their own region)
+const isWh = x => x >= 0 && /^warehouse/i.test(LOCS[x].type || "");
+const olRegion = (l, O = locSrc()) => { const x = O.lx[l]; return x >= 0 ? (isWh(x) ? "Warehouses" : LOCS[x].region || "Unmapped") : "Not in the store index"; };
 // sums the location file by key(row) -> label, under the class group, store, brand and supplier filters and the quintile pick
 function olGroup(key, q = asrQ, O = ASR.ol) {
   // a national file (no locations) ignores the store filter; the store and region views read locSrc()
@@ -1960,7 +1962,8 @@ function renderAsr(page, st, main) {
     const reg = LO ? olTable([...olGroup(k => olRegion(LO.l[k], LO), asrQ, LO).values()].sort(sortOos), "Region", { max: 420, noLy }) : null;
     const cats = olTable([...olGroup(k => CGS[ASR.ol.c[k]].cat).values()].sort((a, b) => b.a.sl - a.a.sl), "Category");
     const supRows = [...olGroup(k => ASR.suppliers[ASR.ol.p[k]]).values()].sort((a, b) => b.a.sl - a.a.sl), sups = olTable(supRows, "Supplier");
-    const stores = LO ? olTable([...olGroup(k => LO.lname[LO.l[k]] + " (" + LO.lid[LO.l[k]] + ")", asrQ, LO).values()].sort(sortOos), "Store", { noLy }) : null;
+    // stores only: warehouses are in the region table as one "Warehouses" line
+    const stores = LO ? olTable([...olGroup(k => isWh(LO.lx[LO.l[k]]) ? null : LO.lname[LO.l[k]] + " (" + LO.lid[LO.l[k]] + ")", asrQ, LO).values()].sort(sortOos), "Store", { noLy }) : null;
     const locNote = noLy ? `<p class="note" style="padding:0 12px 6px">Regions and stores come from the ASR style file (store level, no LY), so their sku/loc and OOS totals can differ a little from the national file above.</p>` : "";
     lastTable = { cols: sups.cols.map(c => ({ label: c.label, t: c.t === "wc" ? "dec" : c.t })), first: "Supplier", rows: supRows.map(r => [r.label, ...sups.cols.map(c => c.f(r.a, r))]), total: ["Total", ...sups.cols.map(c => c.f(olTot(supRows)))] };
     main.innerHTML = head + kp + `<section class="card"><div class="toolbar"><h2>Overview</h2><span class="note">From the OOS file${asrQ !== "all" ? `; tiles and drill down for quintile ${esc(asrQ)}` : ""}. In stock % = 1 − OOS count ÷ sku/loc count; LY from the same file. Weeks cover = SOH units ÷ average weekly units sold over the last 13 weeks.</span></div>

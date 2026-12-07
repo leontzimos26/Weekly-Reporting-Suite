@@ -798,6 +798,11 @@ test("national OOS file: regions and stores from the ASR style file, without LY"
   assert.ok(reg && sto && q, heads.map(h => h[0]).join("|"));
   assert.ok(!reg.includes("In stock % LY") && !sto.includes("OOS % LY"), reg.join("|"));
   assert.ok(q.includes("In stock % LY"), "quintiles keep LY");
+  // warehouses: one "Warehouses" line among the regions, not in the store list
+  const firstCol = await p.$$eval("table.asr", ts => ts.map(t => [t.querySelector("thead th").textContent.trim(), [...t.querySelectorAll("tbody td.first")].map(x => x.textContent.trim())]));
+  const regs = firstCol.find(x => x[0] === "Region")[1], stores = firstCol.find(x => x[0] === "Store")[1];
+  assert.ok(regs.includes("Warehouses"), regs.join("|"));
+  assert.ok(stores.length > 3 && !stores.includes("Store 23 (23)"), "no warehouse (fixture store 23) in the store list");
   assert.match(t, /\d+\.\d wks/);
   assert.doesNotMatch(t, /NaN|undefined|Infinity/);
   await p.click('[data-asrv="alerts"]'); await p.waitForTimeout(600);

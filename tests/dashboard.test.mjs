@@ -347,6 +347,13 @@ test("Newness: brand report of styles ranged 1-4 or 1-8 weeks, with ASP, online 
   ({ h, rows } = await read());
   assert.ok(n(rows[0][ns]) > four, `8 weeks ${rows[0][ns]} vs 4 weeks ${four}`);
   assert.match((await page.$$eval("#main .toolbar .note", e => e.map(x => x.textContent))).join(" "), /ranged 1–8 weeks/);
+  // the new styles under each brand, each with its share of the brand
+  await page.click('[data-nstyles="1"]'); await page.waitForTimeout(400);
+  { const br = await page.$$eval("#main tbody tr", t => t.map(x => [x.className, x.cells[0].textContent.trim(), x.cells[1].textContent.trim()]));
+    const st_ = br.filter(r => /brand/.test(r[0]));
+    assert.equal(st_.length, n(br[0][2]), "one row per new style");
+    assert.ok(st_.every(r => /^· \d+ /.test(r[1]) || /^\d+ /.test(r[1])), st_.slice(0, 2).join("|")); }
+  await page.click('[data-nstyles="0"]'); await page.waitForTimeout(300);
   // product type rows too, and no broken numbers
   await page.click('[data-view="pt"]'); await page.waitForTimeout(400);
   assert.equal((await read()).h[0], "Product type");

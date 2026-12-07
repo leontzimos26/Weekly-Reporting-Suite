@@ -34,7 +34,7 @@ and this repository is public.
 | Page | Rows by |
 | --- | --- |
 | Executive summary | Highlights, alerts and top / bottom 5 locations, product types and brands. Filters: TPC, category, merchandise mix |
-| Newness | The Brand report (this year only) for new styles: 4 Weeks New (ranged 1–4 weeks) or 8 Weeks New (1–8 weeks), from the `# of wks ranged` column of the style info export. Rows by brand, product type or class group; new styles, % of sales and % of SOH cost against every style in the row, ASP $ inc GST and online mix. National (the style extract has no location). Shows a note until the export has the column |
+| Newness | The Brand report (this year only) for new styles: 4 Weeks New (ranged 1–4 weeks) or 8 Weeks New (1–8 weeks), from the `# of wks ranged` column of the style info export. Rows by brand, product type or class group; new styles, % of sales and % of SOH cost against every style in the row, ASP $ inc GST and online mix. "Show styles" lists each row's new styles underneath (their % of sales and % of SOH cost are against every style in that row). National (the style extract has no location). Shows a note until the export has the column |
 | Product type | Product type, with aged stock over 6 months at cost and its % of SOH cost |
 | Brand | Brand, with aged stock over 6 months at cost and its % of SOH cost |
 | NCV cycle colour | Full price (No NCV) vs clearance (NCV colours), by colour or full cycle. This year only, with aged stock |

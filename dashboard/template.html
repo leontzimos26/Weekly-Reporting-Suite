@@ -2508,6 +2508,7 @@ function newnessAgg(page, view) {
   return memo("new|" + view.id + "|" + newWks + "|" + per, () => {
     const F_ = S[view.field], G = view.names().length, mc = masks.cg, mb = masks.brand, mp = masks.pt, mco = masks.colour;
     const acc = Array.from({ length: G }, () => ({})), sty = Array.from({ length: G }, () => new Set()), tot = {}, tst = new Set();
+    const byStyle = Array.from({ length: G }, () => new Map()); // row -> style -> { label, a }
     const on = per === "wk" ? "osd" : "oshd";
     for (let i = 0; i < S.n; i++) {
       if (!(mc[S.cg[i]] && mb[S.brand[i]] && mp[S.pt[i]] && mco[S.colour[i]])) continue;
@@ -2515,17 +2516,24 @@ function newnessAgg(page, view) {
       // every style's sales and stock, for the newness mix
       a.all_s = (a.all_s || 0) + S.s[i] / 100; a.all_sh = (a.all_sh || 0) + S.sh[i] / 100; a.all_wac = (a.all_wac || 0) + S.wac[i] / 100;
       if (!isNew) continue;
-      for (const k in NEW_MAP) if (S[k]) a[NEW_MAP[k]] = (a[NEW_MAP[k]] || 0) + (STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i]);
-      if (ws) { a.w_su = (a.w_su || 0) + S.su[i]; a.w_su_h = (a.w_su_h || 0) + S.suh[i]; a.w_sohu = (a.w_sohu || 0) + S.sohu[i]; }
-      if (S[on]) a.on_s = (a.on_s || 0) + S[on][i] / 100;
+      let so = byStyle[F_[i]].get(S.style[i]);
+      if (!so) byStyle[F_[i]].set(S.style[i], so = { label: `${S.style[i]} ${S.desc[i]}`, a: { nst: 1 } });
+      for (const t_ of [a, so.a]) {
+        for (const k in NEW_MAP) if (S[k]) t_[NEW_MAP[k]] = (t_[NEW_MAP[k]] || 0) + (STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i]);
+        if (ws) { t_.w_su = (t_.w_su || 0) + S.su[i]; t_.w_su_h = (t_.w_su_h || 0) + S.suh[i]; t_.w_sohu = (t_.w_sohu || 0) + S.sohu[i]; }
+        if (S[on]) t_.on_s = (t_.on_s || 0) + S[on][i] / 100;
+      }
       sty[F_[i]].add(S.style[i]); tst.add(S.style[i]);
     }
     const rows = [];
     const keys = ["su", "su_h", "s", "sh", "md", "mdh", "gp", "gp_h", "sohu", "wac", "w_su", "w_su_h", "w_sohu", "on_s", "su_ly", "su_h_ly", "s_ly", "sh_ly", "sohu_ly"];
     const fill = a => { for (const k of keys) a[k] = a[k] || 0; a.on_sly = 0; return a; };
-    acc.forEach((a, g_) => { if (!sty[g_].size) return; a.nst = sty[g_].size; rows.push({ label: view.names()[g_], g: g_, a: fill(a) }); addInto(tot, a); });
+    const styles = new Map();
+    acc.forEach((a, g_) => { if (!sty[g_].size) return; a.nst = sty[g_].size; rows.push({ label: view.names()[g_], g: g_, a: fill(a) }); addInto(tot, a);
+      // a style's % of sales and % of SOH cost are against every style in its row
+      styles.set(g_, [...byStyle[g_].values()].map(x => ({ label: x.label, a: Object.assign(fill(x.a), { all_s: a.all_s, all_sh: a.all_sh, all_wac: a.all_wac }) }))); });
     tot.nst = tst.size;
-    return { rows, total: fill(tot) };
+    return { rows, total: fill(tot), styles };
   });
 }
 const NEW_COLS = [
@@ -3616,7 +3624,8 @@ function renderPage() {
   if (page.styles) return renderStyles(page, st, main);
   const view = page.views.find(v => v.id === st.view) || page.views[0];
   if (page.newness && !NEW_ON()) { main.innerHTML = `<div class="empty">Newness needs a "# of wks ranged" column in the style info export. Add it to the export and rebuild, and this tab fills in.</div>`; return; }
-  const { rows, total } = page.newness ? (r => ({ rows: r.rows.slice(), total: { ...r.total } }))(newnessAgg(page, view)) : aggregate(page, view);
+  const nwAgg = page.newness ? newnessAgg(page, view) : null;
+  const { rows, total } = nwAgg ? { rows: nwAgg.rows.slice(), total: { ...nwAgg.total } } : aggregate(page, view);
   const tyOnly = !!page.tyOnly;
   const showAged = page.aged && view.agedKey && !storeFilterOn();
   if (showAged) {
@@ -3664,7 +3673,12 @@ function renderPage() {
       if (l.length > 1) l.sort(sortFn).forEach(b => out.push({ label: b.label, a: b.a, brand: true, depth: (r.depth || 0) + 1 })); }
     shown = out;
   }
-  const brandSeg = brandable ? `<span class="seg" role="group" aria-label="Show ${SB.label} underneath" title="List ${SB.label} under each ${esc(view.label.toLowerCase())} that has more than one"><button data-brands="1" aria-pressed="${!!st.brands}">Show ${SB.label}</button><button data-brands="0" aria-pressed="${!st.brands}">Hide ${SB.label}</button></span>` : "";
+  if (nwAgg && st.nstyles) { // Newness: each row's new styles underneath
+    const out = [];
+    for (const r of shown) { out.push(r); if (r.sub) continue; (nwAgg.styles.get(r.g) || []).slice().sort(sortFn).forEach(x => out.push({ label: x.label, a: x.a, brand: true, depth: (r.depth || 0) + 1 })); }
+    shown = out;
+  }
+  const brandSeg = nwAgg ? `<span class="seg" role="group" aria-label="New styles underneath" title="List the new styles under each ${esc(view.label.toLowerCase())}"><button data-nstyles="1" aria-pressed="${!!st.nstyles}">Show styles</button><button data-nstyles="0" aria-pressed="${!st.nstyles}">Hide styles</button></span>` : brandable ? `<span class="seg" role="group" aria-label="Show ${SB.label} underneath" title="List ${SB.label} under each ${esc(view.label.toLowerCase())} that has more than one"><button data-brands="1" aria-pressed="${!!st.brands}">Show ${SB.label}</button><button data-brands="0" aria-pressed="${!st.brands}">Hide ${SB.label}</button></span>` : "";
   const viewSeg = page.views.length > 1 ? `<label class="note" for="viewSel">Rows by</label><span class="seg" role="group" aria-label="Rows by">${page.views.map(v => `<button data-view="${v.id}" aria-pressed="${v.id === view.id}">${esc(v.label)}</button>`).join("")}</span>` : "";
   const sw = view.swatch;
   lastTable = { cols: cols, first: view.label, rows: shown.map(r => ["  ".repeat(r.depth || 0) + (r.brand ? "· " : "") + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]), total: ["Total", ...cols.map(c => c.f(total))], kinds: shown.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") };
@@ -3681,7 +3695,7 @@ function renderPage() {
       <span class="spacer"></span>
       ${page.newness ? `<span class="seg" role="group" aria-label="Newness window" title="Styles by # of weeks ranged"><button data-nw="4" aria-pressed="${newWks === 4}">4 Weeks New</button><button data-nw="8" aria-pressed="${newWks === 8}">8 Weeks New</button></span>` : ""}${brandSeg}${subSeg}${perSeg()}${tyOnly ? "" : `<span class="seg" role="group" aria-label="Last year columns"><button data-ly="0" aria-pressed="${!hideLY}">Show LY</button><button data-ly="1" aria-pressed="${hideLY}">Hide LY</button></span>`}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}
-      <span class="note">${leaves.length} of ${rows.length} rows${page.newness ? `. New = styles ranged 1–${newWks} weeks (# of wks ranged in the style info export), national; % of sales and % of SOH cost are against every style in the row` : ""}${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : `. Aged stock shows in the ${page.views.filter(v => v.agedKey).map(v => v.label).join(" and ")} view${page.views.filter(v => v.agedKey).length > 1 ? "s" : ""}`) : ""}</span></div>
+      <span class="note">${leaves.length} of ${rows.length} rows${page.newness ? `. New = styles ranged 1–${newWks} weeks (# of wks ranged in the style info export), national; % of sales and % of SOH cost are against every style in the row (a style's, against every style in its ${esc(view.label.toLowerCase())})` : ""}${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : `. Aged stock shows in the ${page.views.filter(v => v.agedKey).map(v => v.label).join(" and ")} view${page.views.filter(v => v.agedKey).length > 1 ? "s" : ""}`) : ""}</span></div>
     <div class="tscroll"><table class="t">${headerHtml(cols, view.label, st)}<tbody>
       <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
       ${firstBatch(shown, rowHtml, cols.length + 1)}
@@ -3770,6 +3784,7 @@ function wireTable(st) {
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   $$("[data-per]").forEach(b => b.onclick = () => { per = b.dataset.per; renderPage(); });
   $$("[data-nw]").forEach(b => b.onclick = () => { newWks = +b.dataset.nw; renderPage(); });
+  $$("[data-nstyles]").forEach(b => b.onclick = () => { st.nstyles = b.dataset.nstyles === "1"; renderPage(); });
   $$("[data-ly]").forEach(b => b.onclick = () => { hideLY = b.dataset.ly === "1"; renderPage(); });
   $$("[data-subs]").forEach(b => b.onclick = () => { st.subs = b.dataset.subs === "1"; renderPage(); });
   $$("table.t tbody").forEach(tb => tb.onclick = e => { const tr = e.target.closest("tr.sub"); if (!tr || !tb.contains(tr)) return; const p = tr.dataset.path; if (st.collapsed.has(p)) st.collapsed.delete(p); else st.collapsed.add(p); renderPage(); });

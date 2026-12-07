@@ -34,8 +34,8 @@ and this repository is public.
 | Page | Rows by |
 | --- | --- |
 | Executive summary | Highlights, alerts and top / bottom 5 locations, product types and brands. Filters: TPC, category, merchandise mix |
-| Product type | Product type |
-| Brand | Brand |
+| Product type | Product type, with aged stock over 6 months at cost and its % of SOH cost |
+| Brand | Brand, with aged stock over 6 months at cost and its % of SOH cost |
 | NCV cycle colour | Full price (No NCV) vs clearance (NCV colours), by colour or full cycle. This year only, with aged stock |
 | Location | Location subtotalled by store type (B&M etc.) then region; by region; or stores listed under cluster, store type, DJ index or fulfilment type. Fulfilment type adds fulfilment units (demand − sales) and % of demand, ranked by fulfilment units |
 | Merchandise | Class group subtotalled by TPC, merchandise mix and category; or TPC, major category, category, merchandise mix |
@@ -49,7 +49,7 @@ and this repository is public.
 | Category report | MFP: Sales, markdown %, deals, 2nd GP, GP %, intake and stock, columns LY / BD / CP / TY with $ and % variance to the chosen basis. Week, MTD, STD or YTD; total, regular or clearance; rows by category, class group, TPC or merch mix |
 | WSSI | The same MFP columns, one row per week with month and season subtotals; weeks up to the as-at week are shaded as actualised |
 | Swing report | Sales for the last 4 weeks and STD against the next 4 weeks and BTA (rest of the season), with the swing in variance %, the BTA sales risk at the STD run rate, and the swing by quarter for quarters not yet started (like for like, Winter week 27 left out) |
-| Top 100 styles | Style (this year only), ranked by sales $, units or 2nd GP $ for the chosen period |
+| Top 100 styles | Style, ranked by sales $, units or 2nd GP $ for the chosen period. Sales units with online units and online mix % (week only), LY and var %; sales $ vs LY; SOH units vs LY; aged stock over 6 months at cost and its % of SOH cost; OOS % from the ASR extract where the style is on it |
 
 Filters across the top of every page: TPC, major category, category, class group,
 merchandise mix and remit (Class Group Index); region, store type, store cluster, fulfilment type,
@@ -89,7 +89,8 @@ All source data is ex GST. GST (× 1.1) is added only to ASP $ inc GST (Merchand
 - SOH at cost = `SOH WAC $`. SOH $ at retail appears only on the Top 100 styles page, straight from the style extract.
 - HTD and stock dollar values are stored to the whole dollar.
 - NCV: No NCV = full price; any NCV colour = clearance, each colour a clearance cycle.
-- Aged stock = `Aged >6Mth SOH WAC $` from the style extract, national only, by NCV colour.
+- Aged stock = `Aged >6Mth SOH WAC $` from the style extract, national only: by brand, product type and NCV colour, and per style on Top 100. Aged % = aged ÷ `SOH WAC $`.
+- Top 100 OOS % = `OOS Count` ÷ `Sku/Loc Count` for the style across all quintiles in the ASR extract. Online units come from `Online Sales Un`, which the style extract has for the week only.
 - The Top 100 page uses the style extract, which has no location, so store and NCV cycle filters are hidden there.
 
 ### Export

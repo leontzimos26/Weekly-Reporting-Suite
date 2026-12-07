@@ -71,6 +71,13 @@ STYLE_METRICS = [
     ("gph", "2nd GP $ HTD", True),
     ("wac", "SOH WAC $", True),
     ("sohr", "SOH $", True),
+    ("s_ly", "Sales $ Comp LY", True),
+    ("shly", "Sales $ HTD LY", True),
+    ("sohu_ly", "SOH Un Comp LY", False),
+    ("aged", "Aged >6Mth SOH WAC $", True),
+    ("osu", "Online Sales Un", False),
+    ("su_ly", "Sales Un Comp LY", False),
+    ("suhly", "Sales Un HTD LY", False),
 ]
 
 

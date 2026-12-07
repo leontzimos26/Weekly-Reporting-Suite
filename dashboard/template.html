@@ -2178,8 +2178,8 @@ const PAGES = [
       if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")"),
         levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
       return groupView(id, label, CGS, c => id === "remit" ? c.remit || "Unmapped" : c[id]); }) },
-  { id: "brand", label: "Brand", dim: "brand", views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS }, ...(REMIT_ON ? [remitView(() => BRANDS, "brand")] : [])] },
-  { id: "product-type", label: "Product type", dim: "pt", views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS }, ...(REMIT_ON ? [remitView(() => PTS, "product type")] : [])] },
+  { id: "brand", label: "Brand", dim: "brand", aged: true, views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS, agedField: "brand", agedKey: b => b }, ...(REMIT_ON ? [remitView(() => BRANDS, "brand")] : [])] },
+  { id: "product-type", label: "Product type", dim: "pt", aged: true, views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS, agedField: "pt", agedKey: p => p }, ...(REMIT_ON ? [remitView(() => PTS, "product type")] : [])] },
   { id: "ncv", label: "NCV cycle colour", dim: "ncv", tyOnly: true, aged: true, views: [
       { id: "colour", label: "Colour", lookup: () => Int32Array.from(NCVS, n => n.colour), names: () => COLOURS, swatch: true, agedKey: c => c,
         levels: [i => priceStatus(COLOURS[i])], levelNames: "full price and clearance" },
@@ -2227,12 +2227,13 @@ const WHOLESALE_MIX = new Set(["MEBs", "National Brand"]);
 const WS_CG = Uint8Array.from(CGS, c => WHOLESALE_MIX.has(c.mix) ? 1 : 0);
 const WS_KEYS = ["su", "su_ly", "su_h", "su_h_ly", "sohu", "sohu_ly"];
 const WSI = WS_KEYS.map(k => MI[k]); const NW = WSI.length;
-// Aged stock (>6 months, at cost) by NCV colour from the style extract. National: store filters can't apply.
-function agedByColour() {
-  const A = META.aged, out = new Float64Array(COLOURS.length * 2);
+// Aged stock (>6 months, at cost) from the style extract, by NCV colour, brand or product type. National: store filters can't apply.
+const AGED_N = { colour: () => COLOURS.length, brand: () => BRANDS.length, pt: () => PTS.length };
+function agedBy(field) {
+  const A = META.aged, F_ = A[field], out = new Float64Array(AGED_N[field]() * 2);
   for (let i = 0; i < A.cg.length; i++) {
     if (!(masks.cg[A.cg[i]] && masks.brand[A.brand[i]] && masks.pt[A.pt[i]] && masks.colour[A.colour[i]])) continue;
-    out[A.colour[i] * 2] += A.aged[i]; out[A.colour[i] * 2 + 1] += A.wac[i];
+    out[F_[i] * 2] += A.aged[i]; out[F_[i] * 2 + 1] += A.wac[i];
   }
   return out;
 }
@@ -2356,7 +2357,7 @@ const PK = {
   wk: { dem: "dem", dem_ly: "dem_ly", su: "su", su_ly: "su_ly", s: "s", s_ly: "s_ly", md: "md", md_ly: "md_ly", gp: "gp", gp_ly: "gp_ly", wsu: "w_su", wsu_ly: "w_su_ly" },
   htd: { dem: "dem_h", dem_ly: "dem_h_ly", su: "su_h", su_ly: "su_h_ly", s: "sh", s_ly: "sh_ly", md: "mdh", md_ly: "mdh_ly", gp: "gp_h", gp_ly: "gp_h_ly", wsu: "w_su_h", wsu_ly: "w_su_h_ly" },
 };
-const SK = { wk: { su: "su", s: "s", md: "md", gp: "gp", wsu: "wsu" }, htd: { su: "suh", s: "sh", md: "mdh", gp: "gph", wsu: "wsuh" } };
+const SK = { wk: { su: "su", su_ly: "su_ly", s: "s", s_ly: "s_ly", md: "md", gp: "gp", wsu: "wsu" }, htd: { su: "suh", su_ly: "suhly", s: "sh", s_ly: "shly", md: "mdh", gp: "gph", wsu: "wsuh" } };
 const g = (a, k) => a[PK[per][k]];
 const stTY = a => div(g(a, "wsu"), g(a, "wsu") + a.w_sohu);
 const stLY = a => div(g(a, "wsu_ly"), g(a, "wsu_ly") + a.w_sohu_ly);
@@ -2403,18 +2404,43 @@ const STYLE_COLS = [
   { grp: "Style", id: "rrp", label: "Current RRP $", f: r => r.a.sohu > 0 ? r.a.sohr / r.a.sohu * GST : null, t: "$2" },
   { grp: "Sales units", id: "su", label: "TY", f: r => sg(r, "su"), t: "int" },
   { grp: "Sales units", id: "st", label: "Sell-thru", f: r => div(sg(r, "wsu"), sg(r, "wsu") + r.a.wsohu), t: "pct" },
+  // online units are in the style extract for the week only, so they're blank on HTD
+  { grp: "Sales units", id: "osu", label: "Online", f: r => S.osu && per === "wk" ? r.a.osu : null, t: "int" },
+  { grp: "Sales units", id: "osup", label: "Online mix %", f: r => S.osu && per === "wk" ? div(r.a.osu, r.a.su) : null, t: "pct" },
+  { grp: "Sales units", id: "su_ly", label: "LY", f: r => S.su_ly ? sg(r, "su_ly") : null, t: "int", ly: 1 },
+  { grp: "Sales units", id: "su_vp", label: "Var LY %", f: r => S.su_ly ? varp(sg(r, "su"), sg(r, "su_ly")) : null, t: "pct", c: 1 },
+  { grp: "Sales $", id: "s_ly", label: "LY", f: r => S.s_ly ? sg(r, "s_ly") : null, t: "$", ly: 1 },
   { grp: "Sales $", id: "s", label: "TY", f: r => sg(r, "s"), t: "$" },
+  { grp: "Sales $", id: "s_vp", label: "Var %", f: r => S.s_ly ? varp(sg(r, "s"), sg(r, "s_ly")) : null, t: "pct", c: 1 },
   { grp: "Markdown", id: "mdp", label: "MD %", f: r => div(sg(r, "md"), sg(r, "s")), t: "pct" },
   { grp: "2nd GP $", id: "gp", label: "GP $", f: r => sg(r, "gp"), t: "$" },
   { grp: "2nd GP $", id: "gpp", label: "GP %", f: r => div(sg(r, "gp"), sg(r, "s")), t: "pct" },
   { grp: "Stock on hand", id: "wac", label: "SOH cost", f: r => r.a.wac, t: "$" },
   { grp: "Stock on hand", id: "sohr", label: "SOH $", f: r => r.a.sohr, t: "$" },
   { grp: "Stock on hand", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
+  { grp: "Stock on hand", id: "sohu_ly", label: "SOH units LY", f: r => S.sohu_ly ? r.a.sohu_ly : null, t: "int", ly: 1 },
+  { grp: "Stock on hand", id: "sohu_vp", label: "SOH units Var %", f: r => S.sohu_ly ? varp(r.a.sohu, r.a.sohu_ly) : null, t: "pct" },
+  { grp: "Aged stock > 6 mths", id: "aged", label: "SOH cost", f: r => S.aged ? r.a.aged : null, t: "$" },
+  { grp: "Aged stock > 6 mths", id: "agedp", label: "% of SOH cost", f: r => S.aged ? div(r.a.aged, r.a.wac) : null, t: "pct" },
+  // out of stock rate from the ASR extract: SKU-locations at zero ÷ ranged SKU-locations (all quintiles); blank when the style isn't on ASR
+  { grp: "Replenishment (ASR)", id: "oosp", label: "OOS %", f: r => r.a.skuloc ? r.a.oos / r.a.skuloc : null, t: "pct", c: -1 },
   // current average prices of the stock on hand: cost (SOH cost / SOH units) and retail inc GST (SOH $ / SOH units x 1.1)
 ];
-const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr"];
+const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","sohu_ly","aged","osu","su_ly","suhly"];
 const STYLE_WS = { wsu: "su", wsuh: "suh", wsohu: "sohu" }; // wholesale-only copies for sell-through
-const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","gph","wac","sohr"]);
+const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","aged"]);
+// OOS by style code from the ASR extract, built once
+let asrOosMap = null;
+function asrOosBy() {
+  if (asrOosMap) return asrOosMap;
+  asrOosMap = new Map(); if (!ASR) return asrOosMap;
+  const st = ASR.styles, sq = ASR.sq;
+  for (let k = 0; k < sq.s.length; k++) {
+    const c = String(st.code[sq.s[k]]); let o = asrOosMap.get(c); if (!o) asrOosMap.set(c, o = { skuloc: 0, oos: 0 });
+    o.skuloc += sq.skuloc[k]; o.oos += sq.oos[k];
+  }
+  return asrOosMap;
+}
 const RANK_BY = [["s","Sales $"],["su","Sales units"],["gp","2nd GP $"]];
 
 function topStyles(st) {
@@ -2424,7 +2450,7 @@ function topStyles(st) {
     if (!(mc[S.cg[i]] && mb[S.brand[i]] && mp[S.pt[i]] && mco[S.colour[i]])) continue;
     const id = S.style[i]; let r = byStyle.get(id);
     if (!r) { r = { style: id, desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], scol: S.scol ? S.scol[i] : 0, sup: S.supplier ? S.supplier[i] : 0, a: Object.fromEntries([...STYLE_MET, ...Object.keys(STYLE_WS)].map(k => [k, 0])) }; byStyle.set(id, r); }
-    for (const k of STYLE_MET) r.a[k] += STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i];
+    for (const k of STYLE_MET) if (S[k]) r.a[k] += STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i];
     if (WS_CG[S.cg[i]]) for (const k in STYLE_WS) r.a[k] += S[STYLE_WS[k]][i];
   }
   const rk = SK[per][st.rank];
@@ -2432,8 +2458,8 @@ function topStyles(st) {
   const q = (st.q || "").trim().toLowerCase();
   const all = [...byStyle.values()].filter(r => r.a[rk] !== 0 && (!q || (r.desc + " " + r.style + " " + BRANDS[r.brand]).toLowerCase().includes(q)));
   all.sort((x, y) => y.a[rk] - x.a[rk]);
-  const top = all.slice(0, st.topN);
-  top.forEach((r, i) => r.rank = i + 1);
+  const top = all.slice(0, st.topN), oo = asrOosBy();
+  top.forEach((r, i) => { r.rank = i + 1; const o = oo.get(String(r.style)); r.a.skuloc = o ? o.skuloc : 0; r.a.oos = o ? o.oos : 0; });
   const tot = {};
   for (const r of top) addInto(tot, r.a);
   return { rows: top, total: { a: tot }, universe: all.length };
@@ -3522,11 +3548,11 @@ function renderPage() {
   const tyOnly = !!page.tyOnly;
   const showAged = page.aged && view.agedKey && !storeFilterOn();
   if (showAged) {
-    const ag = agedByColour(); const key = view.agedKey;
+    const fld = view.agedField || "colour", ag = agedBy(fld), key = view.agedKey;
     let ta = 0, tw = 0;
     for (const r of rows) { r.a.aged = 0; r.a.swac = 0; }
     const byG = new Map(rows.map(r => [r.g, r]));
-    for (let c = 0; c < COLOURS.length; c++) {
+    for (let c = 0; c < ag.length / 2; c++) {
       ta += ag[c * 2]; tw += ag[c * 2 + 1];
       const r = byG.get(key(c)); if (r) { r.a.aged += ag[c * 2]; r.a.swac += ag[c * 2 + 1]; }
     }
@@ -3579,7 +3605,7 @@ function renderPage() {
       <span class="spacer"></span>
       ${brandSeg}${subSeg}${perSeg()}${tyOnly ? "" : `<span class="seg" role="group" aria-label="Last year columns"><button data-ly="0" aria-pressed="${!hideLY}">Show LY</button><button data-ly="1" aria-pressed="${hideLY}">Hide LY</button></span>`}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}
-      <span class="note">${leaves.length} of ${rows.length} rows${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : ". Aged stock shows in the Colour and Full price / clearance views") : ""}</span></div>
+      <span class="note">${leaves.length} of ${rows.length} rows${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : `. Aged stock shows in the ${page.views.filter(v => v.agedKey).map(v => v.label).join(" and ")} view${page.views.filter(v => v.agedKey).length > 1 ? "s" : ""}`) : ""}</span></div>
     <div class="tscroll"><table class="t">${headerHtml(cols, view.label, st)}<tbody>
       <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
       ${firstBatch(shown, rowHtml, cols.length + 1)}
@@ -3625,7 +3651,7 @@ function renderStyles(page, st, main) {
       <span class="spacer"></span>
       ${perSeg()}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}
-      <span class="note">This year only, national totals.</span></div>
+      <span class="note">National totals. LY is the comparable period; online units are this week only; OOS % is from the ASR extract (blank when a style isn't on it); aged stock is over 6 months at cost.</span></div>
     <div class="tscroll"><table class="t">${headerHtml(STYLE_COLS, "Rank", st)}<tbody>
       <tr class="total"><td class="first">Top ${rows.length}</td>${cellsHtml(STYLE_COLS.map(c => c.txt ? { ...c, f: () => "" } : { ...c, f: () => c.f(total) }), total)}</tr>
       ${shown.map(r => `<tr><td class="first">${r.rank}</td>${cellsHtml(STYLE_COLS, r)}</tr>`).join("")}

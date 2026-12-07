@@ -1030,7 +1030,7 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   assert.deepEqual(await page.$$eval("[data-asrby]", b => b.map(x => x.textContent)), ["Brand", "Style", "Product type"]);
   const heads = await page.$$eval("table.asri thead tr.c th", t => t.map(x => x.textContent.replace(" ($000)", "")));
   assert.deepEqual(heads.slice(5), ["Sales $", "Sales units", "Online sales $", "Sales $ vs LY %", "Units", "Units LY", "Units var %", "Sales $", "Sales $ LY", "Sales $ var %",
-    "SOH units", "SOH cost", "Avg / wk, last 13 wks", "Fcst / wk, next 13 wks", "Weeks cover (fcst)", "OOS %"]);
+    "SOH units", "SOH cost", "Inbound units", "Avg / wk, last 13 wks", "Fcst / wk, next 13 wks", "Weeks cover (fcst)", "Fwd cover incl inbound", "OOS %"]);
   const n = await page.$eval("#main", m => +m.innerText.match(/([\d,]+) styles/)[1].replace(/,/g, ""));
   assert.ok(n > 5 && n < 150, "only forecast, No NCV styles: " + n);
   // every listed style is No NCV only (fixture: clearance cycle colours are Orange / Red)
@@ -1042,8 +1042,9 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
     const h = await page.$$eval("table.asri thead tr.c th", t => t.map(x => x.textContent));
     assert.equal(h[0], by === "brand" ? "Brand" : "Product type");
     const tt = await totOf();
-    assert.equal(tt[tt.length - 15 - 1], tStyle[tStyle.length - 15 - 1], "sales $ total agrees by " + by);
-    assert.equal(tt[tt.length - 3], tStyle[tStyle.length - 3], "forecast total agrees by " + by);
+    assert.equal(tt[tt.length - 18], tStyle[tStyle.length - 18], "sales $ total agrees by " + by);
+    assert.equal(tt[tt.length - 4], tStyle[tStyle.length - 4], "forecast total agrees by " + by);
+    assert.equal(tt[tt.length - 6], tStyle[tStyle.length - 6], "inbound total agrees by " + by);
   }
   await page.click('[data-asrby="style"]'); await page.waitForTimeout(400);
   assert.ok(listed.length > 3);

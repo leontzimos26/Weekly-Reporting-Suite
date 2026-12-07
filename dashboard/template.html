@@ -1851,7 +1851,7 @@ function noNcvOnly() {
 }
 // Style info: style (colour)s with a forecast in the OOS style file that are No NCV only, with this week, STD vs LY,
 // stock, the last 13 weeks' rate and the forecast rate; summed to brand or product type when picked
-const ASR_SI_K = ["s", "su", "osd", "s_ly", "suh", "suhly", "sh", "shly", "sohu", "wac", "s13", "f13", "skuloc", "oos"];
+const ASR_SI_K = ["s", "su", "osd", "s_ly", "suh", "suhly", "sh", "shly", "sohu", "wac", "inb", "s13", "f13", "skuloc", "oos"];
 function asrInfoRows() {
   return memo("asrinfo|" + asrQ, () => {
     const T = styleTotals(), A = asrByKey(), ok = noNcvOnly(), ms = masks.sup;
@@ -1864,6 +1864,8 @@ function asrInfoRows() {
       const g = k => T.acc[k] ? T.acc[k][x] : 0, a = {};
       for (const k of ["s", "su", "osd", "s_ly", "suh", "suhly", "sh", "shly", "sohu", "wac"]) a[k] = g(k);
       a.s13 = o.a.s13; a.f13 = o.a.f13; a.skuloc = o.a.skuloc; a.oos = o.a.oos;
+      // inbound: in transit + on order from the style data, else from the OOS style file
+      a.inb = S.sit || S.soo ? g("sit") + g("soo") : o.a.sit + o.a.soo;
       rows.push({ code: String(S.style[i]), desc: S.desc[i], brand: BRANDS[S.brand[i]], pt: PTS[S.pt[i]], sup: S.suppliers ? S.suppliers[S.supplier[i]] : "",
         qs: [...o.qs].sort().join(" "), a });
     }
@@ -1889,8 +1891,10 @@ const ASR_ICOLS = by => [
   { grp: "Season to date", label: "Sales $", f: r => r.a.sh, t: "$" }, { grp: "Season to date", label: "Sales $ LY", f: r => r.a.shly, t: "$" },
   { grp: "Season to date", label: "Sales $ var %", f: r => varp(r.a.sh, r.a.shly), t: "pct", v: 1 },
   { grp: "Stock", label: "SOH units", f: r => r.a.sohu, t: "int" }, { grp: "Stock", label: "SOH cost", f: r => r.a.wac, t: "$" },
+  { grp: "Stock", label: "Inbound units", f: r => r.a.inb, t: "int" },
   { grp: "Rate of sale", label: "Avg / wk, last 13 wks", f: r => r.a.s13 / 13, t: "dec" }, { grp: "Rate of sale", label: "Fcst / wk, next 13 wks", f: r => asrFw(r.a), t: "dec" },
   { grp: "Rate of sale", label: "Weeks cover (fcst)", f: r => div(r.a.sohu, asrFw(r.a)), t: "wc" },
+  { grp: "Rate of sale", label: "Fwd cover incl inbound", f: r => div(r.a.sohu + r.a.inb, asrFw(r.a)), t: "wc" },
   { grp: "Rate of sale", label: "OOS %", f: r => asrOos(r.a), t: "pct", flag: v => v >= 0.1 },
 ];
 function asrInfoTable(rows, by, max = 1200) {
@@ -2058,7 +2062,7 @@ function renderAsr(page, st, main) {
     main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Style info</h2><label class="note">View by</label>${mfSeg("asrby", asrBy, ASR_BY, "View by")}
       <input id="asrSq" type="search" placeholder="Find a ${noun}, description, brand or product type" value="${esc(asrSq)}" aria-label="Search">
       <label class="note">Sort by</label>${mfSeg("asrs", asrSort, ASR_SORTS, "Sort by")}<span class="spacer"></span><span class="note">${nf0.format(base.length)} ${noun}s${asrBy !== "style" ? ` in ${nf0.format(rows.length)} ${asrBy === "brand" ? "brands" : "product types"}` : ""}</span></div>
-      <p class="note" style="padding:0 12px 8px">${noun[0].toUpperCase() + noun.slice(1)}s with a replenishment forecast in the OOS style file that are No NCV only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Weeks cover = SOH units ÷ forecast / wk.${joinNote}</p>${t.html}</section>`;
+      <p class="note" style="padding:0 12px 8px">${noun[0].toUpperCase() + noun.slice(1)}s with a replenishment forecast in the OOS style file that are No NCV only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Weeks cover = SOH units ÷ forecast / wk; forward cover incl inbound = (SOH + in transit + on order units) ÷ forecast / wk.${joinNote}</p>${t.html}</section>`;
     $$("[data-asrby]").forEach(b => b.onclick = () => { asrBy = b.dataset.asrby; renderPage(); });
     return wire();
   }

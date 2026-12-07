@@ -775,7 +775,7 @@ test("style colour exports: the heading Style Colour replaces Style on the style
   assert.match(await p.$eval("#main", m => m.innerText), /\d+-01/, "ASR lists style colour codes");
   { // the ASR style colours join to the style data (STD units come from it)
     const h = await p.$$eval("table.asr thead tr.c", trs => [...trs[0].querySelectorAll("th")].map(t => t.textContent));
-    const k = h.indexOf("STD units"); assert.ok(k > 0, h.join("|"));
+    const k = h.indexOf("Units"); assert.ok(k > 0, h.join("|"));
     const v = await p.$$eval("table.asr tbody tr", (t, k) => t.map(x => x.cells[k] ? x.cells[k].textContent.trim() : ""), k);
     assert.ok(v.some(x => /^[1-9]/.test(x)), v.slice(0, 5).join("|")); }
   await p.click('#tabs a[href="#newness"]'); await p.waitForTimeout(600);
@@ -1025,14 +1025,30 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   assert.ok((await page.$$("table.heat td.hm")).length >= 10, "heatmap cells");
   assert.equal(await page.$$eval("figure.chart svg text.cl", t => t.filter(x => /Footwear|Intimate|Childrens|Menswear|Womens/.test(x.textContent)).length), 5, "one bar per TPC");
   assert.doesNotMatch(ov, /NaN|undefined|Infinity/);
-  // style info: every style in the style data, with its ASR figures
+  // style info: forecast styles that are No NCV only, by style / brand / product type, with totals that agree
   await page.click('[data-asrv="styles"]'); await page.waitForFunction(() => !document.querySelector("#main .loading")); await page.waitForTimeout(500);
-  const heads = await page.$$eval("table.asr thead tr.c th", t => t.map(x => x.textContent));
-  assert.deepEqual(heads.slice(6, 19), ["Sales $", "Sales units", "ST %", "STD units", "STD units vs LY %", "STD rate / wk", "Fcst / wk", "OOS %", "SOH units", "SOH units vs LY %", "Inbound", "Forward cover", "Flag"]);
+  assert.deepEqual(await page.$$eval("[data-asrby]", b => b.map(x => x.textContent)), ["Brand", "Style", "Product type"]);
+  const heads = await page.$$eval("table.asri thead tr.c th", t => t.map(x => x.textContent.replace(" ($000)", "")));
+  assert.deepEqual(heads.slice(5), ["Sales $", "Sales units", "Online sales $", "Sales $ vs LY %", "Units", "Units LY", "Units var %", "Sales $", "Sales $ LY", "Sales $ var %",
+    "SOH units", "SOH cost", "Avg / wk, last 13 wks", "Fcst / wk, next 13 wks", "Weeks cover (fcst)", "OOS %"]);
   const n = await page.$eval("#main", m => +m.innerText.match(/([\d,]+) styles/)[1].replace(/,/g, ""));
-  assert.ok(n > 100, "all styles, not a top list");
+  assert.ok(n > 5 && n < 150, "only forecast, No NCV styles: " + n);
+  // every listed style is No NCV only (fixture: clearance cycle colours are Orange / Red)
+  const listed = await page.$$eval("table.asri tbody tr:not(.total)", t => t.filter(x => x.cells.length > 1).map(x => x.cells[0].textContent.trim()));
+  const totOf = async () => page.$$eval("table.asri tbody tr.total td", t => t.map(x => x.textContent.trim()));
+  const tStyle = await totOf();
+  for (const by of ["brand", "pt"]) {
+    await page.click(`[data-asrby="${by}"]`); await page.waitForTimeout(500);
+    const h = await page.$$eval("table.asri thead tr.c th", t => t.map(x => x.textContent));
+    assert.equal(h[0], by === "brand" ? "Brand" : "Product type");
+    const tt = await totOf();
+    assert.equal(tt[tt.length - 15 - 1], tStyle[tStyle.length - 15 - 1], "sales $ total agrees by " + by);
+    assert.equal(tt[tt.length - 3], tStyle[tStyle.length - 3], "forecast total agrees by " + by);
+  }
+  await page.click('[data-asrby="style"]'); await page.waitForTimeout(400);
+  assert.ok(listed.length > 3);
   await page.fill("#asrSq", "Style 1"); await page.waitForTimeout(700);
-  assert.ok((await page.$$eval("table.asr tbody tr", t => t.filter(x => x.cells.length > 1).map(x => x.cells[1].textContent))).every(x => /Style 1/.test(x)));
+  assert.ok((await page.$$eval("table.asri tbody tr:not(.total)", t => t.filter(x => x.cells.length > 1).map(x => x.cells[1].textContent))).every(x => /Style 1/.test(x)));
   await page.fill("#asrSq", ""); await page.waitForTimeout(700);
   assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
   // alerts

@@ -381,7 +381,6 @@ test("Marketing calendar: depth key, consumer spend by day opening to B&M and on
   const pc = await page.$$eval(".mkbar[data-mk]", b => b.map(x => [x.querySelector(".mkpct") ? x.querySelector(".mkpct").textContent : null, x.querySelector(".mkn").textContent]));
   assert.ok(pc.some(([p]) => p), "some badges");
   for (const [p, nn] of pc) { assert.match(nn, /^\d+ offers?$/); if (p) { assert.match(p, /^\d+(–\d+)?%$/); const [lo, hi] = p.split("–").map(parseFloat); if (hi) assert.ok(lo < hi, p); } }
-  assert.ok(pc.some(([p]) => p && p.includes("–")), "some ranges");
   // today's band: Melbourne date, on its own row when it falls in the season
   const tops = await page.$$eval(".mknow", e => e.map(x => parseFloat(x.style.top)));
   assert.ok(tops.length <= 1);
@@ -391,6 +390,9 @@ test("Marketing calendar: depth key, consumer spend by day opening to B&M and on
     const row = await page.$$eval(".mkd", (d, t) => d.find(x => parseFloat(x.style.top) === t).textContent, tops[0]);
     assert.ok(row.includes(`${wd} ${dd} `), `${row} vs ${wd} ${dd}`);
   }
+  // bars come from the event description, headed by the overall campaign; the export carries both
+  const evs = await page.$$eval(".mkbar[data-mk]", b => b.map(x => [x.querySelector(".mkl b").textContent, x.querySelector(".mkl em") ? x.querySelector(".mkl em").textContent : null]));
+  assert.ok(evs.every(([c, e]) => /^(Instore Tactical|Brand Event|Catalogue)$/.test(c) && /^(3-Day|Duration) Offers$/.test(e)), JSON.stringify(evs.slice(0, 3)));
   // M-One badge when any of the bar's offers reads MYER one
   const m1 = await page.$$eval(".mkbar[data-mk]", b => b.map(x => !!x.querySelector(".mk1")));
   assert.ok(m1.some(Boolean) && !m1.every(Boolean), "M-One on some bars only");

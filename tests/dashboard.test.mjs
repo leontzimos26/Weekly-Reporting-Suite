@@ -313,6 +313,14 @@ test("Consumer Spend: season to date, latest week open, LY on retail week and we
   await page.selectOption("#csCamp", opts[1]); await page.waitForTimeout(400);
   assert.match(await mainText(), /TY runs .+ LY ran .+/);
   assert.match((await rows())[0].td[0], /^Campaign to date · /);
+  // one event of the campaign (from the event description); non-comparable days flagged, LFL subtotal when there are any
+  const evOpts = await page.$$eval("#csEv option", o => o.map(x => x.value));
+  assert.ok(evOpts.length > 1 && evOpts[0] === "");
+  await page.selectOption("#csEv", evOpts[1]); await page.waitForTimeout(300);
+  assert.match((await rows())[0].td[0], new RegExp(`^Event to date · .+ · ${evOpts[1]}$`));
+  const nc = await page.$$eval("tr.csnc", r => r.length), lfl = await page.$$eval("tr.cspart", r => r.map(x => x.textContent));
+  if (nc) assert.ok(lfl.some(t => /^LFL days/.test(t)), lfl.join("|"));
+  await page.selectOption("#csEv", ""); await page.waitForTimeout(300);
   const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
   assert.ok(isXlsx(readFileSync(await d.path())));
   assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_Consumer Spend_/);
@@ -343,8 +351,18 @@ test("Marketing calendar: campaign bars by TPC, drill to businesses, offer detai
   // drill to one TPC's businesses and back
   const b40 = await page.$('[data-mktpc="B40"]') || await page.$("[data-mktpc]");
   await b40.click(); await page.waitForTimeout(300);
-  h = await heads(); assert.ok(!h.some(x => x.endsWith("›")), h.join("|"));
   assert.match(await mainText(), /Marketing calendar · \S+ · /);
+  // pick a business: only its offers (and TPC-wide ones); consumer spend stays at TPC level
+  const csBefore = await page.$$eval(".mkcsr", r => r.map(x => x.textContent).join("|"));
+  const bus = await page.$("[data-mkbus]");
+  if (bus) {
+    const bname = (await bus.textContent()).replace(" ›", "").trim();
+    await bus.click(); await page.waitForTimeout(300);
+    h = await heads();
+    assert.ok(h.filter(x => !/^(Week \/ day|Consumer spend)/.test(x)).every(x => x.startsWith(bname) || /^Entire TPC/i.test(x)), h.join("|"));
+    assert.equal(await page.$$eval(".mkcsr", r => r.map(x => x.textContent).join("|")), csBefore);
+    await page.click("#mkBusBack"); await page.waitForTimeout(300);
+  }
   await page.click("#mkBack"); await page.waitForTimeout(300);
   await page.click('[data-mks="0"]'); await page.waitForTimeout(300);
   assert.ok(await page.$$eval(".mkbar[data-mk]", b => b.length) > 0, "LY season");

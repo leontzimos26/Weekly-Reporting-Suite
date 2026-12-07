@@ -296,8 +296,9 @@ def build(args):
     if wr_col is not None:
         styles["wr"] = pd.to_numeric(sty[wr_col], errors="coerce").fillna(-1).round().astype(int).tolist()
     # replenishment indicator: the replen quintile (A-Replen ... E-Replen), else Replenishment Ind; best band first
-    # matched loosely on the heading's letters ("Replenishment Ind", "Replen Ind", "Replen-Quintile", "Replen Quintile")
-    norm = lambda c: re.sub(r"[^a-z]", "", str(c).lower())
+    # matched loosely on the heading's letters ("Replenishment Ind", "Replenishment Ind ID", "Replen Ind",
+    # "Replen-Quintile", "Replen-Quintile ID"); a trailing "ID" is dropped
+    norm = lambda c: re.sub(r"id$", "", re.sub(r"[^a-z]", "", str(c).lower()))
     q_col = next((c for c in sty.columns if norm(c).startswith("replen") and "quintile" in norm(c)), None)
     i_col = next((c for c in sty.columns if norm(c).startswith("replen") and norm(c).endswith(("ind", "indicator", "flag"))), None)
     print(f"replenishment: indicator {'from ' + repr(i_col) if i_col else 'not found'}; quintile {'from ' + repr(q_col) if q_col else 'not found'}")
@@ -306,7 +307,7 @@ def build(args):
         rq = (sty[q_col] if q_col is not None else blank).map(lambda v: clean_str(v, ""))
         ri = (sty[i_col] if i_col is not None else blank).map(lambda v: clean_str(v, ""))
         # Replenishment / Y / Yes / True / 1 count as replenishment; "No Replenishment IND", N, blank don't
-        is_rep = [bool(re.match(r"(?i)^(replen|y$|yes$|true$|1$)", v)) for v in ri]
+        is_rep = [bool(re.match(r"(?i)^(replen|r$|y$|yes$|true$|1$)", v)) for v in ri]
         qm = [re.match(r"(?i)^([A-E])(\b|-|\s|$)", v) for v in rq]
         lab = [m.group(1).upper() + "-Replen" if m else ("Replen (no quintile)" if r_ else "Non-replen") for m, r_ in zip(qm, is_rep)]
         reps = sorted(set(lab), key=lambda v: (v == "Non-replen", v == "Replen (no quintile)", v))

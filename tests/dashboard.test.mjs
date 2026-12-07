@@ -256,6 +256,40 @@ test("Top styles: the search finds the top N of the matching styles, not just ma
   assert.deepEqual(errors, []);
 });
 
+test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, aged stock; aged stock on Brand and Product type", async () => {
+  await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400);
+  const grab = async () => {
+    const h = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
+    const g = await page.$$eval("#main thead tr.g th", t => t.map(x => [x.textContent.trim(), x.colSpan || 1]));
+    const rows = await page.$$eval("#main tbody tr", trs => trs.map(tr => [...tr.cells].map(c => c.textContent.trim())));
+    return { h, g, rows };
+  };
+  let { h, g, rows } = await grab();
+  for (const x of ["Var %", "SOH units LY", "SOH units Var %", "OOS %", "% of SOH cost", "Online", "Online mix %", "Var LY %"]) assert.ok(h.includes(x), x + " in " + h.join("|"));
+  assert.ok(g.some(([t]) => /Aged stock/.test(t)) && g.some(([t]) => /ASR/.test(t)), g.join("|"));
+  const su = h.indexOf("Sell-thru") - 1;
+  assert.deepEqual(h.slice(su, su + 6), ["TY", "Sell-thru", "Online", "Online mix %", "LY", "Var LY %"]);
+  const col = x => h.indexOf(x); // the header row starts with Rank too
+  const body = rows.slice(1);
+  assert.ok(body.some(r => /%/.test(r[col("OOS %")])), "some styles carry an OOS rate");
+  assert.ok(body.some(r => /%/.test(r[col("SOH units Var %")])), "stock variance");
+  assert.ok(body.some(r => /%/.test(r[col("Online mix %")])), "online mix on the week");
+  assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
+  // HTD: no online units in the style extract, so the online columns go blank
+  await page.click('[data-per="htd"]'); await page.waitForTimeout(400);
+  ({ h, rows } = await grab());
+  assert.ok(rows.slice(1).every(r => r[h.indexOf("Online mix %")] === "" || r[h.indexOf("Online mix %")] === "–" || !/\d/.test(r[h.indexOf("Online mix %")])));
+  await page.click('[data-per="wk"]'); await page.waitForTimeout(300);
+  for (const id of ["brand", "product-type"]) {
+    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(400);
+    const hh = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
+    assert.ok(hh.includes("% of SOH cost"), id + " has aged stock");
+    const tot = await page.$eval("#main tbody tr.total", tr => [...tr.cells].map(c => c.textContent.trim()));
+    assert.match(tot[hh.indexOf("% of SOH cost")], /\d.*%/, id + " aged % total");
+  }
+  assert.deepEqual(errors, []);
+});
+
 test("Swing report: BTA sales risk at the STD run rate", async () => {
   await page.click('#tabs a[href="#swing"]'); await page.waitForTimeout(500);
   const g = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent));
@@ -313,6 +347,14 @@ test("Consumer Spend: season to date, latest week open, LY on retail week and we
   await page.selectOption("#csCamp", opts[1]); await page.waitForTimeout(400);
   assert.match(await mainText(), /TY runs .+ LY ran .+/);
   assert.match((await rows())[0].td[0], /^Campaign to date · /);
+  // one event of the campaign (from the event description); non-comparable days flagged, LFL subtotal when there are any
+  const evOpts = await page.$$eval("#csEv option", o => o.map(x => x.value));
+  assert.ok(evOpts.length > 1 && evOpts[0] === "");
+  await page.selectOption("#csEv", evOpts[1]); await page.waitForTimeout(300);
+  assert.match((await rows())[0].td[0], new RegExp(`^Event to date · .+ · ${evOpts[1]}$`));
+  const nc = await page.$$eval("tr.csnc", r => r.length), lfl = await page.$$eval("tr.cspart", r => r.map(x => x.textContent));
+  if (nc) assert.ok(lfl.some(t => /^LFL days/.test(t)), lfl.join("|"));
+  await page.selectOption("#csEv", ""); await page.waitForTimeout(300);
   const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
   assert.ok(isXlsx(readFileSync(await d.path())));
   assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_Consumer Spend_/);
@@ -343,8 +385,18 @@ test("Marketing calendar: campaign bars by TPC, drill to businesses, offer detai
   // drill to one TPC's businesses and back
   const b40 = await page.$('[data-mktpc="B40"]') || await page.$("[data-mktpc]");
   await b40.click(); await page.waitForTimeout(300);
-  h = await heads(); assert.ok(!h.some(x => x.endsWith("›")), h.join("|"));
   assert.match(await mainText(), /Marketing calendar · \S+ · /);
+  // pick a business: only its offers (and TPC-wide ones); consumer spend stays at TPC level
+  const csBefore = await page.$$eval(".mkcsr", r => r.map(x => x.textContent).join("|"));
+  const bus = await page.$("[data-mkbus]");
+  if (bus) {
+    const bname = (await bus.textContent()).replace(" ›", "").trim();
+    await bus.click(); await page.waitForTimeout(300);
+    h = await heads();
+    assert.ok(h.filter(x => !/^(Week \/ day|Consumer spend)/.test(x)).every(x => x.startsWith(bname) || /^Entire TPC/i.test(x)), h.join("|"));
+    assert.equal(await page.$$eval(".mkcsr", r => r.map(x => x.textContent).join("|")), csBefore);
+    await page.click("#mkBusBack"); await page.waitForTimeout(300);
+  }
   await page.click("#mkBack"); await page.waitForTimeout(300);
   await page.click('[data-mks="0"]'); await page.waitForTimeout(300);
   assert.ok(await page.$$eval(".mkbar[data-mk]", b => b.length) > 0, "LY season");

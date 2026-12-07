@@ -146,7 +146,11 @@ table tr.zr { display: none }
 table.t tr.total td { position: sticky; top: 56px; background: var(--total); font-weight: 600; z-index: 1 }
 table.t tr.total td.first { z-index: 2; background: var(--total) }
 table.t tbody tr:not(.total):hover td { background: var(--surface-2) }
-tr.csadd td { font-style: italic }
+tr.csnc td.first .csd { background: #fdf0c4; color: #5c4400; border-radius: 3px; padding: 1px 4px; font-weight: 600 }
+tr.csnc.ly td.first .csd { background: #e3e6ea; color: #33404a }
+.cstag { margin-left: 6px; font-size: 10.5px; font-weight: 600; color: #8a6100; text-transform: uppercase; letter-spacing: .02em }
+tr.csnc.ly .cstag { color: var(--muted) }
+tr.cspart td.first { padding-left: 18px; font-style: italic }
 .mkscroll { max-height: 75vh }
 .mkgrid { position: relative }
 .mkhead { display: flex; position: sticky; top: 0; z-index: 3; background: var(--surface); border-bottom: 1px solid var(--line) }
@@ -1290,7 +1294,7 @@ function renderAsr(page, st, main) {
 // weekday of the season before (Wk13 Monday vs Wk13 Monday LY). The class group filters apply.
 // Campaign view: one promotional campaign's TY days against LY's run of the same campaign, aligned from each run's
 // first day, so a campaign that moved a week is compared run to run, and extra days on either side are listed.
-let CSD = null, csCamp = -1;
+let CSD = null, csCamp = -1, csEv = ""; // csEv: one event (by name) of the campaign, "" = all its events
 const CS_M = [["cs", "Consumer spend"], ["bm", "B&M"], ["on", "Online"]];
 const csDate = d => prDateFmt.format(new Date(d * 864e5));
 const csDay = d => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][((d + 4) % 7 + 7) % 7];
@@ -1321,10 +1325,18 @@ function csCols() {
   ]);
 }
 // campaign days (TY or LY run), from the promotional data: every day any of its offers runs
-function csCampDays(ci, season) {
+const csEvName = i => PR.evs && PR.rows.ev ? PR.evs[PR.rows.ev[i]].trim() : "";
+function csCampDays(ci, season, ev = "") {
   const R = PR.rows, s = new Set();
-  for (let i = 0; i < R.s.length; i++) if (R.camp[i] === ci && R.s[i] === season) for (let d = R.a[i]; d <= R.b[i]; d++) s.add(d);
+  for (let i = 0; i < R.s.length; i++) if (R.camp[i] === ci && R.s[i] === season && (!ev || csEvName(i) === ev)) for (let d = R.a[i]; d <= R.b[i]; d++) s.add(d);
   return [...s].sort((a, b) => a - b);
+}
+// the campaign's TY events (from the event description), by first day
+function csEvents(ci) {
+  if (!PR || !PR.evs) return [];
+  const R = PR.rows, first = new Map();
+  for (let i = 0; i < R.s.length; i++) if (R.camp[i] === ci && R.s[i] === 1) { const n = csEvName(i); first.set(n, Math.min(first.get(n) ?? Infinity, R.a[i])); }
+  return [...first].filter(([n]) => n && n.toLowerCase() !== PR.camps[ci].trim().toLowerCase()).sort((a, b) => a[1] - b[1] || COLLATE.compare(a[0], b[0])).map(([n]) => n);
 }
 function csCampaigns() { // TY campaigns with at least one day up to the as-at day, by start date
   if (!PR) return [];
@@ -1340,69 +1352,80 @@ function csBuild(agg) {
   if (csCamp < 0) {
     for (let d = D.s0; d <= D.last; d++) put(d, { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - lyOff)} ${csDate(d - lyOff)} ${csYear(d - lyOff)}`, a: csVals(agg, d, d - lyOff), kind: "" });
   } else {
-    const ty = csCampDays(csCamp, 1), ly = csCampDays(csCamp, 0), name = PR.camps[csCamp];
+    const ty = csCampDays(csCamp, 1, csEv), ly = csCampDays(csCamp, 0, csEv), name = PR.camps[csCamp].trim() + (csEv ? ` · ${csEv}` : "");
     const tyIn = ty.filter(d => d >= D.s0 && d <= D.last), future = ty.filter(d => d > D.last).length;
     if (ly.length && tyIn.length) {
       // align the runs on their first days, to the nearest whole week so weekday sits beside weekday:
-      // TY day d sits beside LY day d - off
+      // TY day d sits beside LY day d - off. Every day either run had an offer is listed with both TY and LY spend
+      // (same-day match); a day only one run had an offer is flagged, and the LFL subtotal keeps just the shared days
       const raw = (ty[0] - D.s0) - (ly[0] - D.ly0), wks = Math.round(raw / 7), off = lyOff + 7 * wks, lySet = new Set(ly), tySet = new Set(ty);
+      const days = new Set(tyIn); for (const l of ly) if (l + off >= D.s0 && l + off <= D.last) days.add(l + off);
       let addT = 0, addL = 0;
-      for (const d of tyIn) put(d, lySet.has(d - off)
-        ? { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - off)} ${csDate(d - off)} ${csYear(d - off)}`, a: csVals(agg, d, d - off), kind: "" }
-        : (addT++, { label: `${csDay(d)} ${csDate(d)}`, ly: "Additional TY day", a: csVals(agg, d, null), kind: "add" }));
-      for (const l of ly) if (!tySet.has(l + off) && l + off <= D.last && l + off >= D.s0 && ++addL)
-        put(l + off, { label: `(LY only) ${csDay(l)} ${csDate(l)} ${csYear(l)}`, ly: "Additional LY day", a: csVals(agg, null, l), kind: "add" });
+      for (const d of [...days].sort((x, y) => x - y)) {
+        const t = tySet.has(d), l = lySet.has(d - off), kind = t && l ? "" : t ? "ty" : "ly";
+        if (kind === "ty") addT++; if (kind === "ly") addL++;
+        put(d, { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - off)} ${csDate(d - off)} ${csYear(d - off)}`, a: csVals(agg, d, d - off), kind,
+          flag: kind === "ty" ? "No offer LY: incremental TY day" : kind === "ly" ? "No offer TY: LY-only day" : "" });
+      }
       const wkTy = d => csWk(d), wkLy = d => Math.floor((d - D.ly0) / 7) + 1;
       const span = (a, b, wk) => `${csDay(a)} ${csDate(a)} – ${csDay(b)} ${csDate(b)} ${csYear(b)} (Wk ${wk(a)}${wk(b) !== wk(a) ? "–" + wk(b) : ""}, `;
       note = `${esc(name)}: TY runs ${span(ty[0], ty[ty.length - 1], wkTy)}${ty.length} days); LY ran ${span(ly[0], ly[ly.length - 1], wkLy)}${ly.length} days). `
         + (raw === 0 ? "Same retail week and weekday as LY, so each day is compared with the same day of the LY run."
           : `TY started ${csDay(ty[0])} Wk ${wkTy(ty[0])}, LY ${csDay(ly[0])} Wk ${wkLy(ly[0])}: ${raw % 7 === 0 ? `shifted ${Math.abs(wks)} week${Math.abs(wks) === 1 ? "" : "s"} ${wks > 0 ? "later" : "earlier"}` : `${Math.abs(raw)} day${Math.abs(raw) === 1 ? "" : "s"} ${raw > 0 ? "later" : "earlier"}`}. Each TY day is compared with the same weekday of the LY run${wks ? `, ${Math.abs(wks)} week${Math.abs(wks) === 1 ? "" : "s"} ${wks > 0 ? "earlier" : "later"} in LY's calendar` : ""}.`)
-        + (addT || addL ? ` Additional days to date: ${[addT ? `${addT} TY` : "", addL ? `${addL} LY` : ""].filter(Boolean).join(" and ")}, listed in italics.` : "")
+        + (addT || addL ? ` Non-comparable days to date: ${[addT ? `${addT} TY day${addT === 1 ? "" : "s"} with no offer LY` : "", addL ? `${addL} LY day${addL === 1 ? "" : "s"} with no offer TY` : ""].filter(Boolean).join(" and ")}; they still show both years' spend for the same day, highlighted, and the LFL subtotal leaves them out.` : "")
         + (future ? ` ${future} TY day${future === 1 ? "" : "s"} still to run.` : "");
     } else {
       for (const d of tyIn) put(d, { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - lyOff)} ${csDate(d - lyOff)} ${csYear(d - lyOff)}`, a: csVals(agg, d, d - lyOff), kind: "" });
       note = tyIn.length ? `${esc(name)} didn't run LY, so its days are compared with the same retail week and weekday LY.` : "";
+      if (tyIn.length) for (const g of weeks.values()) for (const r of g.days) r.kind = "ty", r.flag = "No offer LY: incremental TY day";
     }
   }
   const rows = [...weeks.values()].sort((a, b) => b.wk - a.wk);
-  rows.forEach(g => { g.days.sort((x, y) => x.d - y.d || (x.kind ? 1 : -1)); const a = D.s0 + (g.wk - 1) * 7; g.label = `Wk ${g.wk} · ${csDate(a)} – ${csDate(a + 6)}`; });
+  rows.forEach(g => { g.days.sort((x, y) => x.d - y.d); const a = D.s0 + (g.wk - 1) * 7; g.label = `Wk ${g.wk} · ${csDate(a)} – ${csDate(a + 6)}`; });
   return { rows, note };
 }
 const csOpenState = { open: null, key: "" };
 function renderCs(page, st, main) {
   if (!CSD) { main.innerHTML = `<div class="empty">The Customer Spend Report isn't in this build.</div>`; return; }
   const camps = csCampaigns(); if (csCamp >= 0 && !camps.includes(csCamp)) csCamp = -1;
+  const evs = csCamp >= 0 ? csEvents(csCamp) : []; if (csEv && !evs.includes(csEv)) csEv = "";
   const agg = csAgg(), { rows, note } = csBuild(agg), cols = csCols();
   const total = rows.reduce((t, g) => csAdd(t, g.a), {});
   // default: the latest week open, the rest collapsed; a campaign opens every week
-  const key = String(csCamp);
+  const key = csCamp + "|" + csEv;
   if (csOpenState.key !== key || !csOpenState.open) csOpenState.open = new Set(csCamp < 0 ? rows.slice(0, 1).map(g => g.wk) : rows.map(g => g.wk)), csOpenState.key = key;
   const open = csOpenState.open;
   const lyCol = { grp: "", id: "lyd", label: "LY day", t: "txt" };
   const hdr = headerHtml([{ ...lyCol, f: () => "" }, ...cols], "Day", { sort: "", dir: -1 });
-  const tl = csCamp < 0 ? `Season to date · Wk 1–${csWk(CSD.last)}` : `Campaign to date · ${esc(PR.camps[csCamp])}`;
+  const tl = csCamp < 0 ? `Season to date · Wk 1–${csWk(CSD.last)}` : `${csEv ? "Event" : "Campaign"} to date · ${esc(PR.camps[csCamp].trim())}${csEv ? ` · ${esc(csEv)}` : ""}`;
+  // campaign / event: LFL days (an offer both years) and the non-comparable days, each with both years' same-day spend
+  const parts = csCamp < 0 ? [] : [["", "LFL days (offer TY and LY)"], ["ty", "Incremental TY days (no offer LY)"], ["ly", "LY-only days (no offer TY)"]].map(([k, l]) => {
+    const ds = rows.flatMap(g => g.days.filter(r => r.kind === k)); return { k, label: `${l} · ${ds.length} day${ds.length === 1 ? "" : "s"}`, n: ds.length, a: ds.reduce((t, r) => csAdd(t, r.a), {}) };
+  }).filter(x => x.n && (x.k || rows.some(g => g.days.some(r => r.kind))));
   const body = rows.map(g => {
     const o = open.has(g.wk);
     return `<tr class="sub d0"><td class="first"><button class="tog" data-cswk="${g.wk}" aria-expanded="${o}" aria-label="${o ? "Collapse" : "Expand"} week ${g.wk}">${o ? "▾" : "▸"}</button> ${esc(g.label)}</td><td class="txt gs"></td>${cellsHtml(cols, g.a)}</tr>`
-      + (o ? g.days.map(r => `<tr${r.kind ? ' class="csadd"' : ""}><td class="first" style="padding-left:28px">${esc(r.label)}</td><td class="txt gs${r.kind ? " warn" : ""}">${esc(r.ly)}</td>${cellsHtml(cols, r.a)}</tr>`).join("") : "");
+      + (o ? g.days.map(r => `<tr${r.kind ? ` class="csnc ${r.kind}"` : ""}><td class="first" style="padding-left:28px"${r.flag ? ` title="${esc(r.flag)}"` : ""}><span class="csd">${esc(r.label)}</span>${r.kind ? `<span class="cstag">${r.kind === "ty" ? "No offer LY" : "No offer TY"}</span>` : ""}</td><td class="txt gs">${esc(r.ly)}</td>${cellsHtml(cols, r.a)}</tr>`).join("") : "");
   }).join("");
-  const opt = `<label class="note" for="csCamp">Campaign</label><select id="csCamp" aria-label="Promotional campaign"><option value="-1"${csCamp < 0 ? " selected" : ""}>None: every day of the season</option>${camps.map(ci => `<option value="${ci}"${ci === csCamp ? " selected" : ""}>${esc(PR.camps[ci])}</option>`).join("")}</select>`;
+  const opt = `<label class="note" for="csCamp">Campaign</label><select id="csCamp" aria-label="Promotional campaign"><option value="-1"${csCamp < 0 ? " selected" : ""}>None: every day of the season</option>${camps.map(ci => `<option value="${ci}"${ci === csCamp ? " selected" : ""}>${esc(PR.camps[ci])}</option>`).join("")}</select>`
+    + (evs.length ? `<label class="note" for="csEv">Event</label><select id="csEv" aria-label="Event within the campaign"><option value=""${csEv ? "" : " selected"}>All events</option>${evs.map(n => `<option value="${esc(n)}"${n === csEv ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "");
   const allOpen = rows.length && rows.every(g => open.has(g.wk));
   lastTable = { cols: [{ grp: "", label: "LY day", t: "txt" }, ...cols], first: "Day",
-    rows: rows.flatMap(g => [[g.label + " total", "", ...cols.map(c => c.f(g.a))], ...g.days.map(r => ["  " + r.label, r.ly, ...cols.map(c => c.f(r.a))])]),
-    total: [csCamp < 0 ? "Season to date" : "Campaign to date", "", ...cols.map(c => c.f(total))], kinds: rows.flatMap(g => ["sub0", ...g.days.map(() => "")]) };
+    rows: [...parts.map(x => [x.label, "", ...cols.map(c => c.f(x.a))]), ...rows.flatMap(g => [[g.label + " total", "", ...cols.map(c => c.f(g.a))], ...g.days.map(r => ["  " + r.label + (r.flag ? ` (${r.flag})` : ""), r.ly, ...cols.map(c => c.f(r.a))])])],
+    total: [csCamp < 0 ? "Season to date" : `${csEv ? "Event" : "Campaign"} to date`, "", ...cols.map(c => c.f(total))], kinds: [...parts.map(() => "sub0"), ...rows.flatMap(g => ["sub0", ...g.days.map(() => "")])] };
   main.innerHTML = `<section class="card">
-    <div class="toolbar"><h2>Consumer Spend · ${csCamp < 0 ? "day by day" : esc(PR.camps[csCamp])}</h2>${PR ? opt : ""}
+    <div class="toolbar"><h2>Consumer Spend · ${csCamp < 0 ? "day by day" : esc(PR.camps[csCamp].trim()) + (csEv ? ` · ${esc(csEv)}` : "")}</h2>${PR ? opt : ""}
       <span class="spacer"></span><button class="btn" id="csAll">${allOpen ? "Collapse all" : "Expand all"}</button>${unitSeg()}<button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
     ${note ? `<p class="note" style="padding:0 12px 8px">${note}</p>` : ""}
     <div class="tscroll"><table class="t">${hdr}<tbody>
-      <tr class="total"><td class="first">${tl}</td><td class="txt gs"></td>${cellsHtml(cols, total)}</tr>${body}
+      <tr class="total"><td class="first">${tl}</td><td class="txt gs"></td>${cellsHtml(cols, total)}</tr>${parts.map(x => `<tr class="sub d0 cspart${x.k ? " " + x.k : ""}"><td class="first">${esc(x.label)}</td><td class="txt gs"></td>${cellsHtml(cols, x.a)}</tr>`).join("")}${body}
     </tbody></table>${rows.length ? "" : `<div class="empty">No days for this campaign up to ${esc(csDay(CSD.last) + " " + csDate(CSD.last))}.</div>`}</div>
-    <p class="note" style="padding:8px 12px 12px">Customer Spend Report, as at ${esc(csDay(CSD.last))} ${esc(csDate(CSD.last))} ${csYear(CSD.last)}. Weeks run Sunday to Saturday. LY is the same retail week and weekday of the season before (Wk 13 Monday vs Wk 13 Monday LY). The class group filters (TPC, merchandise mix, category and the rest) apply.${PR ? " A campaign's days are every day any of its offers runs; days can sit in more than one campaign. A campaign is compared with LY's run of the same campaign, aligned from each run's first day." : ""}</p>
+    <p class="note" style="padding:8px 12px 12px">Customer Spend Report, as at ${esc(csDay(CSD.last))} ${esc(csDate(CSD.last))} ${csYear(CSD.last)}. Weeks run Sunday to Saturday. LY is the same retail week and weekday of the season before (Wk 13 Monday vs Wk 13 Monday LY). The class group filters (TPC, merchandise mix, category and the rest) apply.${PR ? " A campaign's days are every day any of its offers runs; days can sit in more than one campaign. A campaign (or one of its events, from the event description) is compared with LY's run of the same campaign or event, aligned from each run's first day. Every day either run had an offer shows both years' spend for the same day; days with no offer in one year are highlighted and kept out of the LFL subtotal." : ""}</p>
   </section>`;
   $$("[data-cswk]").forEach(b => b.onclick = () => { const w = +b.dataset.cswk; open.has(w) ? open.delete(w) : open.add(w); renderPage(); });
   $("#csAll").onclick = () => { if (allOpen) open.clear(); else rows.forEach(g => open.add(g.wk)); renderPage(); };
-  const sc = $("#csCamp"); if (sc) sc.onchange = () => { csCamp = +sc.value; renderPage(); };
+  const sc = $("#csCamp"); if (sc) sc.onchange = () => { csCamp = +sc.value; csEv = ""; renderPage(); };
+  const se = $("#csEv"); if (se) se.onchange = () => { csEv = se.value; renderPage(); };
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   const cp = $("#copy"); if (cp) cp.onclick = copyTable;
   wireExport();
@@ -1413,7 +1436,7 @@ function renderCs(page, st, main) {
 // TPCs across, and one bar per campaign spanning the days its offers run in that TPC. Picking a TPC drills to its
 // businesses (the promo sheet's level below TPC). Bars are shaded by the deepest % off among their offers; each carries
 // the campaign, its offer count and its headline offer, and opens the full offer list.
-let mkSeason = 1, mkTpc = null, mkAlways = false, mkCsOpen = false;
+let mkSeason = 1, mkTpc = null, mkBus = null, mkAlways = false, mkCsOpen = false;
 // standing programmes that run all season: hidden unless asked for, so the event bars stay readable
 const MK_ALWAYS = /^(always on program|impulse fixture program|end cap program|instore tactical|barcoded offers|q\d - entertainment event|take a further)/i;
 const MK_RH = 22, MK_LW = 150;
@@ -1486,6 +1509,7 @@ function renderMk(page, st, main) {
   const shiftOf = s => d0 - PR.s0[s]; // add to a season's day to place it on the shown calendar
   const codes = new Set(R.tpc), scope = new Set([...prScope()].filter(c => codes.has(c))), tpcs = [...scope].filter(c => c !== "XC").sort();
   if (mkTpc && !scope.has(mkTpc)) mkTpc = null;
+  if (!mkTpc) mkBus = null;
   // columns: TPCs (cross-company offers in their own column), or one TPC's businesses; each split TY | LY when both
   let cols, colOf;
   if (!mkTpc) {
@@ -1493,8 +1517,11 @@ function renderMk(page, st, main) {
     colOf = i => R.tpc[i];
   } else {
     const bs = new Set(); for (let i = 0; i < R.s.length; i++) if (S.includes(R.s[i]) && R.tpc[i] === mkTpc) bs.add(R.bus[i]);
-    cols = [...bs].map(b => ({ id: String(b), label: PR.bus[b] })).sort((x, y) => (/^entire tpc/i.test(y.label) - /^entire tpc/i.test(x.label)) || COLLATE.compare(x.label, y.label));
-    colOf = i => R.tpc[i] === mkTpc ? String(R.bus[i]) : null;
+    // one business picked: just its offers (plus the TPC-wide ones that cover it); consumer spend stays at TPC level
+    if (mkBus !== null && !bs.has(+mkBus)) mkBus = null;
+    cols = [...bs].filter(b => mkBus === null || String(b) === mkBus || /^entire tpc/i.test(PR.bus[b])).map(b => ({ id: String(b), label: PR.bus[b] })).sort((x, y) => (/^entire tpc/i.test(y.label) - /^entire tpc/i.test(x.label)) || COLLATE.compare(x.label, y.label));
+    const shown = new Set(cols.map(c => c.id));
+    colOf = i => R.tpc[i] === mkTpc && shown.has(String(R.bus[i])) ? String(R.bus[i]) : null;
   }
   const bars = [];
   for (const s of S) for (const x of mkBars(s, i => { const c = colOf(i); return c === null ? null : c + "|" + s; })) {
@@ -1532,7 +1559,7 @@ function renderMk(page, st, main) {
     const us = cols.map(c => ({ c, id: c.id + "|" + s }));
     const csx = CSs[j];
     return {
-      head: (csx ? csx.head : "") + us.map(({ c, id }, i) => `<div class="mkh${s ? "" : " ly"}${!s && i === 0 && !csx ? " blk" : ""}" style="width:${wSub(id)}px">${mkTpc || c.id === "XC" ? `<span>${esc(c.label)}</span>` : `<button class="lnk" data-mktpc="${esc(c.id)}" title="Show ${esc(c.label)} by business">${esc(c.label)} ›</button>`}${both ? `<div class="mksub"><span>${s ? esc(PR.ty) + " (TY)" : esc(PR.ly) + " (LY)"}</span></div>` : ""}</div>`).join(""),
+      head: (csx ? csx.head : "") + us.map(({ c, id }, i) => `<div class="mkh${s ? "" : " ly"}${!s && i === 0 && !csx ? " blk" : ""}" style="width:${wSub(id)}px">${c.id === "XC" || (mkTpc && (mkBus !== null || /^entire tpc/i.test(c.label))) ? `<span>${esc(c.label)}</span>` : mkTpc ? `<button class="lnk" data-mkbus="${esc(c.id)}" title="Show only ${esc(c.label)}'s offers">${esc(c.label)} ›</button>` : `<button class="lnk" data-mktpc="${esc(c.id)}" title="Show ${esc(c.label)} by business">${esc(c.label)} ›</button>`}${both ? `<div class="mksub"><span>${s ? esc(PR.ty) + " (TY)" : esc(PR.ly) + " (LY)"}</span></div>` : ""}</div>`).join(""),
       body: (csx ? csx.body : "") + us.map(({ id }, i) => `<div class="mkc${s ? "" : " ly"}${!s && i === 0 && !csx ? " blk" : ""}" style="width:${wSub(id)}px">${bars.filter(x => x.col === id).map(barHtml).join("")}</div>`).join(""),
       w: (csx ? csx.w : 0) + us.reduce((t, u) => t + wSub(u.id), 0),
     };
@@ -1552,8 +1579,8 @@ function renderMk(page, st, main) {
     total: ["", "", "", "", "", "", "", "", bars.reduce((t, x) => t + x.rows.length, 0), "", "", ""] };
   const title = mkSeason === 2 ? `${PR.ty} vs ${PR.ly}` : mkSeason ? PR.ty : PR.ly;
   main.innerHTML = `<section class="card">
-    <div class="toolbar"><h2>Marketing calendar · ${esc(title)}${mkTpc ? ` · ${esc(prTpcName(mkTpc))}` : ""}</h2>
-      ${mkTpc ? `<button class="btn" id="mkBack">‹ All TPCs</button>` : ""}
+    <div class="toolbar"><h2>Marketing calendar · ${esc(title)}${mkTpc ? ` · ${esc(prTpcName(mkTpc))}` : ""}${mkBus !== null ? ` · ${esc(PR.bus[+mkBus])}` : ""}</h2>
+      ${mkTpc ? `<button class="btn" id="mkBack">‹ All TPCs</button>` : ""}${mkBus !== null ? `<button class="btn" id="mkBusBack">‹ All businesses</button>` : ""}
       <span class="seg" role="group" aria-label="Season">${segs.map(([v, l]) => `<button data-mks="${v}" aria-pressed="${mkSeason === v}">${esc(l)}</button>`).join("")}</span>
       <label class="note"><input type="checkbox" id="mkAlways"${mkAlways ? " checked" : ""}> Season-long programmes</label>
       <span class="spacer"></span>${key}<button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
@@ -1561,11 +1588,13 @@ function renderMk(page, st, main) {
       <div class="mkhead"><div class="mkh mkg" style="width:${GW}px">Week / day</div>${head}</div>
       <div class="mkbody" style="height:${nd * MK_RH}px"><div class="mkgut" style="width:${GW}px">${gut}</div>${lines}<div class="mkcols">${colHtml}</div></div>
     </div></div>
-    <p class="note" style="padding:8px 12px 12px">Each bar is one event (from the event description) in that ${mkTpc ? "business" : "TPC"}, headed by its overall campaign, running from the first to the last day any of its offers run (offers on back-to-back days join up). Colour is the event type and its tone the deepest % off among its offers (light under 30%, mid 30–49%, deep 50%+); badges give the offer count, M-One where any offer reads MYER one, and the range of % off across its offers;  the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(PR.ty)} comes first, then ${esc(PR.ly)} on the same retail week and weekday (Wk 13 Monday level with Wk 13 Monday LY), in hatched, dashed bars; its own dates show on hover.` : ""} ${nowK >= 0 && nowK < nd ? "The red line is today; the teal line is the day the data runs to. " : ""}${mkTpc ? "" : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}Apparel TPCs and apparel concessions only; the TPC filter applies.${CSs.some(Boolean) ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday${both ? `; ${esc(PR.ly)}'s own spend leads the ${esc(PR.ly)} columns` : ""}. Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend (one button opens both seasons).` : ""}</p>
+    <p class="note" style="padding:8px 12px 12px">Each bar is one event (from the event description) in that ${mkTpc ? "business" : "TPC"}, headed by its overall campaign, running from the first to the last day any of its offers run (offers on back-to-back days join up). Colour is the event type and its tone the deepest % off among its offers (light under 30%, mid 30–49%, deep 50%+); badges give the offer count, M-One where any offer reads MYER one, and the range of % off across its offers;  the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(PR.ty)} comes first, then ${esc(PR.ly)} on the same retail week and weekday (Wk 13 Monday level with Wk 13 Monday LY), in hatched, dashed bars; its own dates show on hover.` : ""} ${nowK >= 0 && nowK < nd ? "The red line is today; the teal line is the day the data runs to. " : ""}${mkTpc ? (mkBus !== null ? "Only this business's offers are shown, beside the TPC-wide offers that cover it; consumer spend stays at TPC level. " : "Pick a business to see only its offers. ") : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}Apparel TPCs and apparel concessions only; the TPC filter applies.${CSs.some(Boolean) ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday${both ? `; ${esc(PR.ly)}'s own spend leads the ${esc(PR.ly)} columns` : ""}. Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend (one button opens both seasons).` : ""}</p>
   </section>`;
   $$("[data-mks]").forEach(b => b.onclick = () => { mkSeason = +b.dataset.mks; renderPage(); });
   $$("[data-mktpc]").forEach(b => b.onclick = () => { mkTpc = b.dataset.mktpc; renderPage(); });
-  const bk = $("#mkBack"); if (bk) bk.onclick = () => { mkTpc = null; renderPage(); };
+  const bk = $("#mkBack"); if (bk) bk.onclick = () => { mkTpc = null; mkBus = null; renderPage(); };
+  const bb = $("#mkBusBack"); if (bb) bb.onclick = () => { mkBus = null; renderPage(); };
+  $$("[data-mkbus]").forEach(b => b.onclick = () => { mkBus = b.dataset.mkbus; renderPage(); });
   $("#mkAlways").onchange = e => { mkAlways = e.target.checked; renderPage(); };
   $$("[data-mkcsx]").forEach(b => b.onclick = () => { mkCsOpen = !mkCsOpen; renderPage(); });
   $$("[data-mk]").forEach(b => {
@@ -2149,8 +2178,8 @@ const PAGES = [
       if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")"),
         levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
       return groupView(id, label, CGS, c => id === "remit" ? c.remit || "Unmapped" : c[id]); }) },
-  { id: "brand", label: "Brand", dim: "brand", views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS }, ...(REMIT_ON ? [remitView(() => BRANDS, "brand")] : [])] },
-  { id: "product-type", label: "Product type", dim: "pt", views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS }, ...(REMIT_ON ? [remitView(() => PTS, "product type")] : [])] },
+  { id: "brand", label: "Brand", dim: "brand", aged: true, views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS, agedField: "brand", agedKey: b => b }, ...(REMIT_ON ? [remitView(() => BRANDS, "brand")] : [])] },
+  { id: "product-type", label: "Product type", dim: "pt", aged: true, views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS, agedField: "pt", agedKey: p => p }, ...(REMIT_ON ? [remitView(() => PTS, "product type")] : [])] },
   { id: "ncv", label: "NCV cycle colour", dim: "ncv", tyOnly: true, aged: true, views: [
       { id: "colour", label: "Colour", lookup: () => Int32Array.from(NCVS, n => n.colour), names: () => COLOURS, swatch: true, agedKey: c => c,
         levels: [i => priceStatus(COLOURS[i])], levelNames: "full price and clearance" },
@@ -2198,12 +2227,13 @@ const WHOLESALE_MIX = new Set(["MEBs", "National Brand"]);
 const WS_CG = Uint8Array.from(CGS, c => WHOLESALE_MIX.has(c.mix) ? 1 : 0);
 const WS_KEYS = ["su", "su_ly", "su_h", "su_h_ly", "sohu", "sohu_ly"];
 const WSI = WS_KEYS.map(k => MI[k]); const NW = WSI.length;
-// Aged stock (>6 months, at cost) by NCV colour from the style extract. National: store filters can't apply.
-function agedByColour() {
-  const A = META.aged, out = new Float64Array(COLOURS.length * 2);
+// Aged stock (>6 months, at cost) from the style extract, by NCV colour, brand or product type. National: store filters can't apply.
+const AGED_N = { colour: () => COLOURS.length, brand: () => BRANDS.length, pt: () => PTS.length };
+function agedBy(field) {
+  const A = META.aged, F_ = A[field], out = new Float64Array(AGED_N[field]() * 2);
   for (let i = 0; i < A.cg.length; i++) {
     if (!(masks.cg[A.cg[i]] && masks.brand[A.brand[i]] && masks.pt[A.pt[i]] && masks.colour[A.colour[i]])) continue;
-    out[A.colour[i] * 2] += A.aged[i]; out[A.colour[i] * 2 + 1] += A.wac[i];
+    out[F_[i] * 2] += A.aged[i]; out[F_[i] * 2 + 1] += A.wac[i];
   }
   return out;
 }
@@ -2327,7 +2357,7 @@ const PK = {
   wk: { dem: "dem", dem_ly: "dem_ly", su: "su", su_ly: "su_ly", s: "s", s_ly: "s_ly", md: "md", md_ly: "md_ly", gp: "gp", gp_ly: "gp_ly", wsu: "w_su", wsu_ly: "w_su_ly" },
   htd: { dem: "dem_h", dem_ly: "dem_h_ly", su: "su_h", su_ly: "su_h_ly", s: "sh", s_ly: "sh_ly", md: "mdh", md_ly: "mdh_ly", gp: "gp_h", gp_ly: "gp_h_ly", wsu: "w_su_h", wsu_ly: "w_su_h_ly" },
 };
-const SK = { wk: { su: "su", s: "s", md: "md", gp: "gp", wsu: "wsu" }, htd: { su: "suh", s: "sh", md: "mdh", gp: "gph", wsu: "wsuh" } };
+const SK = { wk: { su: "su", su_ly: "su_ly", s: "s", s_ly: "s_ly", md: "md", gp: "gp", wsu: "wsu" }, htd: { su: "suh", su_ly: "suhly", s: "sh", s_ly: "shly", md: "mdh", gp: "gph", wsu: "wsuh" } };
 const g = (a, k) => a[PK[per][k]];
 const stTY = a => div(g(a, "wsu"), g(a, "wsu") + a.w_sohu);
 const stLY = a => div(g(a, "wsu_ly"), g(a, "wsu_ly") + a.w_sohu_ly);
@@ -2374,18 +2404,43 @@ const STYLE_COLS = [
   { grp: "Style", id: "rrp", label: "Current RRP $", f: r => r.a.sohu > 0 ? r.a.sohr / r.a.sohu * GST : null, t: "$2" },
   { grp: "Sales units", id: "su", label: "TY", f: r => sg(r, "su"), t: "int" },
   { grp: "Sales units", id: "st", label: "Sell-thru", f: r => div(sg(r, "wsu"), sg(r, "wsu") + r.a.wsohu), t: "pct" },
+  // online units are in the style extract for the week only, so they're blank on HTD
+  { grp: "Sales units", id: "osu", label: "Online", f: r => S.osu && per === "wk" ? r.a.osu : null, t: "int" },
+  { grp: "Sales units", id: "osup", label: "Online mix %", f: r => S.osu && per === "wk" ? div(r.a.osu, r.a.su) : null, t: "pct" },
+  { grp: "Sales units", id: "su_ly", label: "LY", f: r => S.su_ly ? sg(r, "su_ly") : null, t: "int", ly: 1 },
+  { grp: "Sales units", id: "su_vp", label: "Var LY %", f: r => S.su_ly ? varp(sg(r, "su"), sg(r, "su_ly")) : null, t: "pct", c: 1 },
+  { grp: "Sales $", id: "s_ly", label: "LY", f: r => S.s_ly ? sg(r, "s_ly") : null, t: "$", ly: 1 },
   { grp: "Sales $", id: "s", label: "TY", f: r => sg(r, "s"), t: "$" },
+  { grp: "Sales $", id: "s_vp", label: "Var %", f: r => S.s_ly ? varp(sg(r, "s"), sg(r, "s_ly")) : null, t: "pct", c: 1 },
   { grp: "Markdown", id: "mdp", label: "MD %", f: r => div(sg(r, "md"), sg(r, "s")), t: "pct" },
   { grp: "2nd GP $", id: "gp", label: "GP $", f: r => sg(r, "gp"), t: "$" },
   { grp: "2nd GP $", id: "gpp", label: "GP %", f: r => div(sg(r, "gp"), sg(r, "s")), t: "pct" },
   { grp: "Stock on hand", id: "wac", label: "SOH cost", f: r => r.a.wac, t: "$" },
   { grp: "Stock on hand", id: "sohr", label: "SOH $", f: r => r.a.sohr, t: "$" },
   { grp: "Stock on hand", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
+  { grp: "Stock on hand", id: "sohu_ly", label: "SOH units LY", f: r => S.sohu_ly ? r.a.sohu_ly : null, t: "int", ly: 1 },
+  { grp: "Stock on hand", id: "sohu_vp", label: "SOH units Var %", f: r => S.sohu_ly ? varp(r.a.sohu, r.a.sohu_ly) : null, t: "pct" },
+  { grp: "Aged stock > 6 mths", id: "aged", label: "SOH cost", f: r => S.aged ? r.a.aged : null, t: "$" },
+  { grp: "Aged stock > 6 mths", id: "agedp", label: "% of SOH cost", f: r => S.aged ? div(r.a.aged, r.a.wac) : null, t: "pct" },
+  // out of stock rate from the ASR extract: SKU-locations at zero ÷ ranged SKU-locations (all quintiles); blank when the style isn't on ASR
+  { grp: "Replenishment (ASR)", id: "oosp", label: "OOS %", f: r => r.a.skuloc ? r.a.oos / r.a.skuloc : null, t: "pct", c: -1 },
   // current average prices of the stock on hand: cost (SOH cost / SOH units) and retail inc GST (SOH $ / SOH units x 1.1)
 ];
-const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr"];
+const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","sohu_ly","aged","osu","su_ly","suhly"];
 const STYLE_WS = { wsu: "su", wsuh: "suh", wsohu: "sohu" }; // wholesale-only copies for sell-through
-const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","gph","wac","sohr"]);
+const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","aged"]);
+// OOS by style code from the ASR extract, built once
+let asrOosMap = null;
+function asrOosBy() {
+  if (asrOosMap) return asrOosMap;
+  asrOosMap = new Map(); if (!ASR) return asrOosMap;
+  const st = ASR.styles, sq = ASR.sq;
+  for (let k = 0; k < sq.s.length; k++) {
+    const c = String(st.code[sq.s[k]]); let o = asrOosMap.get(c); if (!o) asrOosMap.set(c, o = { skuloc: 0, oos: 0 });
+    o.skuloc += sq.skuloc[k]; o.oos += sq.oos[k];
+  }
+  return asrOosMap;
+}
 const RANK_BY = [["s","Sales $"],["su","Sales units"],["gp","2nd GP $"]];
 
 function topStyles(st) {
@@ -2395,7 +2450,7 @@ function topStyles(st) {
     if (!(mc[S.cg[i]] && mb[S.brand[i]] && mp[S.pt[i]] && mco[S.colour[i]])) continue;
     const id = S.style[i]; let r = byStyle.get(id);
     if (!r) { r = { style: id, desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], scol: S.scol ? S.scol[i] : 0, sup: S.supplier ? S.supplier[i] : 0, a: Object.fromEntries([...STYLE_MET, ...Object.keys(STYLE_WS)].map(k => [k, 0])) }; byStyle.set(id, r); }
-    for (const k of STYLE_MET) r.a[k] += STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i];
+    for (const k of STYLE_MET) if (S[k]) r.a[k] += STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i];
     if (WS_CG[S.cg[i]]) for (const k in STYLE_WS) r.a[k] += S[STYLE_WS[k]][i];
   }
   const rk = SK[per][st.rank];
@@ -2403,8 +2458,8 @@ function topStyles(st) {
   const q = (st.q || "").trim().toLowerCase();
   const all = [...byStyle.values()].filter(r => r.a[rk] !== 0 && (!q || (r.desc + " " + r.style + " " + BRANDS[r.brand]).toLowerCase().includes(q)));
   all.sort((x, y) => y.a[rk] - x.a[rk]);
-  const top = all.slice(0, st.topN);
-  top.forEach((r, i) => r.rank = i + 1);
+  const top = all.slice(0, st.topN), oo = asrOosBy();
+  top.forEach((r, i) => { r.rank = i + 1; const o = oo.get(String(r.style)); r.a.skuloc = o ? o.skuloc : 0; r.a.oos = o ? o.oos : 0; });
   const tot = {};
   for (const r of top) addInto(tot, r.a);
   return { rows: top, total: { a: tot }, universe: all.length };
@@ -3493,11 +3548,11 @@ function renderPage() {
   const tyOnly = !!page.tyOnly;
   const showAged = page.aged && view.agedKey && !storeFilterOn();
   if (showAged) {
-    const ag = agedByColour(); const key = view.agedKey;
+    const fld = view.agedField || "colour", ag = agedBy(fld), key = view.agedKey;
     let ta = 0, tw = 0;
     for (const r of rows) { r.a.aged = 0; r.a.swac = 0; }
     const byG = new Map(rows.map(r => [r.g, r]));
-    for (let c = 0; c < COLOURS.length; c++) {
+    for (let c = 0; c < ag.length / 2; c++) {
       ta += ag[c * 2]; tw += ag[c * 2 + 1];
       const r = byG.get(key(c)); if (r) { r.a.aged += ag[c * 2]; r.a.swac += ag[c * 2 + 1]; }
     }
@@ -3550,7 +3605,7 @@ function renderPage() {
       <span class="spacer"></span>
       ${brandSeg}${subSeg}${perSeg()}${tyOnly ? "" : `<span class="seg" role="group" aria-label="Last year columns"><button data-ly="0" aria-pressed="${!hideLY}">Show LY</button><button data-ly="1" aria-pressed="${hideLY}">Hide LY</button></span>`}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}
-      <span class="note">${leaves.length} of ${rows.length} rows${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : ". Aged stock shows in the Colour and Full price / clearance views") : ""}</span></div>
+      <span class="note">${leaves.length} of ${rows.length} rows${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : `. Aged stock shows in the ${page.views.filter(v => v.agedKey).map(v => v.label).join(" and ")} view${page.views.filter(v => v.agedKey).length > 1 ? "s" : ""}`) : ""}</span></div>
     <div class="tscroll"><table class="t">${headerHtml(cols, view.label, st)}<tbody>
       <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
       ${firstBatch(shown, rowHtml, cols.length + 1)}
@@ -3596,7 +3651,7 @@ function renderStyles(page, st, main) {
       <span class="spacer"></span>
       ${perSeg()}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}
-      <span class="note">This year only, national totals.</span></div>
+      <span class="note">National totals. LY is the comparable period; online units are this week only; OOS % is from the ASR extract (blank when a style isn't on it); aged stock is over 6 months at cost.</span></div>
     <div class="tscroll"><table class="t">${headerHtml(STYLE_COLS, "Rank", st)}<tbody>
       <tr class="total"><td class="first">Top ${rows.length}</td>${cellsHtml(STYLE_COLS.map(c => c.txt ? { ...c, f: () => "" } : { ...c, f: () => c.f(total) }), total)}</tr>
       ${shown.map(r => `<tr><td class="first">${r.rank}</td>${cellsHtml(STYLE_COLS, r)}</tr>`).join("")}

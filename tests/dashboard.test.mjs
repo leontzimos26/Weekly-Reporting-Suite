@@ -363,8 +363,12 @@ test("Consumer Spend: season to date, latest week open, LY on retail week and we
   assert.ok(evOpts.length > 1 && evOpts[0] === "");
   await page.selectOption("#csEv", evOpts[1]); await page.waitForTimeout(300);
   assert.match((await rows())[0].td[0], new RegExp(`^Event to date · .+ · ${evOpts[1]}$`));
+  // the event carries the week its offer started, and is subtotalled as one event, not by week
+  assert.ok(evOpts.slice(1).every(v => /^Wk \d+ · ./.test(v)), evOpts.join("|"));
+  { const sub = await page.$$eval("#main tbody tr.sub:not(.cspart)", t => t.map(x => x.cells[0].textContent.trim()));
+    assert.equal(sub.length, 1, sub.join("|")); assert.ok(sub[0].includes(evOpts[1]), sub[0]); }
   const nc = await page.$$eval("tr.csnc", r => r.length), lfl = await page.$$eval("tr.cspart", r => r.map(x => x.textContent));
-  if (nc) assert.ok(lfl.some(t => /^LFL days/.test(t)), lfl.join("|"));
+  if (nc) assert.ok(lfl.some(t => /^(LFL days|Incremental TY days|LY-only days)/.test(t)), lfl.join("|"));
   await page.selectOption("#csEv", ""); await page.waitForTimeout(300);
   const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
   assert.ok(isXlsx(readFileSync(await d.path())));

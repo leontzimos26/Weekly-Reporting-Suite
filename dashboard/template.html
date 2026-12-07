@@ -1294,7 +1294,7 @@ function renderAsr(page, st, main) {
 // weekday of the season before (Wk13 Monday vs Wk13 Monday LY). The class group filters apply.
 // Campaign view: one promotional campaign's TY days against LY's run of the same campaign, aligned from each run's
 // first day, so a campaign that moved a week is compared run to run, and extra days on either side are listed.
-let CSD = null, csCamp = -1, csEv = ""; // csEv: one event (by name) of the campaign, "" = all its events
+let CSD = null, csCamp = -1, csEv = ""; // csEv: one TY event of the campaign ("Wk 15 · Super Weekend"), "" = all its events
 const CS_M = [["cs", "Consumer spend"], ["bm", "B&M"], ["on", "Online"]];
 const csDate = d => prDateFmt.format(new Date(d * 864e5));
 const csDay = d => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][((d + 4) % 7 + 7) % 7];
@@ -1326,17 +1326,32 @@ function csCols() {
 }
 // campaign days (TY or LY run), from the promotional data: every day any of its offers runs
 const csEvName = i => PR.evs && PR.rows.ev ? PR.evs[PR.rows.ev[i]].trim() : "";
+// an event is its name plus the retail week its offer started (Super Weekend runs several times a season),
+// and keeps every one of its days even when it rolls into the next week
+const csEvWk = i => Math.floor((PR.rows.a[i] - PR.s0[PR.rows.s[i]]) / 7) + 1;
+const csEvKey = i => `Wk ${csEvWk(i)} · ${csEvName(i)}`;
+const csEvSplit = key => { const m = /^Wk (\d+) · (.*)$/.exec(key); return m ? { wk: +m[1], name: m[2] } : { wk: 0, name: key }; };
 function csCampDays(ci, season, ev = "") {
   const R = PR.rows, s = new Set();
-  for (let i = 0; i < R.s.length; i++) if (R.camp[i] === ci && R.s[i] === season && (!ev || csEvName(i) === ev)) for (let d = R.a[i]; d <= R.b[i]; d++) s.add(d);
+  let want = null; // rows of the chosen event: TY by name and start week; LY by name, the occurrence starting nearest that week
+  if (ev) {
+    const { wk, name } = csEvSplit(ev);
+    if (season === 1) want = i => csEvKey(i) === ev;
+    else {
+      let best = null;
+      for (let i = 0; i < R.s.length; i++) if (R.camp[i] === ci && R.s[i] === 0 && csEvName(i) === name) { const w = csEvWk(i); if (best === null || Math.abs(w - wk) < Math.abs(best - wk) || (Math.abs(w - wk) === Math.abs(best - wk) && w < best)) best = w; }
+      want = i => csEvName(i) === name && csEvWk(i) === best;
+    }
+  }
+  for (let i = 0; i < R.s.length; i++) if (R.camp[i] === ci && R.s[i] === season && (!want || want(i))) for (let d = R.a[i]; d <= R.b[i]; d++) s.add(d);
   return [...s].sort((a, b) => a - b);
 }
-// the campaign's TY events (from the event description), by first day
+// the campaign's TY events (from the event description, with the week the offer started), by first day
 function csEvents(ci) {
   if (!PR || !PR.evs) return [];
   const R = PR.rows, first = new Map();
-  for (let i = 0; i < R.s.length; i++) if (R.camp[i] === ci && R.s[i] === 1) { const n = csEvName(i); first.set(n, Math.min(first.get(n) ?? Infinity, R.a[i])); }
-  return [...first].filter(([n]) => n && n.toLowerCase() !== PR.camps[ci].trim().toLowerCase()).sort((a, b) => a[1] - b[1] || COLLATE.compare(a[0], b[0])).map(([n]) => n);
+  for (let i = 0; i < R.s.length; i++) if (R.camp[i] === ci && R.s[i] === 1) { const n = csEvName(i); if (!n || n.toLowerCase() === PR.camps[ci].trim().toLowerCase()) continue; const k = csEvKey(i); first.set(k, Math.min(first.get(k) ?? Infinity, R.a[i])); }
+  return [...first].sort((a, b) => a[1] - b[1] || COLLATE.compare(a[0], b[0])).map(([n]) => n);
 }
 function csCampaigns() { // TY campaigns with at least one day up to the as-at day, by start date
   if (!PR) return [];
@@ -1347,7 +1362,7 @@ function csCampaigns() { // TY campaigns with at least one day up to the as-at d
 // rows: [{ wk, label, a, days: [{ label, a, ly, kind }] }] in TY week order, plus the campaign note
 function csBuild(agg) {
   const D = CSD, lyOff = D.s0 - D.ly0, weeks = new Map();
-  const put = (tyDay, row) => { const w = csWk(tyDay); let g = weeks.get(w); if (!g) weeks.set(w, g = { wk: w, a: {}, days: [] }); g.days.push({ ...row, d: tyDay }); csAdd(g.a, row.a); };
+  const put = (tyDay, row) => { const w = csCamp >= 0 && csEv ? 0 : csWk(tyDay); let g = weeks.get(w); if (!g) weeks.set(w, g = { wk: w, a: {}, days: [] }); g.days.push({ ...row, d: tyDay }); csAdd(g.a, row.a); };
   let note = "";
   if (csCamp < 0) {
     for (let d = D.s0; d <= D.last; d++) put(d, { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - lyOff)} ${csDate(d - lyOff)} ${csYear(d - lyOff)}`, a: csVals(agg, d, d - lyOff), kind: "" });
@@ -1381,7 +1396,10 @@ function csBuild(agg) {
     }
   }
   const rows = [...weeks.values()].sort((a, b) => b.wk - a.wk);
-  rows.forEach(g => { g.days.sort((x, y) => x.d - y.d); const a = D.s0 + (g.wk - 1) * 7; g.label = `Wk ${g.wk} · ${csDate(a)} – ${csDate(a + 6)}`; });
+  rows.forEach(g => { g.days.sort((x, y) => x.d - y.d); const a = D.s0 + (g.wk - 1) * 7;
+    // a chosen event is subtotalled as one event, across the weeks it runs
+    if (g.wk === 0) { const f = g.days[0].d, l = g.days[g.days.length - 1].d; g.label = `${csEv} · ${csDate(f)} – ${csDate(l)}${csWk(l) !== csWk(f) ? ` (Wk ${csWk(f)}–${csWk(l)})` : ""}`; }
+    else g.label = `Wk ${g.wk} · ${csDate(a)} – ${csDate(a + 6)}`; });
   return { rows, note };
 }
 const csOpenState = { open: null, key: "" };
@@ -1404,7 +1422,7 @@ function renderCs(page, st, main) {
   }).filter(x => x.n && (x.k || rows.some(g => g.days.some(r => r.kind))));
   const body = rows.map(g => {
     const o = open.has(g.wk);
-    return `<tr class="sub d0"><td class="first"><button class="tog" data-cswk="${g.wk}" aria-expanded="${o}" aria-label="${o ? "Collapse" : "Expand"} week ${g.wk}">${o ? "▾" : "▸"}</button> ${esc(g.label)}</td><td class="txt gs"></td>${cellsHtml(cols, g.a)}</tr>`
+    return `<tr class="sub d0"><td class="first"><button class="tog" data-cswk="${g.wk}" aria-expanded="${o}" aria-label="${o ? "Collapse" : "Expand"} ${g.wk ? "week " + g.wk : "the event"}">${o ? "▾" : "▸"}</button> ${esc(g.label)}</td><td class="txt gs"></td>${cellsHtml(cols, g.a)}</tr>`
       + (o ? g.days.map(r => `<tr${r.kind ? ` class="csnc ${r.kind}"` : ""}><td class="first" style="padding-left:28px"${r.flag ? ` title="${esc(r.flag)}"` : ""}><span class="csd">${esc(r.label)}</span>${r.kind ? `<span class="cstag">${r.kind === "ty" ? "No offer LY" : "No offer TY"}</span>` : ""}</td><td class="txt gs">${esc(r.ly)}</td>${cellsHtml(cols, r.a)}</tr>`).join("") : "");
   }).join("");
   const opt = `<label class="note" for="csCamp">Campaign</label><select id="csCamp" aria-label="Promotional campaign"><option value="-1"${csCamp < 0 ? " selected" : ""}>None: every day of the season</option>${camps.map(ci => `<option value="${ci}"${ci === csCamp ? " selected" : ""}>${esc(PR.camps[ci])}</option>`).join("")}</select>`

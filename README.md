@@ -26,6 +26,11 @@ file with AES-256-GCM, using a key derived from the password (PBKDF2-SHA256). Th
 for the password before it shows anything, and the numbers can't be read from the file without it.
 Keep the password out of this repository.
 
+**Style colour.** The style info and ASR OOS exports can carry **Style Colour** in place of Style
+(same position: code then description). The build picks it up from the heading, joins the two files on
+it, and the style pages show style colours: "Top 100 style colours", a "Style colour" column and "New
+style colours" on Newness. Codes can be numbers or text; both files must use the same codes.
+
 **Style data on demand.** `--style-out styles.bin` writes the style data (used only by Top 100 styles,
 Top 10 and Newness, about a third of the data) to its own file next to the page instead of inside it.
 The page fetches it the first time one of those tabs is opened, so the first load is smaller. With a

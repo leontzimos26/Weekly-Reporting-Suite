@@ -88,10 +88,29 @@ def read_extract(path):
     return df
 
 
+def style_key_label(heading):
+    """The 7th column of the style export is Style, or Style Colour once the export is at style colour level."""
+    return "Style colour" if re.sub(r"[^a-z]", "", str(heading).lower()).startswith(("stylecol", "stylecolor")) else "Style"
+
+
+def style_codes(series):
+    """Style (or style colour) codes as text: whole numbers without a trailing .0, anything else as written."""
+    def one(v):
+        if v is None or (isinstance(v, float) and np.isnan(v)):
+            return ""
+        if isinstance(v, (int, np.integer)) or (isinstance(v, float) and v.is_integer()):
+            return str(int(v))
+        s = re.sub(r"\s+", " ", str(v)).strip()
+        return s[:-2] if re.fullmatch(r"\d+\.0", s) else s
+    return series.map(one)
+
+
 def read_style_extract(path):
     sty = read_extract(path)
+    key_label = style_key_label(sty.columns[6])
     sty.columns = ["cg", "CG DESC", "Brand", "Supplier ID", "Supplier", "Clearance Cycle",
                    "Style", "Style DESC"] + list(sty.columns[8:])
+    sty.attrs["key_label"] = key_label
     classifications = {"Product Type": "pt", "Primary Colour": "Primary Colour", "Supplier Colour": "Supplier Colour"}
     return sty.rename(columns={name if name in sty.columns else f"{name} ID": target
                                for name, target in classifications.items()})
@@ -121,6 +140,8 @@ def zigzag_planes(a):
     z = ((a << 1) ^ (a >> 31)).view("<u4")
     return z.view(np.uint8).reshape(-1, 4).T.copy()
 
+STYLE_INBOUND = [("sit", "SIT Un"), ("soo", "SOO Un")]  # optional columns of the style export
+
 
 def pack_styles(styles):
     """Style data as a JSON head (names, descriptions, lookups) plus every whole-number column as zigzag byte planes;
@@ -134,6 +155,8 @@ def pack_styles(styles):
         if k in delta:
             a = np.diff(a, prepend=0)
         if a.min(initial=0) < -2**31 or a.max(initial=0) >= 2**31:
+            if k in delta:
+                continue  # e.g. long style colour codes: kept as JSON numbers
             raise ValueError(f"style column {k} out of range")
         cols.append(k); planes.append(zigzag_planes(a.astype("<i4")))
     head = {k: v for k, v in styles.items() if k not in cols}
@@ -186,7 +209,8 @@ def upload_rules():
                                                "Supplier Colour|Supplier Colour ID"] + [c for _, c, _ in STYLE_METRICS]},
         "mfp": {"row": 2, "cols": [c for _, c, _ in MEASURES]},
         "aged": {"row": 2, "min": 17},
-        "asr": {"row": 1, "prefix": 14, "cols": ["Style", "Location", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]},
+        "asr": {"row": 1, "prefix": 14, "cols": ["Style", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]},
+        "oos_loc": {"row": 1, "cols": ["Class Group ID", "Supplier DESC", "Quintile SHORT_DESC|Quintile"]},
         "promo": {"row": 1, "cols": ["Season", "Week", "OFFER name", "tpc_name", "business_name", "start_date", "end_date", "online"]},
         "cs": {"row": 1, "cols": ["Day", "Class Group", "Class Group Name", "Week", "Customer Spend $", "B&M", "Online Spend"], "ids": ["Class Group"]},
         "class_index": {"row": 1, "min": 9, "ids": 0},
@@ -301,7 +325,13 @@ def build(args):
     # styles that sold, or hold stock (Top 100 can rank by SOH units, SOH cost or aged stock cost)
     keep = sty[["Sales Un", "Sales $", "Sales $ HTD", "2nd GP $", "2nd GP $ HTD", "Sales Un HTD",
                 "SOH Un", "SOH WAC $", "Aged >6Mth SOH WAC $"]].abs().sum(axis=1) > 0
+    for _, c in STYLE_INBOUND:  # stock still to arrive keeps a style too
+        if c in sty.columns:
+            keep |= pd.to_numeric(sty[c], errors="coerce").fillna(0).abs() > 0
     sty = sty[keep].reset_index(drop=True)
+    sty["_code"] = style_codes(sty["Style"])
+    sty = sty[sty["_code"] != ""].reset_index(drop=True)
+    codes_out = [int(c) for c in sty["_code"]] if sty["_code"].str.fullmatch(r"-?\d{1,15}").all() else sty["_code"].tolist()
     sup = sorted(set(sty["Supplier"].map(clean_str)))
     s_ix = {v: i for i, v in enumerate(sup)}
     pcol = sorted(set(sty["Primary Colour"].map(clean_str)))
@@ -310,7 +340,9 @@ def build(args):
     sc_ix = {v: i for i, v in enumerate(scol)}
     styles = {
         "n": len(sty),
-        "style": sty["Style"].astype("int64").tolist(),
+        # style, or style colour when the export has that heading: whole numbers when every code is one, else text
+        "style": codes_out,
+        "key": sty.attrs.get("key_label", "Style"),
         "desc": sty["Style DESC"].map(clean_str).tolist(),
         "cg": sty["cg"].map(cg_index).tolist(),
         "brand": sty["brand"].map(b_ix).tolist(),
@@ -325,20 +357,26 @@ def build(args):
     }
     for key, col, money in STYLE_METRICS:
         styles[key] = to_int32(sty[col], money).tolist()
+    # inbound units, when the export has them: stock in transit and stock on order
+    for key, col in STYLE_INBOUND:
+        if col in sty.columns:
+            styles[key] = to_int32(pd.to_numeric(sty[col], errors="coerce").fillna(0), False).tolist()
     # weeks ranged (Newness tab): "# of wks ranged", matched loosely on its letters; -1 = blank
     wr_col = next((c for c in sty.columns if re.sub(r"[^a-z]", "", str(c).lower()).endswith(("wksranged", "weeksranged"))), None)
     if wr_col is not None:
         styles["wr"] = pd.to_numeric(sty[wr_col], errors="coerce").fillna(-1).round().astype(int).tolist()
     # replenishment indicator: the replen quintile (A-Replen ... E-Replen), else Replenishment Ind; best band first
     # matched loosely on the heading's letters ("Replenishment Ind", "Replenishment Ind ID", "Replen Ind",
-    # "Replen-Quintile", "Replen-Quintile ID"); a trailing "ID" is dropped
+    # "Replen-Quintile", "Replen-Quintile ID"); a trailing "ID" is dropped.
+    # rq_over: a quintile per style row from elsewhere (the OOS style data), used in place of the style data's own
     norm = lambda c: re.sub(r"id$", "", re.sub(r"[^a-z]", "", str(c).lower()))
     q_col = next((c for c in sty.columns if norm(c).startswith("replen") and "quintile" in norm(c)), None)
     i_col = next((c for c in sty.columns if norm(c).startswith("replen") and norm(c).endswith(("ind", "indicator", "flag"))), None)
-    print(f"replenishment: indicator {'from ' + repr(i_col) if i_col else 'not found'}; quintile {'from ' + repr(q_col) if q_col else 'not found'}")
-    if q_col is not None or i_col is not None:
+    def set_replen(rq_over=None):
+        if q_col is None and i_col is None and rq_over is None:
+            return
         blank = pd.Series("", index=sty.index)
-        rq = (sty[q_col] if q_col is not None else blank).map(lambda v: clean_str(v, ""))
+        rq = rq_over if rq_over is not None else (sty[q_col] if q_col is not None else blank).map(lambda v: clean_str(v, ""))
         ri = (sty[i_col] if i_col is not None else blank).map(lambda v: clean_str(v, ""))
         # Replenishment / Y / Yes / True / 1 count as replenishment; "No Replenishment IND", N, blank don't
         is_rep = [bool(re.match(r"(?i)^(replen|r$|y$|yes$|true$|1$)", v)) for v in ri]
@@ -351,11 +389,13 @@ def build(args):
         # Replen Ind on its own: Replenishment first, then not (from the quintile when there's no indicator column)
         styles["ris"] = ["Replenishment", "Non-replen"]
         styles["ri"] = [0 if (r_ if i_col is not None else m is not None) else 1 for m, r_ in zip(qm, is_rep)]
+    print(f"replenishment: indicator {'from ' + repr(i_col) if i_col else 'not found'}; quintile {'from ' + repr(q_col) if q_col else 'not found'}")
+    set_replen()
 
     # ---- Top 10 images (optional; needs SERPAPI_KEY) ------------------------
     from images import find_images
     tpc_of = {c["id"]: c["tpc"] for c in cgs}.get
-    scol_of = dict(zip(sty["Style"].astype("int64"), sty["Supplier Colour"].map(clean_str)))
+    scol_of = dict(zip(codes_out, sty["Supplier Colour"].map(clean_str)))
     def query_of(st_):
         c = scol_of.get(st_, "")
         c = "" if c.lower() in ("", "(blank)", "no supplier colour") else c
@@ -401,6 +441,7 @@ def build(args):
         cs_gz = gzip.compress(json.dumps(cs, separators=(",", ":")).encode(), 9, mtime=0)
         print(f"customer spend: {n_cs:,} rows, {len(set(cs['d'])):,} days, as at day {cs['last']} (week {cs['wk']})")
     asr_gz = b""
+    asr = None
     if args.asr:
         from mfp import read_asr
         cgs, asr, _a = read_asr(args.asr, cgs)
@@ -408,9 +449,15 @@ def build(args):
         asr["weeks"] = int(m.group()) if m else None  # weeks elapsed in the season, for STD run rates
         # Style bridge: a style can sit on several rows of the style data (colour / clearance cycle),
         # so sum them before matching to the ASR style codes.
-        sb = sty.assign(_k=sty["Style"].astype("int64").astype(str)).groupby("_k")[
+        sb = sty.assign(_k=sty["_code"]).groupby("_k")[
             ["Sales Un HTD", "Sales Un HTD LY", "Avg Sales Un L4Wks", "SOH Un", "SOH Un Comp LY", "Sales Un", "Sales $"]].sum()
-        codes = pd.Index([str(c) for c in asr["styles"]["code"]])
+        # join key: the code itself when both files are at the same level; a style colour ASR export ("100997110 Blush")
+        # against a style-level style export joins on the style number (its leading digits)
+        by_style = styles["key"] == "Style" and any(not str(c).isdigit() for c in asr["styles"]["code"])
+        jk = lambda c: (re.match(r"\s*(\d+)", str(c)).group(1) if re.match(r"\s*\d+", str(c)) else str(c)) if by_style else str(c)
+        asr["styles"]["k"] = [jk(c) for c in asr["styles"]["code"]]
+        asr["jk"] = "style" if by_style else "same"
+        codes = pd.Index(asr["styles"]["k"])
         sb = sb.reindex(codes)
         asr["styles"]["m"] = sb["Sales Un HTD"].notna().astype(int).tolist()
         asr["styles"]["htd"] = sb["Sales Un HTD"].fillna(0).round().astype(int).tolist()
@@ -421,12 +468,12 @@ def build(args):
         asr["styles"]["ssohly"] = sb["SOH Un Comp LY"].fillna(0).round().astype(int).tolist()
         asr["styles"]["wu"] = sb["Sales Un"].fillna(0).round().astype(int).tolist()
         asr["styles"]["ws"] = sb["Sales $"].fillna(0).round().astype(int).tolist()
-        sup = sty.assign(_k=sty["Style"].astype("int64").astype(str)).groupby("_k")["Supplier"].first().map(clean_str).reindex(codes).fillna("Unknown supplier")
+        sup = sty.assign(_k=sty["_code"]).groupby("_k")["Supplier"].first().map(clean_str).reindex(codes).fillna("Unknown supplier")
         supl = sorted(set(sup))
         asr["suppliers"] = supl
         asr["styles"]["sup"] = [supl.index(s) for s in sup]
         # product type from the style data (the ASR extract has none); -1 = style not in the style data
-        spt = sty.assign(_k=sty["Style"].astype("int64").astype(str)).groupby("_k")["pt"].first().reindex(codes)
+        spt = sty.assign(_k=sty["_code"]).groupby("_k")["pt"].first().reindex(codes)
         pt_ix = {v: i for i, v in enumerate(pts)}
         asr["styles"]["pt"] = [pt_ix.get(v, -1) if isinstance(v, str) else -1 for v in spt]
         # store view by supplier too, so the ASR supplier filter applies to it: location x class group x quintile x supplier
@@ -437,8 +484,49 @@ def build(args):
         lq = _a.assign(sp=_a["style"].map(s_sup)).groupby(["loc", "ci", "qi", "sp"])[keys].sum().reset_index()
         asr["lq"] = {"l": lq["loc"].map(l_ix).tolist(), "c": lq["ci"].astype(int).tolist(), "q": lq["qi"].tolist(), "p": lq["sp"].astype(int).tolist(),
                      **{k: (np.round(lq[k].to_numpy(), 1).tolist() if k in ("sohr", "f13") else lq[k].to_numpy().astype(int).tolist()) for k in keys}}
-        asr_gz = gzip.compress(json.dumps(asr, separators=(",", ":")).encode(), 9, mtime=0)
         print(f"asr: {len(asr['styles']['code']):,} styles, {len(asr['sq']['s']):,} style x quintile rows")
+        # each style's quintile from the OOS style data: the quintile it holds in the most store sku-locations
+        # (a style can sit in different quintiles by store), into the style data's replen quintile
+        qa = _a[_a["q"].str.fullmatch(r"(?i)[A-E].*")].assign(k=lambda d: d["style"].map(jk))
+        if len(qa):
+            qa = qa.groupby(["k", "q"])["skuloc"].sum().reset_index().sort_values(["k", "skuloc", "q"], ascending=[True, False, True])
+            q_of = qa.drop_duplicates("k").set_index("k")["q"]
+            sk_ = sty["_code"].map(jk)
+            set_replen(sk_.map(q_of).fillna("").astype(str))
+            print(f"style quintile from the OOS style data: {int(sk_.isin(q_of.index).sum()):,} of {len(sty):,} style rows")
+
+    # ---- OOS by location (overview of the ASR tab: in stock vs LY by region, store, category, supplier) ----
+    if args.oos_loc:
+        from mfp import read_oos_location
+        cgs, ol = read_oos_location(args.oos_loc, cgs)
+        if asr is None:  # the location file alone still fills the ASR overview
+            asr = {"q": ol["q"], "styles": {"code": [], "desc": [], "cg": []}, "sq": {"s": [], "q": []}, "locs": {"id": [], "name": []},
+                   "lq": {"l": [], "c": [], "q": []}, "weeks": None, "hasLoc": False}
+        # one supplier list for the supplier filter: the style data's and this file's
+        old = asr.get("suppliers") or []
+        allsup = sorted(set(old) | set(ol["sups"]))
+        six = {v: i for i, v in enumerate(allsup)}
+        if old:
+            asr["styles"]["sup"] = [six[old[i]] for i in asr["styles"]["sup"]]
+            if "p" in asr["lq"]:
+                asr["lq"]["p"] = [six[old[i]] for i in asr["lq"]["p"]]
+        asr["suppliers"] = allsup
+        ol["p"] = [six[ol["sups"][i]] for i in ol["p"]]
+        # locations and brands against the dashboard's own lists (-1 = not in them)
+        loc_ix = {l["id"]: i for i, l in enumerate(locs)}
+        ol["lx"] = [loc_ix.get(l, -1) for l in ol["lid"]]
+        bl = {b.lower(): i for i, b in enumerate(brands)}
+        ol["bx"] = [bl.get(b.lower(), -1) for b in ol["brands"]]
+        del ol["sups"]
+        asr["ol"] = ol
+        print(f"oos by location: {ol['n']:,} rows, {len(ol['lid'])} locations")
+    if asr is not None:  # an ASR export with location ids but no names: name them from the store index and this file
+        nm = {l["id"]: l["name"] for l in locs if l.get("name")}
+        if "ol" in asr:
+            nm.update({i: n for i, n in zip(asr["ol"]["lid"], asr["ol"]["lname"]) if n})
+        asr["locs"]["name"] = [n or nm.get(i) or f"Location {i}" for i, n in zip(asr["locs"]["id"], asr["locs"]["name"])]
+    if asr is not None:
+        asr_gz = gzip.compress(json.dumps(asr, separators=(",", ":")).encode(), 9, mtime=0)
 
     meta = {
         "rfreq": upload_rules(),
@@ -458,6 +546,7 @@ def build(args):
     }
 
     meta["nstyles"] = len(sty)
+    meta["skey"] = styles["key"]  # "Style" or "Style colour": the page names its style columns after it
     meta_json = json.dumps(meta, separators=(",", ":"))
     style_gz = gzip.compress(pack_styles(styles), 9, mtime=0)
     fact_gz = gzip.compress(fact_raw, 9, mtime=0)
@@ -522,6 +611,7 @@ if __name__ == "__main__":
     ap.add_argument("--mfp-bridge-out", default="", help="write the class group bridge used to this .xlsx")
     ap.add_argument("--aged", default="", help="Aged Health workbook (class group level)")
     ap.add_argument("--aged-bridge-out", default="", help="write the aged health class group bridge to this .xlsx")
+    ap.add_argument("--oos-loc", default="", help="MYER OOS LOCATION: OOS by location, class group, supplier, brand and quintile, TY and LY")
     ap.add_argument("--promo", default="", help="Promotional activity sheet (offers by season and week)")
     ap.add_argument("--cs", default="", help="Customer Spend Report (day x class group: customer spend, B&M, online)")
     ap.add_argument("--asr", default="", help="ASR / OOS workbook (style x location x quintile)")

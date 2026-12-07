@@ -82,7 +82,7 @@ test("filters hold across tabs", async () => {
   await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(300);
   const tpc = await pick("tpc", 1), reg = await pick("region", 1);
   // a class group tab keeps the TPC and holds the store filter for later
-  await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(300);
+  await page.click('#tabs a[href="#aged-health"]'); await page.waitForTimeout(300);
   assert.equal(await val("tpc"), tpc); assert.equal(await val("region"), null);
   assert.match(await page.$eval("#filters .kept", e => e.textContent), /Region/);
   // the style page keeps the TPC too, plus its own MEBs / National Brand default
@@ -276,6 +276,14 @@ test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, a
   assert.ok(body.some(r => /%/.test(r[col("OOS %")])), "some styles carry an OOS rate");
   assert.ok(body.some(r => /%/.test(r[col("SOH units Var %")])), "stock variance");
   assert.ok(body.some(r => /%/.test(r[col("Online mix %")])), "online mix on the week");
+  // inbound units: in transit, on order, total and % of SOH
+  const ib = g.findIndex(([t]) => /Inbound/.test(t));
+  assert.ok(ib >= 0, "inbound group");
+  for (const x of ["In transit", "On order", "Total", "% of SOH"]) assert.ok(h.includes(x), x);
+  const it = col("In transit"), oo = col("On order"), tt = col("Total");
+  const ibn = v => +String(v).replace(/[,\s]/g, "") || 0;
+  assert.ok(body.every(r => ibn(r[tt]) === ibn(r[it]) + ibn(r[oo])), "total = in transit + on order");
+  assert.ok(body.some(r => ibn(r[tt]) > 0), "some inbound");
   assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
   // HTD: no online units in the style extract, so the online columns go blank
   await page.click('[data-per="htd"]'); await page.waitForTimeout(400);
@@ -751,6 +759,58 @@ test("split build: style data loads from its own file when a style tab opens, pl
   } finally { srv.close(); }
 });
 
+test("style colour exports: the heading Style Colour replaces Style on the style pages and in ASR", async () => {
+  const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.goto(`file://${process.cwd()}/${OUT}/stylecolour.html`); await p.waitForSelector("#tabs a", { timeout: 60000 });
+  assert.equal(await p.$eval('#tabs a[href="#top-styles"]', a => a.textContent), "Top 100 style colours");
+  await p.click('#tabs a[href="#top-styles"]'); await p.waitForTimeout(800);
+  const head = await p.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
+  const ix = head.indexOf("Style colour"), io = head.indexOf("OOS %");
+  assert.ok(ix > 0 && io > 0, head.join("|"));
+  const rows = await p.$$eval("#main tbody tr:not(.total)", (t, ix) => t.map(x => [x.cells[ix[0]].textContent.trim(), x.cells[ix[1]].textContent.trim()]), [ix, io]);
+  assert.ok(rows.length > 10 && rows.every(r => /^\d+-01$/.test(r[0])), rows.slice(0, 3).join("|"));
+  assert.ok(rows.some(r => /%/.test(r[1])), "OOS % matched on the style colour codes");
+  await p.click('#tabs a[href="#asr"]'); await p.waitForTimeout(400);
+  await p.click('[data-asrv="styles"]'); await p.waitForTimeout(600);
+  assert.match(await p.$eval("#main", m => m.innerText), /\d+-01/, "ASR lists style colour codes");
+  { // the ASR style colours join to the style data (STD units come from it)
+    const h = await p.$$eval("table.asr thead tr.c", trs => [...trs[0].querySelectorAll("th")].map(t => t.textContent));
+    const k = h.indexOf("STD units"); assert.ok(k > 0, h.join("|"));
+    const v = await p.$$eval("table.asr tbody tr", (t, k) => t.map(x => x.cells[k] ? x.cells[k].textContent.trim() : ""), k);
+    assert.ok(v.some(x => /^[1-9]/.test(x)), v.slice(0, 5).join("|")); }
+  await p.click('#tabs a[href="#newness"]'); await p.waitForTimeout(600);
+  assert.ok((await p.$$eval("#main thead th", t => t.map(x => x.textContent.trim()))).includes("New style colours"));
+  assert.deepEqual(errs, []);
+  await p.close();
+});
+
+test("national OOS file: regions and stores from the ASR style file, without LY", async () => {
+  const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.goto(`file://${process.cwd()}/${OUT}/national.html`); await p.waitForSelector("#tabs a", { timeout: 60000 });
+  await p.click('#tabs a[href="#asr"]'); await p.waitForTimeout(600);
+  const t = await p.$eval("#main", m => m.innerText);
+  assert.match(t, /vs LY/, "national tiles keep LY");
+  assert.match(t, /Out of stock % by region and quintile/);
+  assert.match(t, /no LY/);
+  assert.ok((await p.$$("table.heat td.hm")).length >= 6, "heatmap from the style file");
+  const heads = await p.$$eval("table.asr", ts => ts.map(t => [...t.querySelectorAll("thead th")].map(x => x.textContent.trim())));
+  const reg = heads.find(h => h[0] === "Region"), sto = heads.find(h => h[0] === "Store"), q = heads.find(h => h[0] === "Quintile");
+  assert.ok(reg && sto && q, heads.map(h => h[0]).join("|"));
+  assert.ok(!reg.includes("In stock % LY") && !sto.includes("OOS % LY"), reg.join("|"));
+  assert.ok(q.includes("In stock % LY"), "quintiles keep LY");
+  // warehouses: one "Warehouses" line among the regions, not in the store list
+  const firstCol = await p.$$eval("table.asr", ts => ts.map(t => [t.querySelector("thead th").textContent.trim(), [...t.querySelectorAll("tbody td.first")].map(x => x.textContent.trim())]));
+  const regs = firstCol.find(x => x[0] === "Region")[1], stores = firstCol.find(x => x[0] === "Store")[1];
+  assert.ok(regs.includes("Warehouses"), regs.join("|"));
+  assert.ok(stores.length > 3 && !stores.includes("Store 23 (23)"), "no warehouse (fixture store 23) in the store list");
+  assert.match(t, /\d+\.\d wks/);
+  assert.doesNotMatch(t, /NaN|undefined|Infinity/);
+  await p.click('[data-asrv="alerts"]'); await p.waitForTimeout(600);
+  assert.doesNotMatch(await p.$eval("#main", m => m.innerText), /NaN|undefined|Infinity|LY –/);
+  assert.deepEqual(errs, []);
+  await p.close();
+});
+
 test("password gate and Data refresh tab", async () => {
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/locked.html`);
@@ -954,15 +1014,32 @@ test("Category report and WSSI: six show toggles, variances to LY, Budget and CP
   assert.deepEqual(errors, []);
 });
 
-test("ASR style table: STD and SOH vs LY, this week's sales and ST %, inbound and forward cover", async () => {
+test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, TPC quintile mix), Style info, Alerts", async () => {
   await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(300);
-  await page.click('[data-asrv="styles"]'); await page.waitForTimeout(400);
-  const heads = await page.$$eval("table.asr thead tr.c", trs => trs.length ? [...trs[0].querySelectorAll("th")].map(t => t.textContent) : []);
-  assert.deepEqual(heads.slice(4, 16), ["Sales $", "Sales units", "ST %", "STD units", "STD units vs LY %", "STD rate / wk", "Fcst / wk", "OOS %", "SOH units", "SOH units vs LY %", "Inbound", "Forward cover"]);
-  for (const gone of ["Sales 13 wks", "L4W avg / wk", "Cover at sell rate", "Cover at fcst", "Pipeline"]) assert.ok(!heads.includes(gone), gone);
-  const txt = await page.$eval("#main", e => e.innerText);
-  assert.doesNotMatch(txt, /NaN|undefined|Infinity|[Pp]ipeline/);
+  assert.deepEqual(await page.$$eval("[data-asrv]", b => b.map(x => x.textContent)), ["Overview", "Style info", "Alerts"]);
+  await page.click('[data-asrv="overview"]'); await page.waitForTimeout(500);
+  const ov = await mainText();
+  for (const t of ["In stock", "Out of stock % by quintile, TY vs LY", "Out of stock % by region and quintile", "Share of last 13 weeks sales by quintile, by TPC", "By quintile", "Drill down", "By region", "By category", "By supplier", "By store"])
+    assert.ok(ov.toLowerCase().includes(t.toLowerCase()), t);
+  assert.match(ov, /\d+\.\d wks/, "weeks cover under the quintiles");
+  assert.ok((await page.$$("table.heat td.hm")).length >= 10, "heatmap cells");
+  assert.equal(await page.$$eval("figure.chart svg text.cl", t => t.filter(x => /Footwear|Intimate|Childrens|Menswear|Womens/.test(x.textContent)).length), 5, "one bar per TPC");
+  assert.doesNotMatch(ov, /NaN|undefined|Infinity/);
+  // style info: every style in the style data, with its ASR figures
+  await page.click('[data-asrv="styles"]'); await page.waitForFunction(() => !document.querySelector("#main .loading")); await page.waitForTimeout(500);
+  const heads = await page.$$eval("table.asr thead tr.c th", t => t.map(x => x.textContent));
+  assert.deepEqual(heads.slice(6, 19), ["Sales $", "Sales units", "ST %", "STD units", "STD units vs LY %", "STD rate / wk", "Fcst / wk", "OOS %", "SOH units", "SOH units vs LY %", "Inbound", "Forward cover", "Flag"]);
+  const n = await page.$eval("#main", m => +m.innerText.match(/([\d,]+) styles/)[1].replace(/,/g, ""));
+  assert.ok(n > 100, "all styles, not a top list");
+  await page.fill("#asrSq", "Style 1"); await page.waitForTimeout(700);
+  assert.ok((await page.$$eval("table.asr tbody tr", t => t.filter(x => x.cells.length > 1).map(x => x.cells[1].textContent))).every(x => /Style 1/.test(x)));
+  await page.fill("#asrSq", ""); await page.waitForTimeout(700);
+  assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
+  // alerts
+  await page.click('[data-asrv="alerts"]'); await page.waitForTimeout(500);
+  const al = await mainText();
+  for (const t of ["Out of stock alerts", "opportunities", "overages"]) assert.ok(al.toLowerCase().includes(t.toLowerCase()), t);
+  assert.doesNotMatch(al, /NaN|undefined|Infinity/);
   await page.click('[data-asrv="overview"]'); await page.waitForTimeout(300);
-  assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /[Pp]ipeline/);
   assert.deepEqual(errors, []);
 });

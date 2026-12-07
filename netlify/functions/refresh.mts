@@ -19,6 +19,7 @@ const FILES: Record<string, { name: string; weekly: boolean; optional?: boolean 
   mfp: { name: "MFP Upload.xlsx", weekly: true },
   aged: { name: "Aged Health.xlsx", weekly: true },
   asr: { name: "ASR OOS.xlsx", weekly: true },
+  oos_loc: { name: "MYER OOS LOCATION.xlsx", weekly: true, optional: true },
   promo: { name: "Promo.xlsx", weekly: true },
   cs: { name: "Customer Spend Report.xlsx", weekly: true },
   class_index: { name: "Class Group Index.xlsx", weekly: false },

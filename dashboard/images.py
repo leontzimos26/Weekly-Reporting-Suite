@@ -46,9 +46,11 @@ def candidate_styles(sty, tpc_of, per_group=10):
     plus the top 10 by sales $ in each TPC. Ordered by priority."""
     out = []
     def add(frame, col):
-        for s in frame.nlargest(per_group, col)["Style"].astype("int64"):
+        codes = frame.nlargest(per_group, col)["_code" if "_code" in frame else "Style"]
+        for s in codes:
+            s = int(s) if str(s).isdigit() else s  # style colour codes may be text
             if s not in out:
-                out.append(int(s))
+                out.append(s)
     for col in ["Sales $", "Sales $ HTD", "Sales Un", "Sales Un HTD", "2nd GP $", "2nd GP $ HTD"]:
         add(sty, col)
     tpc = sty["cg"].map(tpc_of)

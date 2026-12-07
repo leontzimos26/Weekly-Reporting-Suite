@@ -296,18 +296,27 @@ def build(args):
     if wr_col is not None:
         styles["wr"] = pd.to_numeric(sty[wr_col], errors="coerce").fillna(-1).round().astype(int).tolist()
     # replenishment indicator: the replen quintile (A-Replen ... E-Replen), else Replenishment Ind; best band first
-    if "Replen-Quintile" in sty.columns or "Replenishment Ind" in sty.columns:
-        rq = sty.get("Replen-Quintile", pd.Series("", index=sty.index)).map(clean_str)
-        ri = sty.get("Replenishment Ind", pd.Series("", index=sty.index)).map(clean_str)
-        lab = [q[0].upper() + "-Replen" if re.match(r"(?i)^[A-E](-Replen)?$", q) else ("Replen (no quintile)" if ri_.lower() == "replenishment" else "Non-replen")
-               for q, ri_ in zip(rq, ri)]
+    # matched loosely on the heading's letters ("Replenishment Ind", "Replenishment Ind ID", "Replen Ind",
+    # "Replen-Quintile", "Replen-Quintile ID"); a trailing "ID" is dropped
+    norm = lambda c: re.sub(r"id$", "", re.sub(r"[^a-z]", "", str(c).lower()))
+    q_col = next((c for c in sty.columns if norm(c).startswith("replen") and "quintile" in norm(c)), None)
+    i_col = next((c for c in sty.columns if norm(c).startswith("replen") and norm(c).endswith(("ind", "indicator", "flag"))), None)
+    print(f"replenishment: indicator {'from ' + repr(i_col) if i_col else 'not found'}; quintile {'from ' + repr(q_col) if q_col else 'not found'}")
+    if q_col is not None or i_col is not None:
+        blank = pd.Series("", index=sty.index)
+        rq = (sty[q_col] if q_col is not None else blank).map(lambda v: clean_str(v, ""))
+        ri = (sty[i_col] if i_col is not None else blank).map(lambda v: clean_str(v, ""))
+        # Replenishment / Y / Yes / True / 1 count as replenishment; "No Replenishment IND", N, blank don't
+        is_rep = [bool(re.match(r"(?i)^(replen|r$|y$|yes$|true$|1$)", v)) for v in ri]
+        qm = [re.match(r"(?i)^([A-E])(\b|-|\s|$)", v) for v in rq]
+        lab = [m.group(1).upper() + "-Replen" if m else ("Replen (no quintile)" if r_ else "Non-replen") for m, r_ in zip(qm, is_rep)]
         reps = sorted(set(lab), key=lambda v: (v == "Non-replen", v == "Replen (no quintile)", v))
         r_ix = {v: i for i, v in enumerate(reps)}
         styles["reps"] = reps
         styles["rp"] = [r_ix[v] for v in lab]
-        # Replen Ind on its own: Replenishment first, then not
+        # Replen Ind on its own: Replenishment first, then not (from the quintile when there's no indicator column)
         styles["ris"] = ["Replenishment", "Non-replen"]
-        styles["ri"] = [0 if v.lower() == "replenishment" else 1 for v in ri]
+        styles["ri"] = [0 if (r_ if i_col is not None else m is not None) else 1 for m, r_ in zip(qm, is_rep)]
 
     # ---- Top 10 images (optional; needs SERPAPI_KEY) ------------------------
     from images import find_images

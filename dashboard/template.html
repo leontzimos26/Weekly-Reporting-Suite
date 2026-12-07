@@ -3741,7 +3741,7 @@ function renderStyles(page, st, main) {
       <span class="spacer"></span>
       ${perSeg()}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}
-      <span class="note">National totals. LY is the comparable period; online units are this week only; OOS % is from the ASR extract (blank when a style isn't on it); aged stock is over 6 months at cost.</span></div>
+      <span class="note">National totals. LY is the comparable period; online units are this week only; OOS % is from the ASR extract (blank when a style isn't on it); aged stock is over 6 months at cost.${S.reps ? "" : " Replen Ind isn't in this build: the uploaded style info export has no Replenishment Ind or Replen-Quintile column."}</span></div>
     <div class="tscroll"><table class="t">${headerHtml(STYLE_COLS, "Rank", st)}<tbody>
       <tr class="total"><td class="first">Top ${rows.length}</td>${cellsHtml(STYLE_COLS.map(c => c.txt ? { ...c, f: () => "" } : { ...c, f: () => c.f(total) }), total)}</tr>
       ${firstBatch(shown, r => `<tr><td class="first">${r.rank}</td>${cellsHtml(STYLE_COLS, r)}</tr>`, STYLE_COLS.length + 1)}

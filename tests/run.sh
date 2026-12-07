@@ -13,6 +13,10 @@ ARGS=(--location "$F/LOCATION INFO.xlsx" --style "$F/STYLE INFO.xlsx" --class-in
       --aged "$F/Aged Health.xlsx" --aged-bridge-out "$OUT/aged_bridge.xlsx" --asr "$F/ASR OOS.xlsx" --promo "$F/Promo.xlsx" --cs "$F/Customer Spend Report.xlsx")
 python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/plain.html"
 DASHBOARD_PASSWORD=test-password python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/locked.html"
+# style colour level exports (heading "Style Colour", text codes)
+mkdir -p "$OUT/sc"; python3 tests/style_colour_fixtures.py "$F" "$OUT/sc"
+SC_ARGS=("${ARGS[@]}"); for i in "${!SC_ARGS[@]}"; do case "${SC_ARGS[$i]}" in "$F/STYLE INFO.xlsx") SC_ARGS[$i]="$OUT/sc/STYLE INFO.xlsx";; "$F/ASR OOS.xlsx") SC_ARGS[$i]="$OUT/sc/ASR OOS.xlsx";; esac; done
+python3 dashboard/build_dashboard.py "${SC_ARGS[@]}" --out "$OUT/stylecolour.html"
 # split builds: the style data in its own file, loaded when a style tab opens (as on Netlify)
 mkdir -p "$OUT/split" "$OUT/split-locked"
 python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/split/index.html" --style-out "$OUT/split/styles.bin"

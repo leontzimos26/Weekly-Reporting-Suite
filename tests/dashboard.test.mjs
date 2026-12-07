@@ -751,6 +751,31 @@ test("split build: style data loads from its own file when a style tab opens, pl
   } finally { srv.close(); }
 });
 
+test("style colour exports: the heading Style Colour replaces Style on the style pages and in ASR", async () => {
+  const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.goto(`file://${process.cwd()}/${OUT}/stylecolour.html`); await p.waitForSelector("#tabs a", { timeout: 60000 });
+  assert.equal(await p.$eval('#tabs a[href="#top-styles"]', a => a.textContent), "Top 100 style colours");
+  await p.click('#tabs a[href="#top-styles"]'); await p.waitForTimeout(800);
+  const head = await p.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
+  const ix = head.indexOf("Style colour"), io = head.indexOf("OOS %");
+  assert.ok(ix > 0 && io > 0, head.join("|"));
+  const rows = await p.$$eval("#main tbody tr:not(.total)", (t, ix) => t.map(x => [x.cells[ix[0]].textContent.trim(), x.cells[ix[1]].textContent.trim()]), [ix, io]);
+  assert.ok(rows.length > 10 && rows.every(r => /^\d+-01$/.test(r[0])), rows.slice(0, 3).join("|"));
+  assert.ok(rows.some(r => /%/.test(r[1])), "OOS % matched on the style colour codes");
+  await p.click('#tabs a[href="#asr"]'); await p.waitForTimeout(400);
+  await p.click('[data-asrv="styles"]'); await p.waitForTimeout(600);
+  assert.match(await p.$eval("#main", m => m.innerText), /\d+-01/, "ASR lists style colour codes");
+  { // the ASR style colours join to the style data (STD units come from it)
+    const h = await p.$$eval("table.asr thead tr.c", trs => [...trs[0].querySelectorAll("th")].map(t => t.textContent));
+    const k = h.indexOf("STD units"); assert.ok(k > 0, h.join("|"));
+    const v = await p.$$eval("table.asr tbody tr", (t, k) => t.map(x => x.cells[k] ? x.cells[k].textContent.trim() : ""), k);
+    assert.ok(v.some(x => /^[1-9]/.test(x)), v.slice(0, 5).join("|")); }
+  await p.click('#tabs a[href="#newness"]'); await p.waitForTimeout(600);
+  assert.ok((await p.$$eval("#main thead th", t => t.map(x => x.textContent.trim()))).includes("New style colours"));
+  assert.deepEqual(errs, []);
+  await p.close();
+});
+
 test("password gate and Data refresh tab", async () => {
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/locked.html`);

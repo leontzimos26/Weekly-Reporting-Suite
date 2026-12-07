@@ -160,14 +160,27 @@ def read_asr(path, cgs):
             if h.startswith(k[:14]):
                 return i
         raise KeyError(name)
-    i_style, i_loc, i_q, i_cg = col("Style"), col("Location"), col("Quintile"), col("Class Group")
-    out = pd.DataFrame({"style": pd.to_numeric(df[i_style], errors="coerce"), "desc": df[i_style + 1].fillna("").astype(str).str.strip(),
+    # Style, or Style Colour once the export is at style colour level (that heading wins when both are there)
+    i_style = next((i for h, i in pos.items() if h.startswith(("stylecolour", "stylecolor"))), None)
+    if i_style is None:
+        i_style = col("Style")
+    i_loc, i_q, i_cg = col("Location"), col("Quintile"), col("Class Group")
+    def code(v):  # whole numbers without .0, anything else as written; blank -> NaN (dropped)
+        if v is None or (isinstance(v, float) and np.isnan(v)):
+            return np.nan
+        if isinstance(v, (int, np.integer)) or (isinstance(v, float) and v.is_integer()):
+            return str(int(v))
+        s = str(v).strip()
+        return (s[:-2] if re.fullmatch(r"\d+\.0", s) else s) or np.nan
+    out = pd.DataFrame({"style": df[i_style].map(code), "desc": df[i_style + 1].fillna("").astype(str).str.strip(),
                         "loc": pd.to_numeric(df[i_loc], errors="coerce"), "locname": df[i_loc + 1].fillna("").astype(str).str.strip(),
                         "q": df[i_q].fillna("No quintile").astype(str).str.strip(), "cg": pd.to_numeric(df[i_cg], errors="coerce")})
     for k, name in ASR_COLS:
         out[k] = pd.to_numeric(df[col(name)], errors="coerce").fillna(0.0)
     out = out.dropna(subset=["style", "loc", "cg"])
-    out[["style", "loc", "cg"]] = out[["style", "loc", "cg"]].astype(int)
+    out[["loc", "cg"]] = out[["loc", "cg"]].astype(int)
+    if out["style"].str.fullmatch(r"\d{1,15}").all():
+        out["style"] = out["style"].astype("int64")
     known = {c["id"]: i for i, c in enumerate(cgs)}
     for cid in sorted(set(out["cg"]) - {c for c in known if cgs[known[c]]["tpc"] != "Unmapped"}):
         h = unmapped("ASR")

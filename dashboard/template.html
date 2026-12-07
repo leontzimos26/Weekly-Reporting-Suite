@@ -3913,7 +3913,15 @@ function route() {
 window.addEventListener("hashchange", route);
 
 function periodLabel() { return [META.season, META.week || META.weekLabel].filter(Boolean).join(" · "); }
+// a style colour export (heading "Style Colour") names the style pages and columns after it
+function applyStyleKey() {
+  if (META.skey !== "Style colour") return;
+  const tp = PAGES.find(p => p.id === "top-styles"); if (tp) tp.label = "Top 100 style colours";
+  for (const c of [...STYLE_COLS, ...TOP10_COLS]) if (c.id === "style") c.label = "Style colour";
+  for (const c of NEW_COLS) if (c.id === "nst") c.label = "New style colours";
+}
 async function boot() {
+  applyStyleKey();
   route();
   try {
     const raw = await gunzip(FACT_B64); const n = META.n; let off = 0;

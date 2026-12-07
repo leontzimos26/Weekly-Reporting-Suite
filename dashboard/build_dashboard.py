@@ -88,10 +88,29 @@ def read_extract(path):
     return df
 
 
+def style_key_label(heading):
+    """The 7th column of the style export is Style, or Style Colour once the export is at style colour level."""
+    return "Style colour" if re.sub(r"[^a-z]", "", str(heading).lower()).startswith(("stylecol", "stylecolor")) else "Style"
+
+
+def style_codes(series):
+    """Style (or style colour) codes as text: whole numbers without a trailing .0, anything else as written."""
+    def one(v):
+        if v is None or (isinstance(v, float) and np.isnan(v)):
+            return ""
+        if isinstance(v, (int, np.integer)) or (isinstance(v, float) and v.is_integer()):
+            return str(int(v))
+        s = str(v).strip()
+        return s[:-2] if re.fullmatch(r"\d+\.0", s) else s
+    return series.map(one)
+
+
 def read_style_extract(path):
     sty = read_extract(path)
+    key_label = style_key_label(sty.columns[6])
     sty.columns = ["cg", "CG DESC", "Brand", "Supplier ID", "Supplier", "Clearance Cycle",
                    "Style", "Style DESC"] + list(sty.columns[8:])
+    sty.attrs["key_label"] = key_label
     classifications = {"Product Type": "pt", "Primary Colour": "Primary Colour", "Supplier Colour": "Supplier Colour"}
     return sty.rename(columns={name if name in sty.columns else f"{name} ID": target
                                for name, target in classifications.items()})
@@ -134,6 +153,8 @@ def pack_styles(styles):
         if k in delta:
             a = np.diff(a, prepend=0)
         if a.min(initial=0) < -2**31 or a.max(initial=0) >= 2**31:
+            if k in delta:
+                continue  # e.g. long style colour codes: kept as JSON numbers
             raise ValueError(f"style column {k} out of range")
         cols.append(k); planes.append(zigzag_planes(a.astype("<i4")))
     head = {k: v for k, v in styles.items() if k not in cols}
@@ -302,6 +323,9 @@ def build(args):
     keep = sty[["Sales Un", "Sales $", "Sales $ HTD", "2nd GP $", "2nd GP $ HTD", "Sales Un HTD",
                 "SOH Un", "SOH WAC $", "Aged >6Mth SOH WAC $"]].abs().sum(axis=1) > 0
     sty = sty[keep].reset_index(drop=True)
+    sty["_code"] = style_codes(sty["Style"])
+    sty = sty[sty["_code"] != ""].reset_index(drop=True)
+    codes_out = [int(c) for c in sty["_code"]] if sty["_code"].str.fullmatch(r"-?\d{1,15}").all() else sty["_code"].tolist()
     sup = sorted(set(sty["Supplier"].map(clean_str)))
     s_ix = {v: i for i, v in enumerate(sup)}
     pcol = sorted(set(sty["Primary Colour"].map(clean_str)))
@@ -310,7 +334,9 @@ def build(args):
     sc_ix = {v: i for i, v in enumerate(scol)}
     styles = {
         "n": len(sty),
-        "style": sty["Style"].astype("int64").tolist(),
+        # style, or style colour when the export has that heading: whole numbers when every code is one, else text
+        "style": codes_out,
+        "key": sty.attrs.get("key_label", "Style"),
         "desc": sty["Style DESC"].map(clean_str).tolist(),
         "cg": sty["cg"].map(cg_index).tolist(),
         "brand": sty["brand"].map(b_ix).tolist(),
@@ -355,7 +381,7 @@ def build(args):
     # ---- Top 10 images (optional; needs SERPAPI_KEY) ------------------------
     from images import find_images
     tpc_of = {c["id"]: c["tpc"] for c in cgs}.get
-    scol_of = dict(zip(sty["Style"].astype("int64"), sty["Supplier Colour"].map(clean_str)))
+    scol_of = dict(zip(codes_out, sty["Supplier Colour"].map(clean_str)))
     def query_of(st_):
         c = scol_of.get(st_, "")
         c = "" if c.lower() in ("", "(blank)", "no supplier colour") else c
@@ -408,7 +434,7 @@ def build(args):
         asr["weeks"] = int(m.group()) if m else None  # weeks elapsed in the season, for STD run rates
         # Style bridge: a style can sit on several rows of the style data (colour / clearance cycle),
         # so sum them before matching to the ASR style codes.
-        sb = sty.assign(_k=sty["Style"].astype("int64").astype(str)).groupby("_k")[
+        sb = sty.assign(_k=sty["_code"]).groupby("_k")[
             ["Sales Un HTD", "Sales Un HTD LY", "Avg Sales Un L4Wks", "SOH Un", "SOH Un Comp LY", "Sales Un", "Sales $"]].sum()
         codes = pd.Index([str(c) for c in asr["styles"]["code"]])
         sb = sb.reindex(codes)
@@ -421,12 +447,12 @@ def build(args):
         asr["styles"]["ssohly"] = sb["SOH Un Comp LY"].fillna(0).round().astype(int).tolist()
         asr["styles"]["wu"] = sb["Sales Un"].fillna(0).round().astype(int).tolist()
         asr["styles"]["ws"] = sb["Sales $"].fillna(0).round().astype(int).tolist()
-        sup = sty.assign(_k=sty["Style"].astype("int64").astype(str)).groupby("_k")["Supplier"].first().map(clean_str).reindex(codes).fillna("Unknown supplier")
+        sup = sty.assign(_k=sty["_code"]).groupby("_k")["Supplier"].first().map(clean_str).reindex(codes).fillna("Unknown supplier")
         supl = sorted(set(sup))
         asr["suppliers"] = supl
         asr["styles"]["sup"] = [supl.index(s) for s in sup]
         # product type from the style data (the ASR extract has none); -1 = style not in the style data
-        spt = sty.assign(_k=sty["Style"].astype("int64").astype(str)).groupby("_k")["pt"].first().reindex(codes)
+        spt = sty.assign(_k=sty["_code"]).groupby("_k")["pt"].first().reindex(codes)
         pt_ix = {v: i for i, v in enumerate(pts)}
         asr["styles"]["pt"] = [pt_ix.get(v, -1) if isinstance(v, str) else -1 for v in spt]
         # store view by supplier too, so the ASR supplier filter applies to it: location x class group x quintile x supplier
@@ -458,6 +484,7 @@ def build(args):
     }
 
     meta["nstyles"] = len(sty)
+    meta["skey"] = styles["key"]  # "Style" or "Style colour": the page names its style columns after it
     meta_json = json.dumps(meta, separators=(",", ":"))
     style_gz = gzip.compress(pack_styles(styles), 9, mtime=0)
     fact_gz = gzip.compress(fact_raw, 9, mtime=0)

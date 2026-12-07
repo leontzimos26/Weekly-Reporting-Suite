@@ -49,7 +49,7 @@ and this repository is public.
 | Category report | MFP: Sales, markdown %, deals, 2nd GP, GP %, intake and stock, columns LY / BD / CP / TY with $ and % variance to the chosen basis. Week, MTD, STD or YTD; total, regular or clearance; rows by category, class group, TPC or merch mix |
 | WSSI | The same MFP columns, one row per week with month and season subtotals; weeks up to the as-at week are shaded as actualised |
 | Swing report | Sales for the last 4 weeks and STD against the next 4 weeks and BTA (rest of the season), with the swing in variance %, the BTA sales risk at the STD run rate, and the swing by quarter for quarters not yet started (like for like, Winter week 27 left out) |
-| Top 100 styles | Style, ranked by sales $, units or 2nd GP $ for the chosen period, or by SOH units, SOH cost or aged stock cost (styles that hold stock but did not sell are included). Sales units with online units and online mix % (week only), LY and var %; sales $ vs LY; SOH units vs LY; aged stock over 6 months at cost and its % of SOH cost; OOS % from the ASR extract where the style is on it |
+| Top 100 styles | Top 50 to 2000 styles (the table draws 200 rows at a time; copy and export take them all), ranked by sales $, units or 2nd GP $ for the chosen period, or by SOH units, SOH cost or aged stock cost (styles that hold stock but did not sell are included). Sales units with online units and online mix % (week only), LY and var %; sales $ vs LY; SOH units vs LY; aged stock over 6 months at cost and its % of SOH cost; OOS % from the ASR extract where the style is on it |
 
 Filters across the top of every page: TPC, major category, category, class group,
 merchandise mix and remit (Class Group Index); region, store type, store cluster, fulfilment type,

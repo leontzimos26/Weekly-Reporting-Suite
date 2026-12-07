@@ -3665,7 +3665,7 @@ function renderStyles(page, st, main) {
     <div class="toolbar"><h2>Top ${st.topN} styles</h2>
       <label class="note" for="rankBy">Ranked by</label>
       <select id="rankBy">${RANK_BY.map(([k, l]) => `<option value="${k}" ${st.rank === k ? "selected" : ""}>${l}</option>`).join("")}</select>
-      <select id="topN" aria-label="Number of styles">${[50, 100, 200, 500].map(n => `<option value="${n}" ${st.topN === n ? "selected" : ""}>Top ${n}</option>`).join("")}</select>
+      <select id="topN" aria-label="Number of styles">${[50, 100, 200, 500, 1000, 2000].map(n => `<option value="${n}" ${st.topN === n ? "selected" : ""}>Top ${n}</option>`).join("")}</select>
       <input type="search" id="q" placeholder="Find style or brand" value="${esc(st.q)}" aria-label="Find a style">
       <span class="spacer"></span>
       ${perSeg()}${unitSeg()}
@@ -3673,7 +3673,7 @@ function renderStyles(page, st, main) {
       <span class="note">National totals. LY is the comparable period; online units are this week only; OOS % is from the ASR extract (blank when a style isn't on it); aged stock is over 6 months at cost.</span></div>
     <div class="tscroll"><table class="t">${headerHtml(STYLE_COLS, "Rank", st)}<tbody>
       <tr class="total"><td class="first">Top ${rows.length}</td>${cellsHtml(STYLE_COLS.map(c => c.txt ? { ...c, f: () => "" } : { ...c, f: () => c.f(total) }), total)}</tr>
-      ${shown.map(r => `<tr><td class="first">${r.rank}</td>${cellsHtml(STYLE_COLS, r)}</tr>`).join("")}
+      ${firstBatch(shown, r => `<tr><td class="first">${r.rank}</td>${cellsHtml(STYLE_COLS, r)}</tr>`, STYLE_COLS.length + 1)}
     </tbody></table>${shown.length ? "" : `<div class="empty">No styles match these filters.</div>`}</div>
     ${defsHtml()}
   </section>`;

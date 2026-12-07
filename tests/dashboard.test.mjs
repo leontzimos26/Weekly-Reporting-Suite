@@ -291,6 +291,12 @@ test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, a
     assert.match(await page.$eval(".kpis", e => e.innerText), k === "aged" ? /aged styles/ : /stocked styles/);
   }
   await page.selectOption("#rankBy", "s"); await page.waitForTimeout(400);
+  // up to the top 2000, drawn 200 rows at a time
+  await page.selectOption("#topN", "2000"); await page.waitForTimeout(600);
+  { const n = await page.$$eval("#main tbody tr:not(.total):not(.more)", t => t.length), more = await page.$("#moreRows");
+    const tot = await page.$eval("#main tbody tr.total td.first", t => t.textContent);
+    assert.ok(n <= 200 && (+tot.replace(/\D/g, "") <= 200 || more), `${n} rows, ${tot}`); }
+  await page.selectOption("#topN", "100"); await page.waitForTimeout(400);
   for (const id of ["brand", "product-type"]) {
     await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(400);
     const hh = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));

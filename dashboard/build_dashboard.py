@@ -78,6 +78,8 @@ STYLE_METRICS = [
     ("osu", "Online Sales Un", False),
     ("su_ly", "Sales Un Comp LY", False),
     ("suhly", "Sales Un HTD LY", False),
+    ("osd", "Online Sales $", True),
+    ("oshd", "Online Sales $ HTD", True),
 ]
 
 
@@ -289,6 +291,23 @@ def build(args):
     }
     for key, col, money in STYLE_METRICS:
         styles[key] = to_int32(sty[col], money).tolist()
+    # weeks ranged (Newness tab): "# of wks ranged", matched loosely on its letters; -1 = blank
+    wr_col = next((c for c in sty.columns if re.sub(r"[^a-z]", "", str(c).lower()).endswith(("wksranged", "weeksranged"))), None)
+    if wr_col is not None:
+        styles["wr"] = pd.to_numeric(sty[wr_col], errors="coerce").fillna(-1).round().astype(int).tolist()
+    # replenishment indicator: the replen quintile (A-Replen ... E-Replen), else Replenishment Ind; best band first
+    if "Replen-Quintile" in sty.columns or "Replenishment Ind" in sty.columns:
+        rq = sty.get("Replen-Quintile", pd.Series("", index=sty.index)).map(clean_str)
+        ri = sty.get("Replenishment Ind", pd.Series("", index=sty.index)).map(clean_str)
+        lab = [q[0].upper() + "-Replen" if re.match(r"(?i)^[A-E](-Replen)?$", q) else ("Replen (no quintile)" if ri_.lower() == "replenishment" else "Non-replen")
+               for q, ri_ in zip(rq, ri)]
+        reps = sorted(set(lab), key=lambda v: (v == "Non-replen", v == "Replen (no quintile)", v))
+        r_ix = {v: i for i, v in enumerate(reps)}
+        styles["reps"] = reps
+        styles["rp"] = [r_ix[v] for v in lab]
+        # Replen Ind on its own: Replenishment first, then not
+        styles["ris"] = ["Replenishment", "Non-replen"]
+        styles["ri"] = [0 if v.lower() == "replenishment" else 1 for v in ri]
 
     # ---- Top 10 images (optional; needs SERPAPI_KEY) ------------------------
     from images import find_images

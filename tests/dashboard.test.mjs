@@ -784,6 +784,28 @@ test("style colour exports: the heading Style Colour replaces Style on the style
   await p.close();
 });
 
+test("national OOS file: regions and stores from the ASR style file, without LY", async () => {
+  const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.goto(`file://${process.cwd()}/${OUT}/national.html`); await p.waitForSelector("#tabs a", { timeout: 60000 });
+  await p.click('#tabs a[href="#asr"]'); await p.waitForTimeout(600);
+  const t = await p.$eval("#main", m => m.innerText);
+  assert.match(t, /vs LY/, "national tiles keep LY");
+  assert.match(t, /Out of stock % by region and quintile/);
+  assert.match(t, /no LY/);
+  assert.ok((await p.$$("table.heat td.hm")).length >= 6, "heatmap from the style file");
+  const heads = await p.$$eval("table.asr", ts => ts.map(t => [...t.querySelectorAll("thead th")].map(x => x.textContent.trim())));
+  const reg = heads.find(h => h[0] === "Region"), sto = heads.find(h => h[0] === "Store"), q = heads.find(h => h[0] === "Quintile");
+  assert.ok(reg && sto && q, heads.map(h => h[0]).join("|"));
+  assert.ok(!reg.includes("In stock % LY") && !sto.includes("OOS % LY"), reg.join("|"));
+  assert.ok(q.includes("In stock % LY"), "quintiles keep LY");
+  assert.match(t, /\d+\.\d wks/);
+  assert.doesNotMatch(t, /NaN|undefined|Infinity/);
+  await p.click('[data-asrv="alerts"]'); await p.waitForTimeout(600);
+  assert.doesNotMatch(await p.$eval("#main", m => m.innerText), /NaN|undefined|Infinity|LY –/);
+  assert.deepEqual(errs, []);
+  await p.close();
+});
+
 test("password gate and Data refresh tab", async () => {
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/locked.html`);

@@ -17,6 +17,9 @@ DASHBOARD_PASSWORD=test-password python3 dashboard/build_dashboard.py "${ARGS[@]
 mkdir -p "$OUT/sc"; python3 tests/style_colour_fixtures.py "$F" "$OUT/sc"
 SC_ARGS=("${ARGS[@]}"); for i in "${!SC_ARGS[@]}"; do case "${SC_ARGS[$i]}" in "$F/STYLE INFO.xlsx") SC_ARGS[$i]="$OUT/sc/STYLE INFO.xlsx";; "$F/ASR OOS.xlsx") SC_ARGS[$i]="$OUT/sc/ASR OOS.xlsx";; esac; done
 python3 dashboard/build_dashboard.py "${SC_ARGS[@]}" --out "$OUT/stylecolour.html"
+# national OOS file (no locations): stores and regions come from the ASR style file
+NA_ARGS=("${ARGS[@]}"); for i in "${!NA_ARGS[@]}"; do case "${NA_ARGS[$i]}" in "$F/MYER OOS LOCATION.xlsx") NA_ARGS[$i]="$OUT/sc/MYER OOS Data.xlsx";; esac; done
+python3 dashboard/build_dashboard.py "${NA_ARGS[@]}" --out "$OUT/national.html"
 # split builds: the style data in its own file, loaded when a style tab opens (as on Netlify)
 mkdir -p "$OUT/split" "$OUT/split-locked"
 python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/split/index.html" --style-out "$OUT/split/styles.bin"

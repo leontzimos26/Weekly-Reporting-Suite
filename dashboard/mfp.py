@@ -230,14 +230,19 @@ OL_COLS = [("sk", "Sku Count"), ("sl", "Sku/Loc Count"), ("sk_ly", "SKU Count LY
            ("oos", "OOS Count"), ("oos_ly", "OOS Count LY"), ("su", "Sales Gross Un"), ("sohr", "SOH $"), ("sohu", "SOH Un"),
            ("sit", "SIT Un"), ("soo", "SOO Un"), ("soa", "SOA Un"), ("wac", "SOH WAC $"),
            ("r13", "13 Wk Avg Gross Sales Un / Sku Loc"), ("aged", "Aged SOH WAC $ (>=26Wks)")]
-OL_DIMS = ["Location ID", "Location DESC", "Class Group ID", "Supplier DESC", "Brand ID", "Quintile"]  # Brand ID optional
+OL_DIMS = ["Location ID", "Location DESC", "Class Group ID", "Supplier DESC", "Brand ID", "Quintile"]  # location and brand optional
 
 
 def read_oos_location(path, cgs):
     """Returns (cgs, ol): rows with any figure, as columns; dims are indexes into the lists in ol."""
     raw = pd.read_excel(path, header=None, engine="calamine")
-    norm = lambda s: re.sub(r"[^a-z0-9]", "", str(s).lower())
+    norm = lambda s: re.sub(r"[^a-z0-9]", "", str(s).lower()) if not pd.isna(s) else ""
     head = [norm(h) for h in raw.iloc[0]]
+    body = 1
+    # two heading rows (group headings over the measure names, as the OOS Data cube exports): the second row wins
+    if len(raw) > 1 and "skuloccount" not in head and "skuloccount" in [norm(h) for h in raw.iloc[1]]:
+        head = [norm(b) or a for a, b in zip(head, raw.iloc[1])]
+        body = 2
     def col(name):
         k = norm(name)
         if k in head:
@@ -251,9 +256,10 @@ def read_oos_location(path, cgs):
             return col(name) is not None
         except KeyError:
             return False
-    df = raw.iloc[1:]
-    out = pd.DataFrame({"loc": pd.to_numeric(df[col("Location ID")], errors="coerce"),
-                        "locname": df[col("Location DESC")].fillna("").astype(str).str.strip(),
+    df = raw.iloc[body:]
+    has_loc = has("Location ID")  # without it the file is national (class group x supplier x brand x quintile)
+    out = pd.DataFrame({"loc": pd.to_numeric(df[col("Location ID")], errors="coerce") if has_loc else 0,
+                        "locname": df[col("Location DESC")].fillna("").astype(str).str.strip() if has_loc else "National",
                         "cg": pd.to_numeric(df[col("Class Group ID")], errors="coerce"),
                         "sup": df[col("Supplier DESC")].fillna("").astype(str).str.strip().replace("", "Unknown supplier"),
                         "brand": df[col("Brand ID")].fillna("").astype(str).str.strip() if has("Brand ID") else "",
@@ -265,7 +271,17 @@ def read_oos_location(path, cgs):
     out[["loc", "cg"]] = out[["loc", "cg"]].astype(int)
     # average weekly units over the last 13 weeks: the "per Sku Loc" figure is per sku (Sku Count) over 13 weeks,
     # as 13 Wk Avg WksCover = SOH Un / (that x Sku Count / 13)
+    # The "/ Sku Loc" divisor has been per sku in one export and per sku/loc in another: use whichever
+    # reproduces the file's own 13 Wk Avg WksCover (SOH Un / weekly units), else per sku
     out["w13"] = out["r13"] * out["sk"] / 13
+    if has("13 Wk Avg WksCover"):
+        wc = pd.to_numeric(df[col("13 Wk Avg WksCover")], errors="coerce").reindex(out.index)
+        ok = (wc > 0) & (out["sohu"] > 0) & (out["r13"] > 0)
+        if ok.any():
+            err = lambda w: ((out.loc[ok, "sohu"] / w[ok]) / wc[ok] - 1).abs().median()
+            alt = out["r13"] * out["sl"] / 13
+            if err(alt) < err(out["w13"]):
+                out["w13"] = alt
     known = {c["id"]: i for i, c in enumerate(cgs)}
     for cid in sorted(set(out["cg"]) - {c for c in known if cgs[known[c]]["tpc"] != "Unmapped"}):
         h = unmapped("OOS location")
@@ -280,7 +296,7 @@ def read_oos_location(path, cgs):
     qi, si, bi = ix(qs), ix(sups), ix(brands)
     ol = {"q": qs, "sups": sups, "brands": brands, "lid": [int(l) for l in locs.index], "lname": locs.tolist(),
           "l": out["loc"].map(lix).tolist(), "c": out["cg"].map(known).tolist(), "p": out["sup"].map(si).tolist(),
-          "b": out["brand"].map(bi).tolist(), "qq": out["q"].map(qi).tolist(), "n": len(out)}
+          "b": out["brand"].map(bi).tolist(), "qq": out["q"].map(qi).tolist(), "n": len(out), "hasLoc": has_loc}
     for k in [k for k, _ in OL_COLS if k != "r13"] + ["w13"]:
         v = out[k].to_numpy()
         ol[k] = np.round(v, 1).tolist() if k == "w13" else np.round(v).astype(int).tolist()

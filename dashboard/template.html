@@ -186,6 +186,7 @@ tr.csadd td { font-style: italic }
 .mkbar.dk .mkl .mkn { background: #fff; color: #18181b }
 .mkbar .mkl .mkpct { font: 700 11px/1 var(--font); padding: 2px 4px; border-radius: 3px; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 20%, transparent) }
 .mkbar .mkl b { display: block }
+.mkbar .mkl em { font-style: normal; font-weight: 600; font-size: 11px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden }
 table.mkoff td.first { white-space: normal; max-width: 440px }
 .mkc.ly { background: var(--surface-2) } .mkc.pair { border-left: 1px dashed var(--line) }
 .mkbar.ly { border-style: dashed; border-left-style: solid; background-image: repeating-linear-gradient(135deg, transparent 0 9px, rgba(255,255,255,.35) 9px 11px) }
@@ -1433,13 +1434,14 @@ const mkPct = x => x.lo && x.lo < x.dep ? `${x.lo}–${x.dep}%` : `${x.dep}%`;
 const mkTone = d => d >= 50 ? 2 : d >= 30 ? 1 : 0;
 const mkStyle = (f, d) => `background-color:${f.t[mkTone(d)]};border-color:${f.e}${f.dk ? ";color:#fff" : ""}`;
 function mkBars(season, colOf) {
-  // (column, campaign) -> offers; then each pair's offers merged into runs of consecutive days
+  // (column, event description) -> offers; then each pair's offers merged into runs of consecutive days.
+  // Each event sits under its overall campaign (older builds without event descriptions fall back to the campaign)
   const R = PR.rows, by = new Map(), scope = prScope();
   for (let i = 0; i < R.s.length; i++) {
     if (R.s[i] !== season || !scope.has(R.tpc[i])) continue;
     if (!mkAlways && MK_ALWAYS.test(PR.camps[R.camp[i]].trim())) continue;
     const col = colOf(i); if (col === null) continue;
-    const bw = R.bwl ? R.bwl[i] : 0, k = col + "\u0001" + R.camp[i] + "\u0001" + bw; let o = by.get(k); if (!o) by.set(k, o = { col, camp: R.camp[i], bwl: bw, rows: [] });
+    const ev = R.ev ? R.ev[i] : -1, k = col + "\u0001" + R.camp[i] + "\u0001" + ev; let o = by.get(k); if (!o) by.set(k, o = { col, camp: R.camp[i], ev, rows: [] });
     o.rows.push(i);
   }
   const bars = [];
@@ -1448,7 +1450,7 @@ function mkBars(season, colOf) {
     let cur = null;
     for (const [a, b, i] of iv) {
       if (cur && a <= cur.b + 1) { cur.b = Math.max(cur.b, b); cur.rows.push(i); }
-      else bars.push(cur = { col: o.col, camp: o.camp, bwl: o.bwl, a, b, rows: [i] });
+      else bars.push(cur = { col: o.col, camp: o.camp, ev: o.ev, a, b, rows: [i] });
     }
   }
   for (const x of bars) {
@@ -1457,7 +1459,9 @@ function mkBars(season, colOf) {
     // headline: the deepest offer, else the first one
     const best = x.rows.slice().sort((p, q) => R.dep[q] - R.dep[p] || R.a[p] - R.a[q])[0];
     x.head = R.name[best];
-    x.label = PR.camps[x.camp].trim() + (x.bwl ? " · Brands We Love" : "");
+    x.campName = PR.camps[x.camp].trim();
+    x.event = x.ev >= 0 && PR.evs ? PR.evs[x.ev].trim() : "";
+    x.label = x.event && x.event.toLowerCase() !== x.campName.toLowerCase() ? `${x.campName} · ${x.event}` : x.campName;
     x.m1 = x.rows.filter(i => MK_M1.test(R.name[i])).length; // offers that read MYER one
     x.fam = mkFam(x.label);
   }
@@ -1521,7 +1525,7 @@ function renderMk(page, st, main) {
     const fit = Math.max(0, Math.floor((h - 58) / 30)), list = mkOrder(x.rows).slice(0, fit);
     const more = n - list.length;
     return `<button class="mkbar${x.fam.dk ? " dk" : ""}${x.dep ? "" : " nod"}${x.s ? "" : " ly"}" data-fam="${x.fam.k}" style="top:${top}px;height:${h}px;left:${x.lane * MK_LW + 2}px;width:${MK_LW - 4}px;${mkStyle(x.fam, x.dep)}" data-mk="${bars.indexOf(x)}" aria-label="${esc(`${name}, ${n} offers${x.dep ? `, ${mkPct(x)} off` : ""}`)}">
-      <span class="mkl"><span class="mkbdg"><span class="mkn" title="${n} offer${n === 1 ? "" : "s"}">${n} offer${n === 1 ? "" : "s"}</span>${x.m1 ? `<span class="mk1" title="${x.m1} of ${n} offers read MYER one">M-One</span>` : ""}${x.dep ? `<span class="mkpct">${mkPct(x)}</span>` : ""}</span><b>${esc(name)}</b>${both ? `<span>${x.s ? "TY" : "LY"}</span>` : ""}${list.map(i => `<i>${esc(R.name[i])}</i>`).join("")}${list.length && more > 0 ? `<span>+${more} more</span>` : ""}</span></button>`;
+      <span class="mkl"><span class="mkbdg"><span class="mkn" title="${n} offer${n === 1 ? "" : "s"}">${n} offer${n === 1 ? "" : "s"}</span>${x.m1 ? `<span class="mk1" title="${x.m1} of ${n} offers read MYER one">M-One</span>` : ""}${x.dep ? `<span class="mkpct">${mkPct(x)}</span>` : ""}</span><b>${esc(x.campName)}</b>${x.label !== x.campName ? `<em>${esc(x.event)}</em>` : ""}${both ? `<span>${x.s ? "TY" : "LY"}</span>` : ""}${list.map(i => `<i>${esc(R.name[i])}</i>`).join("")}${list.length && more > 0 ? `<span>+${more} more</span>` : ""}</span></button>`;
   };
   const CSs = S.map(s => mkCs(s, d0, nd, today, both));
   const block = (s, j) => {
@@ -1543,9 +1547,9 @@ function renderMk(page, st, main) {
   const key = `<span class="mkkey">${MK_FAM.map(f => `${sw(f, 30)}${esc(f.label)}`).join("")}</span>
       <span class="mkkey">Tone = deepest % off:${sw(oth, 10)}under 30%${sw(oth, 30)}30–49%${sw(oth, 50)}50%+${both ? `${sw(oth, 30, 1)}LY (hatched)` : ""}<span class="mk1">M-One</span>an offer reads MYER one</span>`;
   const colLabel = id => { const [c, s] = id.split("|"); return cols.find(x => x.id === c).label + (both ? (s === "1" ? " TY" : " LY") : ""); };
-  lastTable = { cols: [{ grp: "", label: "Season", t: "txt" }, { grp: "", label: "Column", t: "txt" }, { grp: "", label: "Campaign", t: "txt" }, { grp: "", label: "Start", t: "txt" }, { grp: "", label: "End", t: "txt" }, { grp: "", label: "Days", t: "int" }, { grp: "", label: "Offers", t: "int" }, { grp: "", label: "Lowest % off", t: "int" }, { grp: "", label: "Deepest % off", t: "int" }, { grp: "", label: "Headline offer", t: "txt" }],
-    first: "Week", rows: bars.slice().sort((p, q) => p.pa - q.pa || q.s - p.s).map(x => [`Wk ${Math.floor((x.a - PR.s0[x.s]) / 7) + 1}`, x.s ? PR.ty : PR.ly, colLabel(x.col), x.label, prDate(x.a), prDate(x.b), x.b - x.a + 1, x.rows.length, x.lo || null, x.dep || null, x.head]),
-    total: ["", "", "", "", "", "", "", bars.reduce((t, x) => t + x.rows.length, 0), "", "", ""] };
+  lastTable = { cols: [{ grp: "", label: "Season", t: "txt" }, { grp: "", label: "Column", t: "txt" }, { grp: "", label: "Campaign", t: "txt" }, { grp: "", label: "Event", t: "txt" }, { grp: "", label: "Start", t: "txt" }, { grp: "", label: "End", t: "txt" }, { grp: "", label: "Days", t: "int" }, { grp: "", label: "Offers", t: "int" }, { grp: "", label: "Lowest % off", t: "int" }, { grp: "", label: "Deepest % off", t: "int" }, { grp: "", label: "Headline offer", t: "txt" }],
+    first: "Week", rows: bars.slice().sort((p, q) => p.pa - q.pa || q.s - p.s).map(x => [`Wk ${Math.floor((x.a - PR.s0[x.s]) / 7) + 1}`, x.s ? PR.ty : PR.ly, colLabel(x.col), x.campName, x.event || x.campName, prDate(x.a), prDate(x.b), x.b - x.a + 1, x.rows.length, x.lo || null, x.dep || null, x.head]),
+    total: ["", "", "", "", "", "", "", "", bars.reduce((t, x) => t + x.rows.length, 0), "", "", ""] };
   const title = mkSeason === 2 ? `${PR.ty} vs ${PR.ly}` : mkSeason ? PR.ty : PR.ly;
   main.innerHTML = `<section class="card">
     <div class="toolbar"><h2>Marketing calendar · ${esc(title)}${mkTpc ? ` · ${esc(prTpcName(mkTpc))}` : ""}</h2>
@@ -1557,7 +1561,7 @@ function renderMk(page, st, main) {
       <div class="mkhead"><div class="mkh mkg" style="width:${GW}px">Week / day</div>${head}</div>
       <div class="mkbody" style="height:${nd * MK_RH}px"><div class="mkgut" style="width:${GW}px">${gut}</div>${lines}<div class="mkcols">${colHtml}</div></div>
     </div></div>
-    <p class="note" style="padding:8px 12px 12px">Each bar is one campaign in that ${mkTpc ? "business" : "TPC"}, running from the first to the last day any of its offers run (offers on back-to-back days join up). Colour is the event type and its tone the deepest % off among its offers (light under 30%, mid 30–49%, deep 50%+); badges give the offer count, M-One where any offer reads MYER one, and the range of % off across its offers; Brands We Love offers get their own bar; the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(PR.ty)} comes first, then ${esc(PR.ly)} on the same retail week and weekday (Wk 13 Monday level with Wk 13 Monday LY), in hatched, dashed bars; its own dates show on hover.` : ""} ${nowK >= 0 && nowK < nd ? "The red line is today; the teal line is the day the data runs to. " : ""}${mkTpc ? "" : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}Apparel TPCs and apparel concessions only; the TPC filter applies.${CSs.some(Boolean) ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday${both ? `; ${esc(PR.ly)}'s own spend leads the ${esc(PR.ly)} columns` : ""}. Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend (one button opens both seasons).` : ""}</p>
+    <p class="note" style="padding:8px 12px 12px">Each bar is one event (from the event description) in that ${mkTpc ? "business" : "TPC"}, headed by its overall campaign, running from the first to the last day any of its offers run (offers on back-to-back days join up). Colour is the event type and its tone the deepest % off among its offers (light under 30%, mid 30–49%, deep 50%+); badges give the offer count, M-One where any offer reads MYER one, and the range of % off across its offers;  the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(PR.ty)} comes first, then ${esc(PR.ly)} on the same retail week and weekday (Wk 13 Monday level with Wk 13 Monday LY), in hatched, dashed bars; its own dates show on hover.` : ""} ${nowK >= 0 && nowK < nd ? "The red line is today; the teal line is the day the data runs to. " : ""}${mkTpc ? "" : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}Apparel TPCs and apparel concessions only; the TPC filter applies.${CSs.some(Boolean) ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday${both ? `; ${esc(PR.ly)}'s own spend leads the ${esc(PR.ly)} columns` : ""}. Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend (one button opens both seasons).` : ""}</p>
   </section>`;
   $$("[data-mks]").forEach(b => b.onclick = () => { mkSeason = +b.dataset.mks; renderPage(); });
   $$("[data-mktpc]").forEach(b => b.onclick = () => { mkTpc = b.dataset.mktpc; renderPage(); });

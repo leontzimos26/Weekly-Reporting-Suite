@@ -73,16 +73,34 @@ def read_promo(path):
     cat = lambda col: sorted(d[col].fillna("").astype(str).str.strip().unique())
     camps, buses, stats, avails = cat("Campaign"), cat("business_name"), cat("Offer status"), cat("store_availability")
     ix = lambda vals, col: d[col].fillna("").astype(str).str.strip().map({v: i for i, v in enumerate(vals)}).astype(int).tolist()
+    # event description ("SH27 Wk18 MON - Black Friday - Duration Offers"): one calendar event each; its name is the
+    # part after the season / week / day and the campaign ("Duration Offers"), the campaign being the overall reference
+    if "Event Description" in d.columns:
+        evd = d["Event Description"].fillna("").astype(str).map(lambda v: re.sub(r"\s+", " ", v).strip())
+    else:
+        evd = d["Campaign"].fillna("").astype(str).str.strip()
+    evs = sorted(evd.unique())
+    def ev_name(desc, camp):
+        parts = [p.strip() for p in desc.split(" - ")]
+        if parts and re.match(r"(?i)^SH\d+\s+Wk\s*\d+", parts[0]):
+            parts = parts[1:]
+        if parts and parts[0].lower() == str(camp).strip().lower():
+            parts = parts[1:]
+        return " - ".join(p for p in parts if p) or str(camp).strip()
+    camp_of = dict(zip(evd, d["Campaign"].fillna("").astype(str)))
+    ev_names = [ev_name(v, camp_of.get(v, "")) for v in evs]
+    ev_ix = {v: i for i, v in enumerate(evs)}
     mix = pd.to_numeric(d.get("perc_est_sales_mix_offer_to_event"), errors="coerce").fillna(0)
     out = {
         "ty": ty, "ly": ly, "s0": [s0.get(ly), s0[ty]],
-        "camps": camps, "bus": buses, "stats": stats, "avails": avails,
+        "camps": camps, "evs": ev_names, "bus": buses, "stats": stats, "avails": avails,
         "rows": {
             "s": (d["Season"] == ty).astype(int).tolist(),  # 1 = TY, 0 = LY
             "wk": d["wk"].tolist(),
             "tpc": d["code"].tolist(),
             "bus": ix(buses, "business_name"),
             "camp": ix(camps, "Campaign"),
+            "ev": evd.map(ev_ix).astype(int).tolist(),
             "st": ix(stats, "Offer status"),
             "av": ix(avails, "store_availability"),
             "on": (d["online"].astype(str).str.upper() == "Y").astype(int).tolist(),

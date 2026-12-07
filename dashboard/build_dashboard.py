@@ -519,12 +519,12 @@ def build(args):
         ol["bx"] = [bl.get(b.lower(), -1) for b in ol["brands"]]
         del ol["sups"]
         asr["ol"] = ol
+        print(f"oos by location: {ol['n']:,} rows, {len(ol['lid'])} locations")
     if asr is not None:  # an ASR export with location ids but no names: name them from the store index and this file
         nm = {l["id"]: l["name"] for l in locs if l.get("name")}
         if "ol" in asr:
             nm.update({i: n for i, n in zip(asr["ol"]["lid"], asr["ol"]["lname"]) if n})
         asr["locs"]["name"] = [n or nm.get(i) or f"Location {i}" for i, n in zip(asr["locs"]["id"], asr["locs"]["name"])]
-        print(f"oos by location: {ol['n']:,} rows, {len(ol['lid'])} locations")
     if asr is not None:
         asr_gz = gzip.compress(json.dumps(asr, separators=(",", ":")).encode(), 9, mtime=0)
 

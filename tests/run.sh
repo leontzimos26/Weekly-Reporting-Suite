@@ -13,4 +13,8 @@ ARGS=(--location "$F/LOCATION INFO.xlsx" --style "$F/STYLE INFO.xlsx" --class-in
       --aged "$F/Aged Health.xlsx" --aged-bridge-out "$OUT/aged_bridge.xlsx" --asr "$F/ASR OOS.xlsx" --promo "$F/Promo.xlsx" --cs "$F/Customer Spend Report.xlsx")
 python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/plain.html"
 DASHBOARD_PASSWORD=test-password python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/locked.html"
+# split builds: the style data in its own file, loaded when a style tab opens (as on Netlify)
+mkdir -p "$OUT/split" "$OUT/split-locked"
+python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/split/index.html" --style-out "$OUT/split/styles.bin"
+DASHBOARD_PASSWORD=test-password python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/split-locked/index.html" --style-out "$OUT/split-locked/styles.bin"
 node --test --test-concurrency=1 tests/refresh-function.test.mjs tests/dashboard.test.mjs

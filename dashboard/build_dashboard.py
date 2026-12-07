@@ -115,6 +115,33 @@ def scale_of(money):
     return 100 if money is True else 1
 
 
+def zigzag_planes(a):
+    """int32 -> zigzag (small negatives stay small), then byte planes (all low bytes, then the next...): gzips far tighter."""
+    a = np.asarray(a, dtype="<i4")
+    z = ((a << 1) ^ (a >> 31)).view("<u4")
+    return z.view(np.uint8).reshape(-1, 4).T.copy()
+
+
+def pack_styles(styles):
+    """Style data as a JSON head (names, descriptions, lookups) plus every whole-number column as zigzag byte planes;
+    the style codes go in as differences from the row before (they are nearly sorted). The page reverses this."""
+    n = styles["n"]
+    cols, delta, planes = [], ["style"], []
+    for k, v in styles.items():
+        if not (isinstance(v, list) and len(v) == n and n and all(type(x) is int for x in v)):
+            continue
+        a = np.asarray(v, dtype=np.int64)
+        if k in delta:
+            a = np.diff(a, prepend=0)
+        if a.min(initial=0) < -2**31 or a.max(initial=0) >= 2**31:
+            raise ValueError(f"style column {k} out of range")
+        cols.append(k); planes.append(zigzag_planes(a.astype("<i4")))
+    head = {k: v for k, v in styles.items() if k not in cols}
+    head["_cols"], head["_delta"] = cols, [k for k in delta if k in cols]
+    hj = json.dumps(head, separators=(",", ":")).encode()
+    return b"SBIN" + len(hj).to_bytes(4, "little") + hj + b"".join(p.tobytes() for p in planes)
+
+
 def to_int32(series, money):
     vals = series.to_numpy(dtype="float64")
     vals = np.round(vals * scale_of(money))
@@ -123,8 +150,10 @@ def to_int32(series, money):
     return vals.astype("<i4")
 
 
-def encrypt_payload(password, parts, iterations=250_000):
-    """AES-256-GCM over length-prefixed parts, key from PBKDF2-SHA256(password)."""
+def encrypt_payload(password, parts, iterations=250_000, extra=None):
+    """AES-256-GCM over length-prefixed parts, key from PBKDF2-SHA256(password).
+    extra: bytes encrypted on their own with the same key and a fresh IV (a file loaded later, e.g. the style data);
+    returns (enc, ciphertext) then, with the IV in enc["xiv"]."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
     from cryptography.hazmat.primitives import hashes
@@ -133,7 +162,12 @@ def encrypt_payload(password, parts, iterations=250_000):
     blob = b"".join(len(p).to_bytes(4, "big") + p for p in parts)
     data = AESGCM(key).encrypt(iv, blob, None)
     e = lambda x: base64.b64encode(x).decode("ascii")
-    return {"salt": e(salt), "iv": e(iv), "iter": iterations, "data": e(data)}
+    enc = {"salt": e(salt), "iv": e(iv), "iter": iterations, "data": e(data)}
+    if extra is None:
+        return enc
+    xiv = os.urandom(12)
+    enc["xiv"] = e(xiv)
+    return enc, AESGCM(key).encrypt(xiv, extra, None)
 
 
 def data_uri(path):
@@ -247,8 +281,8 @@ def build(args):
         loc["pt"].map(p_ix).to_numpy("<u2"),
         loc["ncv"].map(n_ix).to_numpy("<u2"),
     ]
-    # metrics: int32, byte-shuffled (all low bytes, then next bytes...) for compression
-    parts += [to_int32(loc[c], money).view(np.uint8).reshape(-1, 4).T.copy() for _, c, money in FACT_METRICS]
+    # metrics: int32, zigzag and byte-shuffled (all low bytes, then next bytes...) for compression
+    parts += [zigzag_planes(to_int32(loc[c], money)) for _, c, money in FACT_METRICS]
     fact_raw = b"".join(p.tobytes() for p in parts)
 
     # ---- aged stock (NCV page) -------------------------------------------
@@ -423,16 +457,35 @@ def build(args):
         "promo": promo,
     }
 
+    meta["nstyles"] = len(sty)
     meta_json = json.dumps(meta, separators=(",", ":"))
-    style_gz = gzip.compress(json.dumps(styles, separators=(",", ":")).encode(), 9, mtime=0)
+    style_gz = gzip.compress(pack_styles(styles), 9, mtime=0)
     fact_gz = gzip.compress(fact_raw, 9, mtime=0)
     password = args.password or os.environ.get("DASHBOARD_PASSWORD", "")
     template = (HERE / "template.html").read_text(encoding="utf-8")
+    # --style-out: the style data (only the style tabs use it, about a third of the size) goes in its own file
+    # next to the page, fetched when a style tab is first opened; the URL carries a hash so a cached copy never
+    # pairs with the wrong page
+    style_file = None
+    if args.style_out:
+        style_file, style_gz = style_gz, b""
     if password:  # encrypt everything; the page asks for the password before decoding
-        enc = encrypt_payload(password, [meta_json.encode(), fact_gz, style_gz, mfp_gz, asr_gz, cs_gz])
+        parts = [meta_json.encode(), fact_gz, style_gz, mfp_gz, asr_gz, cs_gz]
+        if style_file is not None:
+            enc, style_file = encrypt_payload(password, parts, extra=style_file)
+        else:
+            enc = encrypt_payload(password, parts)
         template = (template.replace("/*__ENC__*/null", json.dumps(enc))
                     .replace("/*__META__*/null", "null").replace('"__FACT_B64__"', '""').replace('"__STYLE_B64__"', '""').replace('"__MFP_B64__"', '""').replace('"__ASR_B64__"', '""').replace('"__CS_B64__"', '""'))
+    style_url = "null"
+    if style_file is not None:
+        import hashlib
+        out_style = pathlib.Path(args.style_out)
+        out_style.write_bytes(style_file)
+        style_url = json.dumps(f"{out_style.name}?v={hashlib.sha256(style_file).hexdigest()[:12]}")
+        print(f"wrote {out_style}: {len(style_file)/1e6:.1f} MB of style data, loaded when a style tab opens")
     html = (template
+            .replace("/*__STYLE_URL__*/null", style_url)
             .replace("/*__ENC__*/null", "null")
             .replace("/*__META__*/null", meta_json.replace("</", "<\\/"))
             .replace("__FACT_B64__", base64.b64encode(fact_gz).decode("ascii"))
@@ -458,6 +511,7 @@ if __name__ == "__main__":
     ap.add_argument("--season", default="", help='e.g. "Summer 26"; shown in the header')
     ap.add_argument("--week", default="", help='e.g. "Week 6"; shown in the header')
     ap.add_argument("--week-label", default="", help=argparse.SUPPRESS)
+    ap.add_argument("--style-out", default="", help="write the style data to this file (next to --out) and load it on demand")
     ap.add_argument("--password", default="", help="encrypt the data behind a password (or set DASHBOARD_PASSWORD); never commit it")
     ap.add_argument("--image-cache", default="", help="JSON cache of Top 10 image look-ups (SerpApi)")
     ap.add_argument("--image-limit", type=int, default=30, help="max new SerpApi look-ups per build")

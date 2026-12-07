@@ -28,6 +28,8 @@ def keep_live():
     if stored.exists() and b'const ENC = {"salt"' in stored.read_bytes():
         shutil.copy(stored, SITE / "index.html")
         shutil.copy(DATA / "live" / "build.json", SITE / "build.json")
+        if (DATA / "live" / "styles.bin").exists():  # the style data the stored page loads on demand
+            shutil.copy(DATA / "live" / "styles.bin", SITE / "styles.bin")
         print("netlify build: no uploaded data yet; republished the last published dashboard")
         return
     sys.exit("No data has been uploaded yet, and there's no stored copy of the live dashboard to republish. "
@@ -46,7 +48,7 @@ def build_sample():
                     "--class-index", s("Class Group Index.xlsx"), "--store-index", s("Store Index.xlsx"),
                     "--season", "Summer", "--week", "Week 18", "--mfp", s("MFP Upload.xlsx"), "--mfp-index", s("Index MFP.xlsx"),
                     "--aged", s("Aged Health.xlsx"), "--asr", s("ASR OOS.xlsx"), "--promo", s("Promo.xlsx"), "--cs", s("Customer Spend Report.xlsx"),
-                    "--out", str(SITE / "index.html")], check=True, cwd=ROOT / "dashboard")
+                    "--out", str(SITE / "index.html"), "--style-out", str(SITE / "styles.bin")], check=True, cwd=ROOT / "dashboard")
     (SITE / "build.json").write_text(json.dumps({"batch": "", "sample": True}))
     print("netlify build: no uploaded data; preview built from the synthetic test data")
 
@@ -64,7 +66,8 @@ def main():
     args = [sys.executable, str(ROOT / "dashboard" / "build_dashboard.py"),
             "--location", f("LOCATION INFO.xlsx"), "--style", f("STYLE INFO.xlsx"),
             "--class-index", f("Class Group Index.xlsx"), "--store-index", f("Store Index.xlsx"),
-            "--season", cfg["season"], "--week", cfg["week"], "--out", str(SITE / "index.html")]
+            "--season", cfg["season"], "--week", cfg["week"], "--out", str(SITE / "index.html"),
+            "--style-out", str(SITE / "styles.bin")]  # style data loads when a style tab opens
     if have("MFP Upload.xlsx"):
         args += ["--mfp", f("MFP Upload.xlsx"), "--mfp-bridge-out", str(OUT_BLOBS / "mfp_bridge_out.xlsx")]
         if have("Index MFP.xlsx"):

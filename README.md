@@ -26,6 +26,14 @@ file with AES-256-GCM, using a key derived from the password (PBKDF2-SHA256). Th
 for the password before it shows anything, and the numbers can't be read from the file without it.
 Keep the password out of this repository.
 
+**Style data on demand.** `--style-out styles.bin` writes the style data (used only by Top 100 styles,
+Top 10 and Newness, about a third of the data) to its own file next to the page instead of inside it.
+The page fetches it the first time one of those tabs is opened, so the first load is smaller. With a
+password the file is encrypted with the same key. The Netlify build does this; a file opened straight
+from disk should be built without it (the browser can't fetch a neighbouring file from `file://`).
+The numbers are packed as whole numbers in byte planes (zigzag for negatives) before gzip, which
+compresses tighter than JSON and loses nothing.
+
 The source data and the built HTML are git-ignored because they hold trading data
 and this repository is public.
 

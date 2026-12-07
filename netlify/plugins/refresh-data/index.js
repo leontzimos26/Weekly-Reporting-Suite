@@ -36,6 +36,8 @@ export const onPreBuild = async ({ utils, constants }) => {
       await mkdir(dir, { recursive: true });
       await writeFile(join(dir, "index.html"), Buffer.from(live));
       await writeFile(join(dir, "build.json"), (await store.get("live/build.json")) || "{}");
+      const styles = await store.get("live/styles.bin", { type: "arrayBuffer" });
+      if (styles) await writeFile(join(dir, "styles.bin"), Buffer.from(styles));
     }
     console.log(`refresh-data: no uploaded data yet; ${live ? "the build will keep the last published dashboard" : "no published copy stored yet"}`);
     return;
@@ -68,5 +70,7 @@ export const onSuccess = async ({ constants }) => {
   const store = getStore({ name: "refresh-data", consistency: "strong" });
   await store.set("live/index.html", html);
   try { await store.set("live/build.json", await readFile(join(dir, "build.json"), "utf8")); } catch {}
+  // the style data the page loads on demand; an older self-contained page has none, so drop any stale copy
+  try { await store.set("live/styles.bin", await readFile(join(dir, "styles.bin"))); } catch { await store.delete("live/styles.bin").catch(() => {}); }
   console.log("refresh-data: kept a copy of the published dashboard");
 };

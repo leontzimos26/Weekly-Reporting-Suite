@@ -309,6 +309,8 @@ let MFP_B64 = "__MFP_B64__";
 let ASR_B64 = "__ASR_B64__";
 let CS_B64 = "__CS_B64__";
 const ENC = /*__ENC__*/null;
+const STYLE_URL = /*__STYLE_URL__*/null; // style data in its own file, fetched when a style tab first opens
+let ENC_KEY = null; // the unlocked key (in memory only), for that file
 let REFRESH_PW = null; // the gate password, in memory only: signs Data refresh uploads
 // Password gate: the data is AES-GCM encrypted with a key derived from the password,
 // so it cannot be read from the file without the password.
@@ -324,6 +326,7 @@ async function unlockData() {
     const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
     const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: await b(ENC.salt), iterations: ENC.iter, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
     const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: await b(ENC.iv) }, key, await b(ENC.data)));
+    ENC_KEY = key;
     const dv = new DataView(plain.buffer); let off = 0; const parts = [];
     while (off < plain.length) { const len = dv.getUint32(off); off += 4; parts.push(plain.subarray(off, off + len)); off += len; }
     // the decrypted parts stay as bytes: gunzip() takes bytes or base64
@@ -350,6 +353,22 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 // ---------- decode ----------
+// int32 columns are packed as zigzag byte planes (all low bytes, then the next...); this reverses it
+function unplane(raw, off, n) {
+  const a = new Int32Array(n), p0 = off, p1 = off + n, p2 = off + 2 * n, p3 = off + 3 * n;
+  for (let i = 0; i < n; i++) { const z = raw[p0 + i] | (raw[p1 + i] << 8) | (raw[p2 + i] << 16) | (raw[p3 + i] << 24); a[i] = (z >>> 1) ^ -(z & 1); }
+  return a;
+}
+// style data: "SBIN", head length, JSON head, then each whole-number column as zigzag byte planes
+function unpackStyles(raw) {
+  const td = new TextDecoder();
+  if (td.decode(raw.subarray(0, 4)) !== "SBIN") return JSON.parse(td.decode(raw));
+  const hl = raw[4] | (raw[5] << 8) | (raw[6] << 16) | (raw[7] << 24);
+  const s = JSON.parse(td.decode(raw.subarray(8, 8 + hl))); let off = 8 + hl;
+  for (const k of s._cols) { s[k] = unplane(raw, off, s.n); off += 4 * s.n; }
+  for (const k of s._delta) { const a = s[k]; for (let i = 1; i < a.length; i++) a[i] += a[i - 1]; }
+  return s;
+}
 async function gunzip(src) {
   const u = typeof src === "string" ? await b64bytes(src) : src;
   const stream = new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"));
@@ -2331,16 +2350,19 @@ function aggregateNow(page, view) {
   const dimArr = page.dimArr || F[page.dim];
   // a remit view groups by (remit of the row's class group, this page's dimension)
   const pr = view.pair ? view.pair() : null, rix = pr && pr.rix, nd = pr && pr.nd, sub = pr && pr.sub;
-  const keep = new Int32Array(n); let k = 0;
-  for (let i = 0; i < n; i++) if (mc[cg[i]] && ml[loc[i]] && mb[brand[i]] && mp[pt[i]] && mn[ncv[i]]) keep[k++] = i;
-  for (let j = 0; j < NM; j++) {
-    const col = mets[j];
-    for (let r = 0; r < k; r++) { const i = keep[r]; const d = dimArr[i]; const g = pr ? rix[cg[i]] * nd + (sub ? sub[d] : d) : lookup ? lookup[d] : d; acc[g * NM + j] += col[i]; }
+  // the rows the filters keep (worked out once per set of filters), then each row's group once, not once per measure
+  const { keep, k } = memo("keep", () => {
+    const keep = new Int32Array(n); let k = 0;
+    for (let i = 0; i < n; i++) if (mc[cg[i]] && ml[loc[i]] && mb[brand[i]] && mp[pt[i]] && mn[ncv[i]]) keep[k++] = i;
+    return { keep, k };
+  });
+  const gi = new Int32Array(k); let kw = 0; const wkeep = new Int32Array(k), wgi = new Int32Array(k);
+  for (let r = 0; r < k; r++) {
+    const i = keep[r], d = dimArr[i]; const g = pr ? rix[cg[i]] * nd + (sub ? sub[d] : d) : lookup ? lookup[d] : d; gi[r] = g * NM;
+    if (WS_CG[cg[i]]) { wkeep[kw] = i; wgi[kw++] = g * NW; }
   }
-  for (let w = 0; w < NW; w++) {
-    const col = mets[WSI[w]];
-    for (let r = 0; r < k; r++) { const i = keep[r]; if (!WS_CG[cg[i]]) continue; const d = dimArr[i]; const g = pr ? rix[cg[i]] * nd + (sub ? sub[d] : d) : lookup ? lookup[d] : d; wacc[g * NW + w] += col[i]; }
-  }
+  for (let j = 0; j < NM; j++) { const col = mets[j]; for (let r = 0; r < k; r++) acc[gi[r] + j] += col[keep[r]]; }
+  for (let w = 0; w < NW; w++) { const col = mets[WSI[w]]; for (let r = 0; r < kw; r++) wacc[wgi[r] + w] += col[wkeep[r]]; }
   const rows = [];
   const tot = new Float64Array(NM), wtot = new Float64Array(NW);
   for (let g = 0; g < G; g++) {
@@ -2472,27 +2494,54 @@ function asrOosBy() {
 const RANK_NOUN = { sohu: "stocked", wac: "stocked", aged: "aged" };
 const RANK_BY = [["s","Sales $"],["su","Sales units"],["gp","2nd GP $"],["sohu","SOH units"],["wac","SOH cost"],["aged","Aged stock cost"]];
 
+// each style row's style number as 0..U-1 (a style can span several rows), worked out once when the style data loads
+let SU = null;
+function styleIds() {
+  if (SU && SU.src === S) return SU;
+  const u = new Int32Array(S.n), seen = new Map();
+  for (let i = 0; i < S.n; i++) { let x = seen.get(S.style[i]); if (x === undefined) seen.set(S.style[i], x = seen.size); u[i] = x; }
+  return SU = { src: S, u, n: seen.size };
+}
+const STYLE_KEYS = () => [...STYLE_MET, ...Object.keys(STYLE_WS)];
 function topStyles(st) {
-  const mc = masks.cg, mb = masks.brand, mp = masks.pt, mco = masks.colour;
-  const byStyle = new Map();
-  for (let i = 0; i < S.n; i++) {
-    if (!(mc[S.cg[i]] && mb[S.brand[i]] && mp[S.pt[i]] && mco[S.colour[i]])) continue;
-    if (S.rp && !masks.rep[S.rp[i]]) continue;
-    if (S.ri && !masks.ri[S.ri[i]]) continue;
-    const id = S.style[i]; let r = byStyle.get(id);
-    if (!r) { r = { style: id, desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], scol: S.scol ? S.scol[i] : 0, sup: S.supplier ? S.supplier[i] : 0, a: Object.fromEntries([...STYLE_MET, ...Object.keys(STYLE_WS)].map(k => [k, 0])) }; byStyle.set(id, r); }
-    for (const k of STYLE_MET) if (S[k]) r.a[k] += STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i];
-    if (S.rp && (r.rp === undefined || S.rp[i] < r.rp)) r.rp = S.rp[i];
-    if (S.ri && (r.ri === undefined || S.ri[i] < r.ri)) r.ri = S.ri[i];
-    if (WS_CG[S.cg[i]]) for (const k in STYLE_WS) r.a[k] += S[STYLE_WS[k]][i];
-  }
+  // per-style totals in flat arrays, once per set of filters; ranking, search and Top N reuse them
+  const T = memo("styles", () => {
+    const mc = masks.cg, mb = masks.brand, mp = masks.pt, mco = masks.colour, { u, n: U } = styleIds();
+    const first = new Int32Array(U).fill(-1), rp = S.rp ? new Int32Array(U).fill(-1) : null, ri = S.ri ? new Int32Array(U).fill(-1) : null;
+    const acc = {}; for (const k of STYLE_KEYS()) acc[k] = new Float64Array(U);
+    const met = STYLE_MET.filter(k => S[k]).map(k => [acc[k], S[k], STYLE_MONEY.has(k) ? 100 : 1]), wsk = Object.keys(STYLE_WS).map(k => [acc[k], S[STYLE_WS[k]]]);
+    for (let i = 0; i < S.n; i++) {
+      if (!(mc[S.cg[i]] && mb[S.brand[i]] && mp[S.pt[i]] && mco[S.colour[i]])) continue;
+      if (rp && !masks.rep[S.rp[i]]) continue;
+      if (ri && !masks.ri[S.ri[i]]) continue;
+      const x = u[i]; if (first[x] < 0) first[x] = i;
+      for (const [t, arr, sc] of met) t[x] += sc === 1 ? arr[i] : arr[i] / sc;
+      if (rp && (rp[x] < 0 || S.rp[i] < rp[x])) rp[x] = S.rp[i];
+      if (ri && (ri[x] < 0 || S.ri[i] < ri[x])) ri[x] = S.ri[i];
+      if (WS_CG[S.cg[i]]) for (const [t, arr] of wsk) t[x] += arr[i];
+    }
+    return { U, first, rp, ri, acc };
+  });
   const rk = SK[per][st.rank] || st.rank; // stock measures are point in time, the same in both periods
   // the search box narrows the styles before ranking, so it finds the top N of the matches, not matches in the top N
-  const q = (st.q || "").trim().toLowerCase();
-  const all = [...byStyle.values()].filter(r => r.a[rk] !== 0 && (!q || (r.desc + " " + r.style + " " + BRANDS[r.brand]).toLowerCase().includes(q)));
-  all.sort((x, y) => y.a[rk] - x.a[rk]);
-  const top = all.slice(0, st.topN), oo = asrOosBy();
-  top.forEach((r, i) => { r.rank = i + 1; const o = oo.get(String(r.style)); r.a.skuloc = o ? o.skuloc : 0; r.a.oos = o ? o.oos : 0; });
+  const q = (st.q || "").trim().toLowerCase(), rv = T.acc[rk] || new Float64Array(T.U);
+  const idx = [];
+  for (let x = 0; x < T.U; x++) {
+    const i = T.first[x]; if (i < 0 || rv[x] === 0) continue;
+    if (q && !(S.desc[i] + " " + S.style[i] + " " + BRANDS[S.brand[i]]).toLowerCase().includes(q)) continue;
+    idx.push(x);
+  }
+  idx.sort((x, y) => rv[y] - rv[x]);
+  const keys = STYLE_KEYS(), oo = asrOosBy();
+  const top = idx.slice(0, st.topN).map((x, k) => {
+    const i = T.first[x], a = {}; for (const key of keys) a[key] = T.acc[key][x];
+    const o = oo.get(String(S.style[i])); a.skuloc = o ? o.skuloc : 0; a.oos = o ? o.oos : 0;
+    const r = { style: S.style[i], desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], scol: S.scol ? S.scol[i] : 0, sup: S.supplier ? S.supplier[i] : 0, a, rank: k + 1 };
+    if (T.rp && T.rp[x] >= 0) r.rp = T.rp[x];
+    if (T.ri && T.ri[x] >= 0) r.ri = T.ri[x];
+    return r;
+  });
+  const all = idx;
   const tot = {};
   for (const r of top) addInto(tot, r.a);
   return { rows: top, total: { a: tot }, universe: all.length };
@@ -3521,9 +3570,11 @@ let lastTable = null; // for copy
 const COLLATE = new Intl.Collator(undefined, { numeric: true });
 // Long tables: draw the first rows now and the rest in batches as they scroll into view (or on the button).
 const BATCH = 200; let moreRows = null;
+const FIRST = 60; // rows drawn before the first paint; the rest of the first batch follows a frame later
 function firstBatch(items, rowFn, ncol) {
-  moreRows = items.length > BATCH ? { items, rowFn, at: BATCH, ncol } : null;
-  return items.slice(0, BATCH).map(rowFn).join("") + (moreRows ? moreRowHtml() : "");
+  const now = Math.min(items.length, FIRST);
+  moreRows = items.length > now ? { items, rowFn, at: now, ncol, fill: Math.min(BATCH, items.length) } : null;
+  return items.slice(0, now).map(rowFn).join("") + (moreRows ? moreRowHtml() : "");
 }
 const moreRowHtml = () => `<tr class="more"><td colspan="${moreRows.ncol}"><button class="btn" id="moreRows">Show more rows (${moreRows.items.length - moreRows.at} to go)</button></td></tr>`;
 function wireMore() {
@@ -3536,6 +3587,12 @@ function wireMore() {
     else cur.querySelector("button").textContent = `Show more rows (${job.items.length - job.at} to go)`;
   };
   tr.querySelector("button").onclick = next;
+  if (job.fill > job.at) requestAnimationFrame(() => setTimeout(() => { // top up to a full batch once the first rows are on screen
+    const cur = $("tr.more"); if (!cur || moreRows !== job || job.at >= job.fill) return;
+    cur.insertAdjacentHTML("beforebegin", job.items.slice(job.at, job.fill).map(job.rowFn).join("")); job.at = job.fill;
+    if (job.at >= job.items.length) { cur.parentNode.removeChild(cur); moreRows = null; if (io) io.disconnect(); }
+    else cur.querySelector("button").textContent = `Show more rows (${job.items.length - job.at} to go)`;
+  }));
   if ("IntersectionObserver" in window) { io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) next(); }, { rootMargin: "600px" }); io.observe(tr); }
 }
 // Floating horizontal scrollbar: when a table is wider than its box and the box's bottom edge (with its own
@@ -3605,10 +3662,34 @@ let zrQueued = false;
 new MutationObserver(() => { if (zrQueued) return; zrQueued = true; queueMicrotask(() => { zrQueued = false; hideZeroRows(); }); })
   .observe(document.body, { childList: true, subtree: true });
 
+// Style data (Top 100 styles, Top 10, Newness): embedded, or fetched from STYLE_URL the first time a style tab opens
+let stylesP = null;
+function ensureStyles() {
+  if (S) return Promise.resolve();
+  if (!stylesP) stylesP = (async () => {
+    let raw;
+    if (STYLE_URL) {
+      const r = await fetch(STYLE_URL); if (!r.ok) throw new Error(`style data: ${r.status}`);
+      let u = new Uint8Array(await r.arrayBuffer());
+      if (ENC) u = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: await b64bytes(ENC.xiv) }, ENC_KEY, u));
+      raw = await gunzip(u);
+    } else raw = await gunzip(STYLE_B64);
+    S = unpackStyles(raw); STYLE_B64 = "";
+    if (S.reps) ENT_SIZE.rep = S.reps.length; if (S.ris) ENT_SIZE.ri = S.ris.length;
+  })().catch(e => { stylesP = null; throw e; });
+  return stylesP;
+}
+const needsStyles = p => !!(p.styles || p.top10 || p.newness);
 function renderPage() {
   renderTabs(); renderFilters();
   const page = current; const st = pageState[page.id];
   const main = $("#main");
+  if (needsStyles(page) && !S) {
+    main.innerHTML = `<div class="loading">Loading style data…</div>`;
+    ensureStyles().then(() => { masksBySig.clear(); rebuildMasks(); if (current === page) renderPage(); },
+      err => { if (current === page) main.innerHTML = `<div class="empty">The style data could not be loaded (${esc(err.message)}). Reload the page to try again.</div>`; });
+    return;
+  }
   if (page.summary) return renderSummary(page, st, main);
   if (page.agedHealth) return renderAged(page, st, main);
   if (page.asr) return renderAsr(page, st, main);
@@ -3838,20 +3919,15 @@ async function boot() {
     const raw = await gunzip(FACT_B64); const n = META.n; let off = 0;
     const u16 = () => { const a = new Uint16Array(raw.buffer.slice(off, off + 2 * n)); off += 2 * n; return a; };
     F = { n, loc: u16(), cg: u16(), brand: u16(), pt: u16(), ncv: u16(), mets: [] };
-    for (let j = 0; j < NM; j++) { // un-shuffle byte planes back into int32
-      const a = new Int32Array(n), p0 = off, p1 = off + n, p2 = off + 2 * n, p3 = off + 3 * n;
-      for (let i = 0; i < n; i++) a[i] = raw[p0 + i] | (raw[p1 + i] << 8) | (raw[p2 + i] << 16) | (raw[p3 + i] << 24);
-      F.mets.push(a); off += 4 * n;
-    }
-    const [sRaw, mRaw, aRaw, cRaw] = await Promise.all([gunzip(STYLE_B64), MF && MFP_B64 ? gunzip(MFP_B64) : null, ASR_B64 ? gunzip(ASR_B64) : null, CS_B64 ? gunzip(CS_B64) : null]);
-    S = JSON.parse(new TextDecoder().decode(sRaw)); if (S.reps) ENT_SIZE.rep = S.reps.length; if (S.ris) ENT_SIZE.ri = S.ris.length;
+    for (let j = 0; j < NM; j++) { F.mets.push(unplane(raw, off, n)); off += 4 * n; }
+    const [mRaw, aRaw, cRaw] = await Promise.all([MF && MFP_B64 ? gunzip(MFP_B64) : null, ASR_B64 ? gunzip(ASR_B64) : null, CS_B64 ? gunzip(CS_B64) : null, STYLE_URL ? null : ensureStyles()]);
     if (mRaw) MFD = decodeMFP(mRaw);
     if (aRaw) { ASR = JSON.parse(new TextDecoder().decode(aRaw)); if (ASR.suppliers) ENT_SIZE.sup = ASR.suppliers.length; }
     if (cRaw) CSD = JSON.parse(new TextDecoder().decode(cRaw));
-    FACT_B64 = STYLE_B64 = MFP_B64 = ASR_B64 = CS_B64 = ""; // free the packed copies
+    FACT_B64 = MFP_B64 = ASR_B64 = CS_B64 = ""; // free the packed copies
     const pl = periodLabel();
     if (pl) { $("#period").textContent = pl; $("#period").hidden = false; }
-    $("#sub").textContent = `Data built ${new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · ${nf0.format(n)} location rows · ${nf0.format(S.n)} styles`;
+    $("#sub").textContent = `Data built ${new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · ${nf0.format(n)} location rows · ${nf0.format(META.nstyles ?? (S ? S.n : 0))} styles`;
     rebuildMasks(); renderPage();
   } catch (err) {
     $("#main").innerHTML = `<div class="empty">The data could not be loaded (${esc(err.message)}). Open this file in a current version of Chrome, Edge, Safari or Firefox.</div>`;

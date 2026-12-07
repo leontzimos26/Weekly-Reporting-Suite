@@ -2,7 +2,9 @@
 // Expects the builds from tests/run.sh: $OUT/plain.html (unencrypted) and $OUT/locked.html (password "test-password").
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 
@@ -714,6 +716,39 @@ test("executive email drills to class groups when one category is selected", asy
   await page.click("#emClose");
   await page.click('.fbtn[data-f="cat"]'); await page.waitForSelector("#popAll"); await page.click("#popAll"); await page.keyboard.press("Escape"); await page.waitForTimeout(300);
   assert.deepEqual(errors, []);
+});
+
+test("split build: style data loads from its own file when a style tab opens, plain and password-protected", async () => {
+  const root = join(process.cwd(), OUT); let styleHits = 0;
+  const srv = createServer((q, r) => {
+    const u = decodeURIComponent(q.url.split("?")[0]); if (u.endsWith("styles.bin")) styleHits++;
+    try { r.end(readFileSync(join(root, u.endsWith("/") ? u + "index.html" : u))); } catch { r.statusCode = 404; r.end(); }
+  });
+  await new Promise(ok => srv.listen(0, "127.0.0.1", ok));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    assert.ok(statSync(`${OUT}/split/index.html`).size < statSync(`${OUT}/plain.html`).size - statSync(`${OUT}/split/styles.bin`).size, "the page is smaller without the style data");
+    for (const dir of ["split", "split-locked"]) {
+      styleHits = 0;
+      const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+      await p.goto(`${base}/${dir}/`);
+      if (dir === "split-locked") {
+        assert.ok(!readFileSync(`${OUT}/${dir}/styles.bin`).includes(Buffer.from("Brand A")), "style file is encrypted");
+        await p.fill("#gpw", PASSWORD); await p.click("#gate button");
+      }
+      await p.waitForSelector("#tabs a", { timeout: 60000 }); await p.waitForTimeout(500);
+      assert.equal(styleHits, 0, `${dir}: style data is not fetched before a style tab opens`);
+      for (const id of ["top-styles", "newness"]) {
+        await p.click(`#tabs a[href="#${id}"]`);
+        await p.waitForFunction(() => !document.querySelector("#main .loading"), null, { timeout: 30000 }); await p.waitForTimeout(300);
+        const txt = await p.$eval("#main", m => m.innerText);
+        assert.ok(txt.trim().length > 50 && !/could not be loaded|\bNaN\b|undefined/.test(txt), `${dir} ${id}: ${txt.slice(0, 200)}`);
+      }
+      assert.equal(styleHits, 1, `${dir}: style data fetched once`);
+      assert.deepEqual(errs, []);
+      await p.close();
+    }
+  } finally { srv.close(); }
 });
 
 test("password gate and Data refresh tab", async () => {

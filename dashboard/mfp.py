@@ -176,9 +176,14 @@ def read_asr(path, cgs):
             return str(int(v))
         s = re.sub(r"\s+", " ", str(v)).strip()
         return (s[:-2] if re.fullmatch(r"\d+\.0", s) else s) or np.nan
-    out = pd.DataFrame({"style": df[i_style].map(code), "desc": df[i_style + 1].fillna("").astype(str).str.strip(),
+    # the description and location name sit in the blank-headed column next to the code, when the export has them
+    def beside(i, blank=""):
+        if i is not None and i + 1 < len(head) and not head[i + 1]:
+            return df[i + 1].fillna("").astype(str).str.strip()
+        return blank
+    out = pd.DataFrame({"style": df[i_style].map(code), "desc": beside(i_style),
                         "loc": pd.to_numeric(df[i_loc], errors="coerce") if i_loc is not None else 0,
-                        "locname": df[i_loc + 1].fillna("").astype(str).str.strip() if i_loc is not None else "National",
+                        "locname": beside(i_loc) if i_loc is not None else "National",
                         "q": df[i_q].fillna("No quintile").astype(str).str.strip(), "cg": pd.to_numeric(df[i_cg], errors="coerce")})
     for k, name in ASR_COLS:
         out[k] = pd.to_numeric(df[col(name)], errors="coerce").fillna(0.0)
@@ -225,7 +230,7 @@ OL_COLS = [("sk", "Sku Count"), ("sl", "Sku/Loc Count"), ("sk_ly", "SKU Count LY
            ("oos", "OOS Count"), ("oos_ly", "OOS Count LY"), ("su", "Sales Gross Un"), ("sohr", "SOH $"), ("sohu", "SOH Un"),
            ("sit", "SIT Un"), ("soo", "SOO Un"), ("soa", "SOA Un"), ("wac", "SOH WAC $"),
            ("r13", "13 Wk Avg Gross Sales Un / Sku Loc"), ("aged", "Aged SOH WAC $ (>=26Wks)")]
-OL_DIMS = ["Location ID", "Location DESC", "Class Group ID", "Supplier DESC", "Brand ID", "Quintile"]
+OL_DIMS = ["Location ID", "Location DESC", "Class Group ID", "Supplier DESC", "Brand ID", "Quintile"]  # Brand ID optional
 
 
 def read_oos_location(path, cgs):
@@ -241,12 +246,17 @@ def read_oos_location(path, cgs):
             if h.startswith(k):
                 return i
         raise KeyError(f"MYER OOS LOCATION: no '{name}' column")
+    def has(name):
+        try:
+            return col(name) is not None
+        except KeyError:
+            return False
     df = raw.iloc[1:]
     out = pd.DataFrame({"loc": pd.to_numeric(df[col("Location ID")], errors="coerce"),
                         "locname": df[col("Location DESC")].fillna("").astype(str).str.strip(),
                         "cg": pd.to_numeric(df[col("Class Group ID")], errors="coerce"),
                         "sup": df[col("Supplier DESC")].fillna("").astype(str).str.strip().replace("", "Unknown supplier"),
-                        "brand": df[col("Brand ID")].fillna("").astype(str).str.strip(),
+                        "brand": df[col("Brand ID")].fillna("").astype(str).str.strip() if has("Brand ID") else "",
                         "q": df[col("Quintile")].fillna("No quintile").astype(str).str.strip()})
     for k, name in OL_COLS:
         out[k] = pd.to_numeric(df[col(name)], errors="coerce").fillna(0.0) if (k != "aged" or norm(name) in head) else 0.0

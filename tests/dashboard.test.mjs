@@ -276,6 +276,14 @@ test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, a
   assert.ok(body.some(r => /%/.test(r[col("OOS %")])), "some styles carry an OOS rate");
   assert.ok(body.some(r => /%/.test(r[col("SOH units Var %")])), "stock variance");
   assert.ok(body.some(r => /%/.test(r[col("Online mix %")])), "online mix on the week");
+  // inbound units: in transit, on order, total and % of SOH
+  const ib = g.findIndex(([t]) => /Inbound/.test(t));
+  assert.ok(ib >= 0, "inbound group");
+  for (const x of ["In transit", "On order", "Total", "% of SOH"]) assert.ok(h.includes(x), x);
+  const it = col("In transit"), oo = col("On order"), tt = col("Total");
+  const ibn = v => +String(v).replace(/[,\s]/g, "") || 0;
+  assert.ok(body.every(r => ibn(r[tt]) === ibn(r[it]) + ibn(r[oo])), "total = in transit + on order");
+  assert.ok(body.some(r => ibn(r[tt]) > 0), "some inbound");
   assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
   // HTD: no online units in the style extract, so the online columns go blank
   await page.click('[data-per="htd"]'); await page.waitForTimeout(400);

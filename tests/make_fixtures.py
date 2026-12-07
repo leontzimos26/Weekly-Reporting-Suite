@@ -97,7 +97,7 @@ def location_info(cgs, sts):
 
 def style_info(cgs):
     header = ["Class Group", None, "Brand", "Supplier", None, "Clearance Cycle Label", "Style", None, "Product Type ID", "Primary Colour ID",
-              "Supplier Colour ID", "Replen-Quintile ID", "Replenishment Ind ID"] + MEAS + ["SOH $", "SOH $ Comp LY", "Aged <6Mth SOH $", "Aged >6Mth SOH WAC $", "# of Wks Ranged"]
+              "Supplier Colour ID", "Replen-Quintile ID", "Replenishment Ind ID"] + MEAS + ["SOH $", "SOH $ Comp LY", "Aged <6Mth SOH $", "Aged >6Mth SOH WAC $", "# of Wks Ranged", "SIT Un", "SOO Un"]
     rows, styles = [], []
     for k in range(400):
         cg = cgs[k % len(cgs)]
@@ -108,7 +108,7 @@ def style_info(cgs):
         rows.append([cg["id"], cg["desc"], R.choice(BRANDS), 4500000 + k % 25, f"SUPPLIER {k % 25:02d} PTY LTD",
                      R.choice(["No Clearance Cycle Label", "Orange", "Red"]), code, f"Style {k:03d} {R.choice(PTS)}", R.choice(PTS),
                      R.choice(["Black", "White", "Navy"]), R.choice(["Black", "Ivory", "Indigo"]), R.choice(QUINTILES + ["No Replen-Quintile"]),
-                     R.choice(["Replenishment", "No Replenishment IND"])] + [m[x] for x in MEAS] + [round(soh, 2), round(soh * 0.9, 2), round(soh * 0.7, 2), round(m["SOH WAC $"] * 0.2, 2), k % 26 + 1])
+                     R.choice(["Replenishment", "No Replenishment IND"])] + [m[x] for x in MEAS] + [round(soh, 2), round(soh * 0.9, 2), round(soh * 0.7, 2), round(m["SOH WAC $"] * 0.2, 2), k % 26 + 1, k % 7, (k * 3) % 40])
     return extract_frame(header, rows), styles
 
 

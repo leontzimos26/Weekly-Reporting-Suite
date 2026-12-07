@@ -140,6 +140,8 @@ def zigzag_planes(a):
     z = ((a << 1) ^ (a >> 31)).view("<u4")
     return z.view(np.uint8).reshape(-1, 4).T.copy()
 
+STYLE_INBOUND = [("sit", "SIT Un"), ("soo", "SOO Un")]  # optional columns of the style export
+
 
 def pack_styles(styles):
     """Style data as a JSON head (names, descriptions, lookups) plus every whole-number column as zigzag byte planes;
@@ -208,7 +210,7 @@ def upload_rules():
         "mfp": {"row": 2, "cols": [c for _, c, _ in MEASURES]},
         "aged": {"row": 2, "min": 17},
         "asr": {"row": 1, "prefix": 14, "cols": ["Style", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]},
-        "oos_loc": {"row": 1, "cols": ["Location ID", "Location DESC", "Class Group ID", "Supplier DESC", "Brand ID", "Quintile SHORT_DESC|Quintile",
+        "oos_loc": {"row": 1, "cols": ["Location ID", "Location DESC", "Class Group ID", "Supplier DESC", "Quintile SHORT_DESC|Quintile",
                                        "Sku/Loc Count", "Sku/Loc Count LY", "OOS Count", "OOS Count LY", "SOH Un", "SIT Un", "SOA Un"]},
         "promo": {"row": 1, "cols": ["Season", "Week", "OFFER name", "tpc_name", "business_name", "start_date", "end_date", "online"]},
         "cs": {"row": 1, "cols": ["Day", "Class Group", "Class Group Name", "Week", "Customer Spend $", "B&M", "Online Spend"], "ids": ["Class Group"]},
@@ -324,6 +326,9 @@ def build(args):
     # styles that sold, or hold stock (Top 100 can rank by SOH units, SOH cost or aged stock cost)
     keep = sty[["Sales Un", "Sales $", "Sales $ HTD", "2nd GP $", "2nd GP $ HTD", "Sales Un HTD",
                 "SOH Un", "SOH WAC $", "Aged >6Mth SOH WAC $"]].abs().sum(axis=1) > 0
+    for _, c in STYLE_INBOUND:  # stock still to arrive keeps a style too
+        if c in sty.columns:
+            keep |= pd.to_numeric(sty[c], errors="coerce").fillna(0).abs() > 0
     sty = sty[keep].reset_index(drop=True)
     sty["_code"] = style_codes(sty["Style"])
     sty = sty[sty["_code"] != ""].reset_index(drop=True)
@@ -353,20 +358,26 @@ def build(args):
     }
     for key, col, money in STYLE_METRICS:
         styles[key] = to_int32(sty[col], money).tolist()
+    # inbound units, when the export has them: stock in transit and stock on order
+    for key, col in STYLE_INBOUND:
+        if col in sty.columns:
+            styles[key] = to_int32(pd.to_numeric(sty[col], errors="coerce").fillna(0), False).tolist()
     # weeks ranged (Newness tab): "# of wks ranged", matched loosely on its letters; -1 = blank
     wr_col = next((c for c in sty.columns if re.sub(r"[^a-z]", "", str(c).lower()).endswith(("wksranged", "weeksranged"))), None)
     if wr_col is not None:
         styles["wr"] = pd.to_numeric(sty[wr_col], errors="coerce").fillna(-1).round().astype(int).tolist()
     # replenishment indicator: the replen quintile (A-Replen ... E-Replen), else Replenishment Ind; best band first
     # matched loosely on the heading's letters ("Replenishment Ind", "Replenishment Ind ID", "Replen Ind",
-    # "Replen-Quintile", "Replen-Quintile ID"); a trailing "ID" is dropped
+    # "Replen-Quintile", "Replen-Quintile ID"); a trailing "ID" is dropped.
+    # rq_over: a quintile per style row from elsewhere (the OOS style data), used in place of the style data's own
     norm = lambda c: re.sub(r"id$", "", re.sub(r"[^a-z]", "", str(c).lower()))
     q_col = next((c for c in sty.columns if norm(c).startswith("replen") and "quintile" in norm(c)), None)
     i_col = next((c for c in sty.columns if norm(c).startswith("replen") and norm(c).endswith(("ind", "indicator", "flag"))), None)
-    print(f"replenishment: indicator {'from ' + repr(i_col) if i_col else 'not found'}; quintile {'from ' + repr(q_col) if q_col else 'not found'}")
-    if q_col is not None or i_col is not None:
+    def set_replen(rq_over=None):
+        if q_col is None and i_col is None and rq_over is None:
+            return
         blank = pd.Series("", index=sty.index)
-        rq = (sty[q_col] if q_col is not None else blank).map(lambda v: clean_str(v, ""))
+        rq = rq_over if rq_over is not None else (sty[q_col] if q_col is not None else blank).map(lambda v: clean_str(v, ""))
         ri = (sty[i_col] if i_col is not None else blank).map(lambda v: clean_str(v, ""))
         # Replenishment / Y / Yes / True / 1 count as replenishment; "No Replenishment IND", N, blank don't
         is_rep = [bool(re.match(r"(?i)^(replen|r$|y$|yes$|true$|1$)", v)) for v in ri]
@@ -379,6 +390,8 @@ def build(args):
         # Replen Ind on its own: Replenishment first, then not (from the quintile when there's no indicator column)
         styles["ris"] = ["Replenishment", "Non-replen"]
         styles["ri"] = [0 if (r_ if i_col is not None else m is not None) else 1 for m, r_ in zip(qm, is_rep)]
+    print(f"replenishment: indicator {'from ' + repr(i_col) if i_col else 'not found'}; quintile {'from ' + repr(q_col) if q_col else 'not found'}")
+    set_replen()
 
     # ---- Top 10 images (optional; needs SERPAPI_KEY) ------------------------
     from images import find_images
@@ -473,6 +486,15 @@ def build(args):
         asr["lq"] = {"l": lq["loc"].map(l_ix).tolist(), "c": lq["ci"].astype(int).tolist(), "q": lq["qi"].tolist(), "p": lq["sp"].astype(int).tolist(),
                      **{k: (np.round(lq[k].to_numpy(), 1).tolist() if k in ("sohr", "f13") else lq[k].to_numpy().astype(int).tolist()) for k in keys}}
         print(f"asr: {len(asr['styles']['code']):,} styles, {len(asr['sq']['s']):,} style x quintile rows")
+        # each style's quintile from the OOS style data: the quintile it holds in the most store sku-locations
+        # (a style can sit in different quintiles by store), into the style data's replen quintile
+        qa = _a[_a["q"].str.fullmatch(r"(?i)[A-E].*")].assign(k=lambda d: d["style"].map(jk))
+        if len(qa):
+            qa = qa.groupby(["k", "q"])["skuloc"].sum().reset_index().sort_values(["k", "skuloc", "q"], ascending=[True, False, True])
+            q_of = qa.drop_duplicates("k").set_index("k")["q"]
+            sk_ = sty["_code"].map(jk)
+            set_replen(sk_.map(q_of).fillna("").astype(str))
+            print(f"style quintile from the OOS style data: {int(sk_.isin(q_of.index).sum()):,} of {len(sty):,} style rows")
 
     # ---- OOS by location (overview of the ASR tab: in stock vs LY by region, store, category, supplier) ----
     if args.oos_loc:
@@ -498,6 +520,11 @@ def build(args):
         ol["bx"] = [bl.get(b.lower(), -1) for b in ol["brands"]]
         del ol["sups"]
         asr["ol"] = ol
+    if asr is not None:  # an ASR export with location ids but no names: name them from the store index and this file
+        nm = {l["id"]: l["name"] for l in locs if l.get("name")}
+        if "ol" in asr:
+            nm.update({i: n for i, n in zip(asr["ol"]["lid"], asr["ol"]["lname"]) if n})
+        asr["locs"]["name"] = [n or nm.get(i) or f"Location {i}" for i, n in zip(asr["locs"]["id"], asr["locs"]["name"])]
         print(f"oos by location: {ol['n']:,} rows, {len(ol['lid'])} locations")
     if asr is not None:
         asr_gz = gzip.compress(json.dumps(asr, separators=(",", ":")).encode(), 9, mtime=0)

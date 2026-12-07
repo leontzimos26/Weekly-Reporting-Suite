@@ -2733,13 +2733,18 @@ const STYLE_COLS = [
   { grp: "Stock on hand", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
   { grp: "Stock on hand", id: "sohu_ly", label: "SOH units LY", f: r => S.sohu_ly ? r.a.sohu_ly : null, t: "int", ly: 1 },
   { grp: "Stock on hand", id: "sohu_vp", label: "SOH units Var %", f: r => S.sohu_ly ? varp(r.a.sohu, r.a.sohu_ly) : null, t: "pct" },
+  // inbound units from the style data (when the export has them): in transit + on order
+  { grp: "Inbound units", id: "sit", label: "In transit", f: r => S.sit ? r.a.sit : null, t: "int" },
+  { grp: "Inbound units", id: "soo", label: "On order", f: r => S.soo ? r.a.soo : null, t: "int" },
+  { grp: "Inbound units", id: "inb", label: "Total", f: r => S.sit || S.soo ? (r.a.sit || 0) + (r.a.soo || 0) : null, t: "int" },
+  { grp: "Inbound units", id: "inbp", label: "% of SOH", f: r => S.sit || S.soo ? div((r.a.sit || 0) + (r.a.soo || 0), r.a.sohu) : null, t: "pct" },
   { grp: "Aged stock > 6 mths", id: "aged", label: "SOH cost", f: r => S.aged ? r.a.aged : null, t: "$" },
   { grp: "Aged stock > 6 mths", id: "agedp", label: "% of SOH cost", f: r => S.aged ? div(r.a.aged, r.a.wac) : null, t: "pct" },
   // out of stock rate from the ASR extract: SKU-locations at zero ÷ ranged SKU-locations (all quintiles); blank when the style isn't on ASR
   { grp: "Replenishment (ASR)", id: "oosp", label: "OOS %", f: r => r.a.skuloc ? r.a.oos / r.a.skuloc : null, t: "pct", c: -1 },
   // current average prices of the stock on hand: cost (SOH cost / SOH units) and retail inc GST (SOH $ / SOH units x 1.1)
 ];
-const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","sohu_ly","aged","osu","su_ly","suhly","osd","oshd"];
+const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","sohu_ly","aged","osu","su_ly","suhly","osd","oshd","sit","soo"];
 const STYLE_WS = { wsu: "su", wsuh: "suh", wsohu: "sohu" }; // wholesale-only copies for sell-through
 const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","aged","osd","oshd"]);
 // OOS by style code from the ASR extract, built once
@@ -2868,7 +2873,7 @@ function filterApplies(f) {
   // the promotional file has no class groups, so the marketing calendar drops that one selection
   if (current && current.mk) return f.ent === "cg" && f.key !== "cg";
   // ASR: class group filters; with the OOS by location file, stores and brands too
-  if (current && current.asr) return f.ent === "cg" || (!!(ASR && ASR.ol) && (f.ent === "loc" || f.ent === "brand"));
+  if (current && current.asr) return f.ent === "cg" || (!!(ASR && ASR.ol) && (f.ent === "loc" || (f.ent === "brand" && ASR.ol.bx.some(x => x >= 0))));
   if (current && (current.mfp || current.id === "aged-health" || current.promo || current.cs)) return f.ent === "cg";
   if (current && (current.styles || current.newness)) return !(f.ent === "loc" || f.key === "ncv");
   return true;

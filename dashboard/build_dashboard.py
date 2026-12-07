@@ -262,7 +262,9 @@ def build(args):
     }
 
     # ---- styles (Top 100 page) -------------------------------------------
-    keep = sty[["Sales Un", "Sales $", "Sales $ HTD", "2nd GP $", "2nd GP $ HTD", "Sales Un HTD"]].abs().sum(axis=1) > 0
+    # styles that sold, or hold stock (Top 100 can rank by SOH units, SOH cost or aged stock cost)
+    keep = sty[["Sales Un", "Sales $", "Sales $ HTD", "2nd GP $", "2nd GP $ HTD", "Sales Un HTD",
+                "SOH Un", "SOH WAC $", "Aged >6Mth SOH WAC $"]].abs().sum(axis=1) > 0
     sty = sty[keep].reset_index(drop=True)
     sup = sorted(set(sty["Supplier"].map(clean_str)))
     s_ix = {v: i for i, v in enumerate(sup)}

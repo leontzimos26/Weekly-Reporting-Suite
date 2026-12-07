@@ -2441,7 +2441,8 @@ function asrOosBy() {
   }
   return asrOosMap;
 }
-const RANK_BY = [["s","Sales $"],["su","Sales units"],["gp","2nd GP $"]];
+const RANK_NOUN = { sohu: "stocked", wac: "stocked", aged: "aged" };
+const RANK_BY = [["s","Sales $"],["su","Sales units"],["gp","2nd GP $"],["sohu","SOH units"],["wac","SOH cost"],["aged","Aged stock cost"]];
 
 function topStyles(st) {
   const mc = masks.cg, mb = masks.brand, mp = masks.pt, mco = masks.colour;
@@ -2453,7 +2454,7 @@ function topStyles(st) {
     for (const k of STYLE_MET) if (S[k]) r.a[k] += STYLE_MONEY.has(k) ? S[k][i] / 100 : S[k][i];
     if (WS_CG[S.cg[i]]) for (const k in STYLE_WS) r.a[k] += S[STYLE_WS[k]][i];
   }
-  const rk = SK[per][st.rank];
+  const rk = SK[per][st.rank] || st.rank; // stock measures are point in time, the same in both periods
   // the search box narrows the styles before ranking, so it finds the top N of the matches, not matches in the top N
   const q = (st.q || "").trim().toLowerCase();
   const all = [...byStyle.values()].filter(r => r.a[rk] !== 0 && (!q || (r.desc + " " + r.style + " " + BRANDS[r.brand]).toLowerCase().includes(q)));
@@ -3286,7 +3287,7 @@ function renderTop10(page, st, main) {
       <label class="note" for="rankBy">Ranked by</label>
       <select id="rankBy">${RANK_BY.map(([k, l]) => `<option value="${k}" ${st.rank === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       <span class="spacer"></span>${perSeg()}${unitSeg()}${exportBtns()}
-      <span class="note">This year only, national. ${nf0.format(universe)} selling styles in this selection.</span></div>
+      <span class="note">This year only, national. ${nf0.format(universe)} ${RANK_NOUN[st.rank] || "selling"} styles in this selection.</span></div>
     ${rows.length ? `<div class="scards">${rows.map(card).join("")}</div>` : `<div class="empty">No styles match these filters.</div>`}
     <p class="note" style="padding:0 12px 12px">${Object.keys(S.imgs || {}).length ? "Pictures are the first Google Images result for Myer plus the style code and supplier colour, found when the data was built, so check they match. " : ""}"Find on Myer" searches myer.com.au for the style code.</p>
   </section>`;
@@ -3636,7 +3637,7 @@ function renderStyles(page, st, main) {
   lastTable = { cols: STYLE_COLS, first: "Rank", rows: shown.map(r => [r.rank, ...STYLE_COLS.map(c => c.f(r))]), total: ["Top " + rows.length, ...STYLE_COLS.map(c => c.id === "style" ? "" : c.t === "txt" || c.t === "sw" ? "" : c.f(total))] };
   const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
   main.innerHTML = `<section class="kpis" aria-label="Top styles totals">${[
-      tile(`Top ${rows.length} sales $`, fmtBig(sg(total, "s"), "$"), `of ${nf0.format(universe)} selling styles${q ? ` matching "${esc(q)}"` : ""}`),
+      tile(`Top ${rows.length} sales $`, fmtBig(sg(total, "s"), "$"), `of ${nf0.format(universe)} ${RANK_NOUN[st.rank] || "selling"} styles${q ? ` matching "${esc(q)}"` : ""}`),
       tile("Sales units", fmtBig(sg(total, "su")), `ST ${fmt(div(sg(total, "wsu"), sg(total, "wsu") + t.wsohu), "pct")}`),
       tile("Markdown %", fmt(div(sg(total, "md"), sg(total, "s")), "pct"), "of sales"),
       tile("2nd GP $", fmtBig(sg(total, "gp"), "$"), `GP ${fmt(div(sg(total, "gp"), sg(total, "s")), "pct")}`),
@@ -3759,7 +3760,7 @@ async function boot() {
     FACT_B64 = STYLE_B64 = MFP_B64 = ASR_B64 = CS_B64 = ""; // free the packed copies
     const pl = periodLabel();
     if (pl) { $("#period").textContent = pl; $("#period").hidden = false; }
-    $("#sub").textContent = `Data built ${new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · ${nf0.format(n)} location rows · ${nf0.format(S.n)} selling styles`;
+    $("#sub").textContent = `Data built ${new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · ${nf0.format(n)} location rows · ${nf0.format(S.n)} styles`;
     rebuildMasks(); renderPage();
   } catch (err) {
     $("#main").innerHTML = `<div class="empty">The data could not be loaded (${esc(err.message)}). Open this file in a current version of Chrome, Edge, Safari or Firefox.</div>`;

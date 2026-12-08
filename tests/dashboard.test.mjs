@@ -1027,9 +1027,11 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   assert.doesNotMatch(ov, /NaN|undefined|Infinity/);
   // style info: forecast styles that are No NCV only, by style / brand / product type, with totals that agree
   await page.click('[data-asrv="styles"]'); await page.waitForFunction(() => !document.querySelector("#main .loading")); await page.waitForTimeout(500);
-  assert.deepEqual(await page.$$eval("[data-asrby]", b => b.map(x => x.textContent)), ["Brand", "Style", "Product type"]);
+  assert.deepEqual(await page.$$eval("[data-asrby]", b => b.map(x => x.textContent)), ["Brand", "Style", "Product type", "Supplier"]);
+  assert.deepEqual(await page.$$eval("[data-asrsub]", b => b.map(x => x.textContent)), ["Brand", "Product type", "Supplier"]);
   const heads = await page.$$eval("table.asri thead tr.c th", t => t.map(x => x.textContent.replace(" ($000)", "")));
-  assert.deepEqual(heads.slice(5), ["Sales $", "Sales units", "Online sales $", "Sales $ vs LY %", "Units", "Units LY", "Units var %", "Sales $", "Sales $ LY", "Sales $ var %",
+  assert.deepEqual(heads.slice(1, 6), ["Description", "Brand", "Product type", "Supplier", "Quintile"]);
+  assert.deepEqual(heads.slice(6), ["Sales $", "Sales units", "Online sales $", "Sales $ vs LY %", "Units", "Units LY", "Units var %", "Sales $", "Sales $ LY", "Sales $ var %",
     "SOH units", "SOH cost", "Inbound units", "Avg / wk, last 13 wks", "Fcst / wk, next 13 wks", "Weeks cover (fcst)", "Fwd cover incl inbound", "OOS %"]);
   const n = await page.$eval("#main", m => +m.innerText.match(/([\d,]+) styles/)[1].replace(/,/g, ""));
   assert.ok(n > 5 && n < 150, "only forecast, No NCV styles: " + n);
@@ -1037,10 +1039,10 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   const listed = await page.$$eval("table.asri tbody tr:not(.total)", t => t.filter(x => x.cells.length > 1).map(x => x.cells[0].textContent.trim()));
   const totOf = async () => page.$$eval("table.asri tbody tr.total td", t => t.map(x => x.textContent.trim()));
   const tStyle = await totOf();
-  for (const by of ["brand", "pt"]) {
+  for (const by of ["brand", "pt", "sup"]) {
     await page.click(`[data-asrby="${by}"]`); await page.waitForTimeout(500);
     const h = await page.$$eval("table.asri thead tr.c th", t => t.map(x => x.textContent));
-    assert.equal(h[0], by === "brand" ? "Brand" : "Product type");
+    assert.equal(h[0], { brand: "Brand", pt: "Product type", sup: "Supplier" }[by]);
     const tt = await totOf();
     assert.equal(tt[tt.length - 18], tStyle[tStyle.length - 18], "sales $ total agrees by " + by);
     assert.equal(tt[tt.length - 4], tStyle[tStyle.length - 4], "forecast total agrees by " + by);
@@ -1048,6 +1050,32 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   }
   await page.click('[data-asrby="style"]'); await page.waitForTimeout(400);
   assert.ok(listed.length > 3);
+  // subtotals: any mix of brand, product type and supplier; each level's subtotals add up to the total
+  const salesCol = async () => (await page.$$eval("table.asri thead tr.c th", t => t.map(x => x.textContent))).findIndex(x => /^Sales \$/.test(x));
+  const num = v => +String(v).replace(/[^\d.-]/g, "") || 0;
+  for (const subs of [["brand"], ["pt", "sup"], ["brand", "pt", "sup"]]) {
+    for (const k of subs) await page.click(`[data-asrsub="${k}"]`);
+    await page.waitForTimeout(500);
+    for (let i = 0; i < 50 && await page.$("#moreRows"); i++) { await page.click("#moreRows"); await page.waitForTimeout(100); }
+    const ci = await salesCol();
+    const r = await page.$$eval("table.asri tbody tr", (t, ci) => t.map(x => ({ cls: x.className, v: x.cells[ci] ? x.cells[ci].textContent : "" })), ci);
+    const tot = num(r.find(x => /total/.test(x.cls)).v), top = r.filter(x => /asub/.test(x.cls) && /\bd0\b/.test(x.cls));
+    assert.ok(top.length > 1, subs.join("+") + " subtotal rows");
+    assert.ok(Math.abs(top.reduce((a, x) => a + num(x.v), 0) - tot) <= top.length, subs.join("+") + ": subtotals add to the total " + tot + " vs " + top.map(x => x.v).join(","));
+    if (subs.length > 1) assert.ok(r.some(x => /asub/.test(x.cls) && /\bd1\b/.test(x.cls)), "nested level");
+    if (subs.length === 3) {
+      const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+      const buf = readFileSync(await d.path()); assert.ok(isXlsx(buf));
+      assert.ok(buf.includes(Buffer.from(" total")), "subtotal rows in the export");
+    }
+    for (const k of subs) await page.click(`[data-asrsub="${k}"]`);
+    await page.waitForTimeout(300);
+  }
+  // subtotals in a grouped view: product types under brands
+  await page.click('[data-asrby="pt"]'); await page.click('[data-asrsub="brand"]'); await page.waitForTimeout(500);
+  assert.ok((await page.$$("table.asri tr.asub")).length > 1);
+  assert.equal(await page.$eval('[data-asrsub="pt"]', b => b.disabled), true, "the view's own dim can't subtotal");
+  await page.click('[data-asrsub="brand"]'); await page.click('[data-asrby="style"]'); await page.waitForTimeout(400);
   await page.fill("#asrSq", "Style 1"); await page.waitForTimeout(700);
   assert.ok((await page.$$eval("table.asri tbody tr:not(.total)", t => t.filter(x => x.cells.length > 1).map(x => x.cells[1].textContent))).every(x => /Style 1/.test(x)));
   await page.fill("#asrSq", ""); await page.waitForTimeout(700);

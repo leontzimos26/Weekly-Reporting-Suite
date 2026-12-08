@@ -43,7 +43,7 @@ test("every tab renders without errors or broken numbers", async () => {
 test("table views and toggles", async () => {
   await page.click('#tabs a[href="#merchandise"]');
   await page.click('[data-brands="1"]'); await page.waitForTimeout(300);
-  assert.match(await mainText(), /Brand [A-L]/, "brands listed under class groups");
+  assert.match(await mainText(), /Alpha|Bravo|Charlie|Delta|Echo|Golf/, "brands listed under class groups");
   // a class group with only one brand doesn't list it: every run of brand rows has at least two
   const runs = await page.$$eval("#main tbody tr", trs => { const out = []; let n = 0; for (const tr of trs) { if (tr.classList.contains("brand")) n++; else { if (n) out.push(n); n = 0; } } if (n) out.push(n); return out; });
   assert.ok(runs.length && runs.every(n => n > 1), runs.join(","));
@@ -741,7 +741,7 @@ test("split build: style data loads from its own file when a style tab opens, pl
       const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
       await p.goto(`${base}/${dir}/`);
       if (dir === "split-locked") {
-        assert.ok(!readFileSync(`${OUT}/${dir}/styles.bin`).includes(Buffer.from("Brand A")), "style file is encrypted");
+        assert.ok(!readFileSync(`${OUT}/${dir}/styles.bin`).includes(Buffer.from("Foxtrot")), "style file is encrypted");
         await p.fill("#gpw", PASSWORD); await p.click("#gate button");
       }
       await p.waitForSelector("#tabs a", { timeout: 60000 }); await p.waitForTimeout(500);
@@ -815,7 +815,7 @@ test("password gate and Data refresh tab", async () => {
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/locked.html`);
   const html = readFileSync(`${OUT}/locked.html`, "utf8");
-  assert.ok(!html.includes("Brand A"), "data must not be readable in the encrypted file");
+  assert.ok(!html.includes("Foxtrot"), "data must not be readable in the encrypted file");
   await p.fill("#gpw", "wrong"); await p.click("#gate button");
   await p.waitForSelector("#gerr:has-text(\"isn't right\")");
   await p.fill("#gpw", PASSWORD); await p.click("#gate button");
@@ -1089,6 +1089,24 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   assert.ok((await page.$$eval("table.asri tbody tr:not(.total)", t => t.filter(x => x.cells.length > 1).map(x => x.cells[1].textContent))).every(x => /Style 1/.test(x)));
   await page.fill("#asrSq", ""); await page.waitForTimeout(700);
   assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
+  // brands sharing a first word in a class group merge (Calvin Klein Jeans / Women into Calvin Klein); The ... never merge
+  const brandCol = async () => (await page.$$eval("table.asri thead tr.c th", t => t.map(x => x.textContent))).indexOf("Brand");
+  const bc = await brandCol();
+  const shown = await page.$$eval("table.asri tbody tr:not(.total)", (t, bc) => t.filter(x => x.cells.length > bc).map(x => x.cells[bc].textContent), bc);
+  assert.ok(shown.includes("Calvin Klein"), "merged brand shown");
+  assert.ok(!shown.some(b => /Calvin Klein (Jeans|Women)/.test(b)), "Calvin Klein Jeans / Women merged");
+  assert.ok(shown.includes("The Grinch") || shown.includes("The Lion King"), "brands sharing only 'The' stay apart");
+  assert.match(await mainText(), /merged here/);
+  const tStyleM = await totOf();
+  await page.click('[data-asrby="brand"]'); await page.waitForTimeout(500);
+  const bnames = await page.$$eval("table.asri tbody tr:not(.total) td.first", t => t.map(x => x.textContent.trim()));
+  assert.ok(bnames.includes("Calvin Klein") && !bnames.some(b => /Calvin Klein (Jeans|Women)/.test(b)), "brand view merged: " + bnames);
+  const tBrandM = await totOf(); assert.equal(tBrandM[tBrandM.length - 18], tStyleM[tStyleM.length - 18], "merged brand total agrees");
+  await page.click('[data-asrby="style"]'); await page.waitForTimeout(400);
+  await page.fill("#asrSq", "calvin klein jeans"); await page.waitForTimeout(700);
+  const found = await page.$$eval("table.asri tbody tr:not(.total)", (t, bc) => t.filter(x => x.cells.length > bc).map(x => x.cells[bc].textContent), bc);
+  assert.ok(found.length && found.every(b => b === "Calvin Klein"), "search finds the original brand name");
+  await page.fill("#asrSq", ""); await page.waitForTimeout(700);
   // alerts
   await page.click('[data-asrv="alerts"]'); await page.waitForTimeout(500);
   const al = await mainText();

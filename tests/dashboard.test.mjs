@@ -919,11 +919,13 @@ for c in ws[3]:
     if c.value == "Sales $": c.value = "Sales $ "
 wb.save(out + "/bad-location.xlsx")
 wb = openpyxl.load_workbook(src + "/STYLE INFO.xlsx"); ws = wb.active; ws.delete_rows(1, 2); wb.save(out + "/bad-style.xlsx")
+wb = openpyxl.load_workbook(src + "/Customer Spend Report.xlsx"); ws = wb.active; ws.delete_cols(7); ws.delete_rows(50, ws.max_row); wb.save(out + "/cs-no-brand.xlsx")
 `, `${OUT}/fixtures`, OUT]);
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   const html = readFileSync(`${OUT}/locked.html`, "utf8");
   const F = { location: { name: "LOCATION INFO.xlsx", weekly: true }, style: { name: "STYLE INFO.xlsx", weekly: true },
-    class_index: { name: "Class Group Index.xlsx", weekly: false }, store_index: { name: "Store Index.xlsx", weekly: false } };
+    class_index: { name: "Class Group Index.xlsx", weekly: false }, store_index: { name: "Store Index.xlsx", weekly: false },
+    cs: { name: "Customer Spend Report.xlsx", weekly: true } };
   await p.route("https://dash.test/**", r => {
     const u = new URL(r.request().url());
     if (u.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });
@@ -959,6 +961,14 @@ wb = openpyxl.load_workbook(src + "/STYLE INFO.xlsx"); ws = wb.active; ws.delete
   // an index file is read by position and its IDs are compared with the live mapping
   await p.setInputFiles('[data-rfin="class_index"]', `${OUT}/fixtures/Class Group Index.xlsx`); await settle();
   assert.match(await card("class_index"), /\d+ columns|mapped now/);
+  // Customer Spend Report in the cube layout: Parent Brand after Weekday; without it, only a warning
+  await p.setInputFiles('[data-rfin="cs"]', `${OUT}/fixtures/Customer Spend Report.xlsx`); await settle();
+  txt = await card("cs");
+  assert.match(txt, /All 6 headings found/); assert.match(txt, /"Parent Brand" found\./);
+  await p.setInputFiles('[data-rfin="cs"]', `${OUT}/cs-no-brand.xlsx`); await settle();
+  assert.match(await card("cs"), /No "Parent Brand" column \(expected right after Weekday\)/);
+  assert.equal(await p.$eval("#rfGo", b => b.disabled), false, "a missing Parent Brand doesn't block");
+  await p.setInputFiles('[data-rfin="cs"]', `${OUT}/fixtures/Customer Spend Report.xlsx`); await settle();
   assert.deepEqual(errs, []);
   await p.close();
 });

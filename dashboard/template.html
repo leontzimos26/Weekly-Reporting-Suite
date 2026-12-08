@@ -1578,7 +1578,7 @@ function renderCsMerch(page, st, main) {
   const wkSel = `<label class="note" for="csWk">Week</label><select id="csWk" aria-label="Week"><option value="0"${csMwk ? "" : " selected"}>${csCamp < 0 ? "Season to date" : "Every week"}</option>${Array.from({ length: nWk }, (_, i) => nWk - i).map(w => `<option value="${w}"${w === csMwk ? " selected" : ""}>${esc(wkLab(w))}${w === nWk && CSD.last < CSD.s0 + w * 7 - 1 ? " (to date)" : ""}</option>`).join("")}</select>`;
   const opt = PR ? `<label class="note" for="csCamp">Event</label><select id="csCamp" aria-label="Promotional campaign"><option value="-1"${csCamp < 0 ? " selected" : ""}>None: every day</option>${camps.map(ci => `<option value="${ci}"${ci === csCamp ? " selected" : ""}>${esc(PR.camps[ci])}</option>`).join("")}</select>`
     + (evs.length ? `<select id="csEv" aria-label="Event within the campaign"><option value=""${csEv ? "" : " selected"}>All events</option>${evs.map(n => `<option value="${esc(n)}"${n === csEv ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "") : "";
-  const lvSeg = `<span class="seg" role="group" aria-label="Merchandise levels">${CS_LV.map(([k, l]) => `<button data-cslv="${k}" aria-pressed="${csLv.has(k) && (k !== "brand" || hasBrand)}"${k === "brand" && !hasBrand ? ' disabled title="The Customer Spend Report has no Brand column"' : ""}>${l}</button>`).join("")}</span>`;
+  const lvSeg = `<span class="seg" role="group" aria-label="Merchandise levels">${CS_LV.map(([k, l]) => `<button data-cslv="${k}" aria-pressed="${csLv.has(k) && (k !== "brand" || hasBrand)}"${k === "brand" && !hasBrand ? ' disabled title="The Customer Spend Report has no Parent Brand column"' : ""}>${l}</button>`).join("")}</span>`;
   // brands merged within a class group, for the note (hover for the list)
   const merged = hasBrand && levels.includes("brand") ? (() => { const { src } = csIndex(), cgIn = new Set(leaves.map(r => r.c)), out = new Set();
     for (const x of brandMerge(src).list) if (cgIn.has(x.cg)) for (const f of x.from) out.add(f + " → " + x.name); return [...out].sort(); })() : [];
@@ -1592,7 +1592,7 @@ function renderCsMerch(page, st, main) {
     <div class="tscroll"><table class="t">${headerHtml(cols, first, { sort: "", dir: -1 })}<tbody>
       <tr class="total"><td class="first">${esc(tl)}</td>${cellsHtml(cols, total)}</tr>${firstBatch(rows, rowHtml, cols.length + 1)}
     </tbody></table>${ty.length ? levels.length ? "" : `<div class="empty">Turn on a merchandise level to break the total down.</div>` : `<div class="empty">No days for this ${csCamp >= 0 ? (csEv ? "event" : "campaign") : "week"} up to ${esc(csDay(CSD.last) + " " + csDate(CSD.last))}.</div>`}</div>
-    <p class="note" style="padding:8px 12px 12px">Customer Spend Report, as at ${esc(csDay(CSD.last))} ${esc(csDate(CSD.last))} ${csYear(CSD.last)}, summed over the days picked: the season to date or one week (Sunday to Saturday), or a campaign or one of its events${PR ? " (its days lined up with LY's run as in the Week / Event view; LY-only and incremental days count too)" : ""}. LY is the same retail week and weekday of the season before. Turn levels on or off in any mix: they nest TPC, merchandise mix, category, class group, brand, and each level on subtotals the ones inside it. ${hasBrand ? "A class group with one brand in the period shows as the class group; spend with no brand under a class group with several is Other (no brand)." : "The Customer Spend Report in this build has no Brand column, so the brand level is off: add Brand to the report to break class groups down by brand."}${mergeNote} The class group filters apply.</p>
+    <p class="note" style="padding:8px 12px 12px">Customer Spend Report, as at ${esc(csDay(CSD.last))} ${esc(csDate(CSD.last))} ${csYear(CSD.last)}, summed over the days picked: the season to date or one week (Sunday to Saturday), or a campaign or one of its events${PR ? " (its days lined up with LY's run as in the Week / Event view; LY-only and incremental days count too)" : ""}. LY is the same retail week and weekday of the season before. Turn levels on or off in any mix: they nest TPC, merchandise mix, category, class group, brand, and each level on subtotals the ones inside it. ${hasBrand ? "A class group with one brand in the period shows as the class group; spend with no brand under a class group with several is Other (no brand)." : "The Customer Spend Report in this build has no Parent Brand column, so the brand level is off: add Parent Brand (after Weekday) to the export to break class groups down by brand."}${mergeNote} The class group filters apply.</p>
   </section>`;
   $$("[data-cslv]").forEach(b => b.onclick = () => { const k = b.dataset.cslv; csLv.has(k) ? csLv.delete(k) : csLv.add(k); renderPage(); });
   const sw = $("#csWk"); if (sw) sw.onchange = () => { csMwk = +sw.value; renderPage(); };
@@ -2293,7 +2293,7 @@ const RF_TEMPLATES = {
     "terms_and_conditions", "three_pl_availability", "ndc_availability", "is_locked", "marketing_medium", "promo_id", "comp_id", "promo_load_by_date", "promo_loaded_by_user", "promo_approved_by_user", "submitted_by_user",
     "submitted_by_role", "user_comments", "pricing_comments", "created_by", "created_at", "modified_by", "modified_at", "perc_est_sales_mix_offer_to_event", "perc_est_gp_mix_offer_to_event"] },
 };
-RF_TEMPLATES.cs = { sheet: "Data CUBE DNCG_Brand_ProdType_", rows: [], head: ["Day", "Class Group", "Class Group Name", "Brand", "Half Year", "Week", "Weekday", "Sales $", "1st GP $", "Sales Un", "Customer Spend $", "B&M", "Online Spend"] };
+RF_TEMPLATES.cs = { sheet: "Data CUBE DNCG_Brand_ProdType_", rows: [], head: ["Day", "Class Group", "", "Half Year", "Week", "Weekday", "Parent Brand", "Sales $", "1st GP $", "Sales Un", "Customer Spend $", "Customer Spend $ POS", "Customer Spend $ ORDERS"] };
 function rfTemplate(id, name) {
   const T = RF_TEMPLATES[id]; if (!T) return;
   const cell = (v, r) => v === "" ? null : { v, t: "txt", r };
@@ -2448,6 +2448,12 @@ async function rfCheckFile(id, file) {
         if (gone.length) fail(`Missing heading${gone.length > 1 ? "s" : ""} on row ${hr}: ${gone.map(h => h.split("|").join(" or ")).join(", ")}.`);
       }
     } else ok(`All ${rule.cols.length} headings found.`);
+  }
+  // optional headings: the build runs without them, but a feature waits on them ([heading, expected after, what it's for])
+  for (const [h, after, why] of rule.opt || []) {
+    const i = head.indexOf(h), a = after ? head.indexOf(after) : -1;
+    if (i < 0) warn(`No "${h}" column${after ? ` (expected right after ${after})` : ""}: ${why}`);
+    else ok(`"${h}" found${after && a >= 0 && i !== a + 1 ? ` (expected right after ${after}; it's read by name, so this is fine)` : ""}.`);
   }
   if (rule.min) { const n = Math.max(head.length, ...top.map(r => (r || []).length)); if (n < rule.min) fail(`Only ${n} columns; the build reads the first ${rule.min} by position.`); else if (!rule.cols) ok(`${n} columns.`); }
   if (!dataRows && !res.rows) fail(`No data under the headings on row ${hr}.`);

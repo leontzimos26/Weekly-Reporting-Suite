@@ -200,7 +200,8 @@ def data_uri(path):
 def upload_rules():
     """What each upload must contain, for the Data refresh page to check a file before the rebuild starts.
     row = the heading row (1-based); cols = headings read by name ("A|B" = either); min = columns read by position;
-    prefix = headings matched on their first N letters and digits (the ASR reader); sheet = a sheet read by name."""
+    prefix = headings matched on their first N letters and digits (the ASR reader); sheet = a sheet read by name;
+    opt = optional headings [heading, expected after, what waits on it]: missing ones only warn."""
     from mfp import MEASURES, ASR_COLS
     return {
         "location": {"row": 3, "cols": ["Location ID", "Location DESC", "Class Group ID", "Class Group DESC", "Brand ID",
@@ -212,7 +213,8 @@ def upload_rules():
         "asr": {"row": 1, "prefix": 14, "cols": ["Style", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]},
         "oos_loc": {"row": 1, "cols": ["Class Group ID", "Supplier DESC", "Quintile SHORT_DESC|Quintile"]},
         "promo": {"row": 1, "cols": ["Season", "Week", "OFFER name", "tpc_name", "business_name", "start_date", "end_date", "online"]},
-        "cs": {"row": 1, "cols": ["Day", "Class Group", "Class Group Name", "Week", "Customer Spend $", "B&M", "Online Spend"], "ids": ["Class Group"]},
+        "cs": {"row": 1, "cols": ["Day", "Class Group", "Week", "Customer Spend $", "Customer Spend $ POS|B&M", "Customer Spend $ ORDERS|Online Spend"], "ids": ["Class Group"],
+               "opt": [["Parent Brand", "Weekday", "the Consumer Spend Merchandise view's Brand level stays off until the export has it."]]},
         "class_index": {"row": 1, "min": 9, "ids": 0},
         "store_index": {"row": 1, "min": 10, "ids": 0},
         "mfp_index": {"row": 2, "min": 5, "sheet": "Sheet1"},

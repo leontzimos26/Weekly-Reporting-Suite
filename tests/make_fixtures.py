@@ -261,12 +261,14 @@ def promo():
 
 
 def customer_spend(cgs):
-    """Customer Spend Report: day x class group x brand. Day is text (dd/mm/yyyy), as in the extract. LY season (SH26)
-    in full; TY (SH27) to the Saturday of week 18. Some class groups are one brand (only the class group shows);
-    one has Calvin Klein, Calvin Klein Jeans and Calvin Klein Women (merged under Calvin Klein)."""
-    cols = ["Day", "Class Group", "Class Group Name", "Brand", "Half Year", "Week", "Weekday", "Sales $", "1st GP $", "Sales Un",
-            "Customer Spend $", "B&M", "Online Spend"]
-    cg_brands = {c["id"]: ([BRANDS[0]] if j % 3 == 0 else ["Calvin Klein", "Calvin Klein Jeans", "Calvin Klein Women", "Alpha"] if j == 1
+    """Customer Spend Report, laid out as the "Consumer Spend for Dashboard" cube export: day x class group x parent
+    brand, the class group name in an unheaded column, Day as text ("Sun 27/07/25"), B&M and online as Customer Spend $
+    POS and ORDERS. LY season (SH26) in full; TY (SH27) to the Saturday of week 18. Some class groups are one brand
+    (plus Off Range Keycode: only the class group shows); one has Calvin Klein, Calvin Klein Jeans and Calvin Klein
+    Women (merged under Calvin Klein)."""
+    cols = ["Day", "Class Group", "", "Half Year", "Week", "Weekday", "Parent Brand", "Sales $", "1st GP $", "Sales Un",
+            "Customer Spend $", "Customer Spend $ POS", "Customer Spend $ ORDERS"]
+    cg_brands = {c["id"]: ([BRANDS[0], "Off Range Keycode"] if j % 3 == 0 else ["Calvin Klein", "Calvin Klein Jeans", "Calvin Klein Women", "Alpha"] if j == 1
                            else [BRANDS[(j + k) % len(BRANDS)] for k in range(2 + j % 2)]) for j, c in enumerate(cgs[:12])}
     rows, rc = [], random.Random(7)
     for season, start, n in (("SH26", dt.date(2025, 7, 27), 182), ("SH27", dt.date(2026, 7, 26), 126)):
@@ -277,7 +279,7 @@ def customer_spend(cgs):
                 for bi, br in enumerate(bs):
                     bm = round(rc.uniform(500, 20000) * (1.3 if day.weekday() in (4, 5) else 1) / len(bs) * (1.6 if bi == 0 else 1), 2)
                     on = round(rc.uniform(0, 6000) / len(bs), 2)
-                    rows.append([day.strftime("%d/%m/%Y"), c["id"], c["desc"], br, season, f"Wk{k // 7 + 1:02d}", day.strftime("%a"),
+                    rows.append([day.strftime("%a %d/%m/%y"), c["id"], c["desc"], season, f"Wk{k // 7 + 1:02d}", day.strftime("%a"), br,
                                  round((bm + on) / 1.25, 2), round((bm + on) / 2.5, 2), rc.randint(1, 300), bm + on, bm, on])
     return pd.DataFrame(rows, columns=cols)
 

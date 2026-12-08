@@ -1028,7 +1028,7 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   // style info: forecast styles that are No NCV only, by style / brand / product type, with totals that agree
   await page.click('[data-asrv="styles"]'); await page.waitForFunction(() => !document.querySelector("#main .loading")); await page.waitForTimeout(500);
   assert.deepEqual(await page.$$eval("[data-asrby]", b => b.map(x => x.textContent)), ["Brand", "Style", "Product type", "Supplier"]);
-  assert.deepEqual(await page.$$eval("[data-asrsub]", b => b.map(x => x.textContent)), ["Brand", "Product type", "Supplier"]);
+  assert.deepEqual(await page.$$eval("[data-asrsub]", b => b.map(x => x.textContent)), ["Supplier", "Brand", "Product type"]);
   const heads = await page.$$eval("table.asri thead tr.c th", t => t.map(x => x.textContent.replace(" ($000)", "")));
   assert.deepEqual(heads.slice(1, 6), ["Description", "Brand", "Product type", "Supplier", "Quintile"]);
   assert.deepEqual(heads.slice(6), ["Sales $", "Sales units", "Online sales $", "Sales $ vs LY %", "Units", "Units LY", "Units var %", "Sales $", "Sales $ LY", "Sales $ var %",
@@ -1064,6 +1064,15 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
     assert.ok(Math.abs(top.reduce((a, x) => a + num(x.v), 0) - tot) <= top.length, subs.join("+") + ": subtotals add to the total " + tot + " vs " + top.map(x => x.v).join(","));
     if (subs.length > 1) assert.ok(r.some(x => /asub/.test(x.cls) && /\bd1\b/.test(x.cls)), "nested level");
     if (subs.length === 3) {
+      // nested supplier > brand > product type: the first rows are one of each level
+      assert.deepEqual(r.slice(1, 4).map(x => (x.cls.match(/\bd(\d)\b/) || [])[1]), ["0", "1", "2"]);
+      // hide the styles: only subtotal rows (and the total) remain
+      await page.click('[data-asrleaf="0"]'); await page.waitForTimeout(400);
+      const hid = await page.$$eval("table.asri tbody tr", t => t.map(x => x.className));
+      assert.ok(hid.length > 3 && hid.every(c => /total|asub|more/.test(c)), "styles hidden");
+      const ci2 = await salesCol();
+      assert.equal(num(await page.$eval("table.asri tbody tr.total", (t, ci) => t.cells[ci].textContent, ci2)), tot, "total unchanged with the styles hidden");
+      await page.click('[data-asrleaf="1"]'); await page.waitForTimeout(400);
       const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
       const buf = readFileSync(await d.path()); assert.ok(isXlsx(buf));
       assert.ok(buf.includes(Buffer.from(" total")), "subtotal rows in the export");

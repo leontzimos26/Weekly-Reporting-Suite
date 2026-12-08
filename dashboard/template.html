@@ -1840,11 +1840,11 @@ function olTpcStack(qs) {
     ${tpcs.length ? `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Share of last 13 weeks units by quintile for each TPC">${bars}</svg>` : `<p class="note">No sales for this selection.</p>`}</figure>`;
 }
 // ---------- Style info: every style (colour) in the style data, with its ASR figures ----------
-let asrSort = "s", asrSq = "", asrBy = "style", asrSubs = new Set();
+let asrSort = "s", asrSq = "", asrBy = "style", asrSubs = new Set(), asrLeaves = true;
 const ASR_SORTS = [["s", "Sales $"], ["sh", "STD $"], ["cov", "Weeks cover"], ["sohu", "SOH units"]];
 const ASR_BY = [["brand", "Brand"], ["style", "Style"], ["pt", "Product type"], ["sup", "Supplier"]];
-// subtotal levels, outermost first; any mix of them can be on
-const ASR_SUBS = [["brand", "Brand"], ["pt", "Product type"], ["sup", "Supplier"]];
+// subtotal levels, outermost first (supplier, then brand, then product type); any mix of them can be on
+const ASR_SUBS = [["sup", "Supplier"], ["brand", "Brand"], ["pt", "Product type"]];
 const ASR_DIM = { brand: "Brand", pt: "Product type", sup: "Supplier" };
 // style (colour) units whose every row in the style data is No NCV (no clearance cycle), worked out once per style data
 let asrNoNcv = null;
@@ -1886,10 +1886,10 @@ function asrInfoGroup(rows, by, levels = []) {
   return [...m.values()];
 }
 // rows nested under subtotal rows, one level per subtotal dim (outermost first); each level sorted by key, biggest first
-function asrInfoNest(rows, levels, key) {
+function asrInfoNest(rows, levels, key, leaves = true) {
   const out = [], zero = () => Object.fromEntries(ASR_SI_K.map(x => [x, 0]));
   const walk = (rs, d) => {
-    if (d === levels.length) { rs.sort((a, b) => key(b) - key(a) || b.a.s - a.a.s); rs.forEach(r => out.push({ ...r, depth: d })); return; }
+    if (d === levels.length) { if (!leaves && d) return; rs.sort((a, b) => key(b) - key(a) || b.a.s - a.a.s); rs.forEach(r => out.push({ ...r, depth: d })); return; }
     const m = new Map();
     for (const r of rs) { const k = r[levels[d]]; let g = m.get(k); if (!g) m.set(k, g = { sub: true, dim: levels[d], code: k, depth: d, n: 0, a: zero(), kids: [] });
       g.n += r.n || 1; for (const x of ASR_SI_K) g.a[x] += r.a[x]; g.kids.push(r); }
@@ -1918,7 +1918,7 @@ const ASR_ICOLS = by => [
 ];
 function asrInfoTable(rows, by, max = 1200, nLevels = 0) {
   const cols = ASR_ICOLS(by), tot = { a: Object.fromEntries(ASR_SI_K.map(x => [x, 0])), n: 0 };
-  for (const r of rows) { if (r.sub) continue; tot.n += r.n || 1; for (const x of ASR_SI_K) tot.a[x] += r.a[x]; }
+  for (const r of rows) { if (r.depth) continue; tot.n += r.n || 1; for (const x of ASR_SI_K) tot.a[x] += r.a[x]; } // top level: outer subtotals, or the rows when none
   const td = (c, r, isTot) => { if (isTot && c.t === "txt") return "<td></td>"; const v = c.f(r);
     if (c.t === "txt") return `<td class="txt" title="${esc(v ?? "")}">${esc(v ?? "")}</td>`;
     return `<td class="${c.v && v !== null ? cls(v) : ""}${c.flag && v !== null && c.flag(v) ? " neg flag" : ""}">${c.t === "wc" ? wcTxt(v) : c.v ? pctTxt(v) : fmt(v, c.t)}</td>`; };
@@ -2080,7 +2080,7 @@ function renderAsr(page, st, main) {
     const levels = ASR_SUBS.map(x => x[0]).filter(d => asrSubs.has(d) && d !== asrBy);
     const grouped = asrInfoGroup(base, asrBy, levels);
     const key = { s: r => r.a.s, sh: r => r.a.sh, cov: r => div(r.a.sohu, asrFw(r.a)) ?? -1, sohu: r => r.a.sohu }[asrSort] || (r => r.a.s);
-    const rows = asrInfoNest(grouped, levels, key);
+    const rows = asrInfoNest(grouped, levels, key, asrLeaves);
     const t = asrInfoTable(rows, asrBy, 1200, levels.length);
     // export: subtotal rows styled and labelled "… total", rows indented under them
     const xr = rows.slice(0, 30000);
@@ -2091,9 +2091,11 @@ function renderAsr(page, st, main) {
     main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Style info</h2><label class="note">View by</label>${mfSeg("asrby", asrBy, ASR_BY, "View by")}
       <input id="asrSq" type="search" placeholder="Find a ${noun}, description, brand, product type or supplier" value="${esc(asrSq)}" aria-label="Search">
       <label class="note">Subtotals</label>${subSeg}
+      <label class="note">${asrBy === "style" ? (META.skey === "Style colour" ? "Style colours" : "Styles") : "Rows"}</label><span class="seg" role="group" aria-label="Show the rows under the subtotals">${[["1", "Show"], ["0", "Hide"]].map(([k, l]) => `<button data-asrleaf="${k}" aria-pressed="${asrLeaves === (k === "1")}"${levels.length ? "" : " disabled title=\"Turn on a subtotal to hide the rows under it\""}>${l}</button>`).join("")}</span>
       <label class="note">Sort by</label>${mfSeg("asrs", asrSort, ASR_SORTS, "Sort by")}<span class="spacer"></span><span class="note">${nf0.format(base.length)} ${noun}s${asrBy !== "style" ? ` in ${nf0.format(new Set(base.map(r => r[asrBy])).size)} ${{ brand: "brands", pt: "product types", sup: "suppliers" }[asrBy]}` : ""}</span></div>
       <p class="note" style="padding:0 12px 8px">${noun[0].toUpperCase() + noun.slice(1)}s with a replenishment forecast in the OOS style file that are No NCV only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Weeks cover = SOH units ÷ forecast / wk; forward cover incl inbound = (SOH + in transit + on order units) ÷ forecast / wk.${joinNote}</p>${t.html}</section>`;
     $$("[data-asrby]").forEach(b => b.onclick = () => { asrBy = b.dataset.asrby; renderPage(); });
+    $$("[data-asrleaf]").forEach(b => b.onclick = () => { asrLeaves = b.dataset.asrleaf === "1"; renderPage(); });
     $$("[data-asrsub]").forEach(b => b.onclick = () => { const k = b.dataset.asrsub; asrSubs.has(k) ? asrSubs.delete(k) : asrSubs.add(k); renderPage(); });
     return wire();
   }

@@ -1333,6 +1333,10 @@ function renderAsrLegacy(page, st, main) { // the ASR file's own overview, when 
 // Campaign view: one promotional campaign's TY days against LY's run of the same campaign, aligned from each run's
 // first day, so a campaign that moved a week is compared run to run, and extra days on either side are listed.
 let CSD = null, csCamp = -1, csEv = ""; // csEv: one TY event of the campaign ("Wk 15 · Super Weekend"), "" = all its events
+// csView: "week" (Week / Event view, day by day) or "merch" (Merchandise view); csMwk: the Merchandise view's week (0 = all);
+// csLv: the merchandise levels on in the Merchandise view
+let csView = "week", csMwk = 0, csLv = new Set(["tpc", "mix", "cat", "cg", "brand"]);
+const CS_VIEWS = [["week", "Week / Event view"], ["merch", "Merchandise view"]];
 const CS_M = [["cs", "Consumer spend"], ["bm", "B&M"], ["on", "Online"]];
 const csDate = d => prDateFmt.format(new Date(d * 864e5));
 const csDay = d => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][((d + 4) % 7 + 7) % 7];
@@ -1403,7 +1407,7 @@ function csBuild(agg) {
   const put = (tyDay, row) => { const w = csCamp >= 0 && csEv ? 0 : csWk(tyDay); let g = weeks.get(w); if (!g) weeks.set(w, g = { wk: w, a: {}, days: [] }); g.days.push({ ...row, d: tyDay }); csAdd(g.a, row.a); };
   let note = "";
   if (csCamp < 0) {
-    for (let d = D.s0; d <= D.last; d++) put(d, { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - lyOff)} ${csDate(d - lyOff)} ${csYear(d - lyOff)}`, a: csVals(agg, d, d - lyOff), kind: "" });
+    for (let d = D.s0; d <= D.last; d++) put(d, { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - lyOff)} ${csDate(d - lyOff)} ${csYear(d - lyOff)}`, a: csVals(agg, d, d - lyOff), kind: "", l: d - lyOff });
   } else {
     const ty = csCampDays(csCamp, 1, csEv), ly = csCampDays(csCamp, 0, csEv), name = PR.camps[csCamp].trim() + (csEv ? ` · ${csEv}` : "");
     const tyIn = ty.filter(d => d >= D.s0 && d <= D.last), future = ty.filter(d => d > D.last).length;
@@ -1417,7 +1421,7 @@ function csBuild(agg) {
       for (const d of [...days].sort((x, y) => x - y)) {
         const t = tySet.has(d), l = lySet.has(d - off), kind = t && l ? "" : t ? "ty" : "ly";
         if (kind === "ty") addT++; if (kind === "ly") addL++;
-        put(d, { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - off)} ${csDate(d - off)} ${csYear(d - off)}`, a: csVals(agg, d, d - off), kind,
+        put(d, { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - off)} ${csDate(d - off)} ${csYear(d - off)}`, a: csVals(agg, d, d - off), kind, l: d - off,
           flag: kind === "ty" ? "No offer LY: incremental TY day" : kind === "ly" ? "No offer TY: LY-only day" : "" });
       }
       const wkTy = d => csWk(d), wkLy = d => Math.floor((d - D.ly0) / 7) + 1;
@@ -1428,7 +1432,7 @@ function csBuild(agg) {
         + (addT || addL ? ` Non-comparable days to date: ${[addT ? `${addT} TY day${addT === 1 ? "" : "s"} with no offer LY` : "", addL ? `${addL} LY day${addL === 1 ? "" : "s"} with no offer TY` : ""].filter(Boolean).join(" and ")}; they still show both years' spend for the same day, highlighted, and the LFL subtotal leaves them out.` : "")
         + (future ? ` ${future} TY day${future === 1 ? "" : "s"} still to run.` : "");
     } else {
-      for (const d of tyIn) put(d, { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - lyOff)} ${csDate(d - lyOff)} ${csYear(d - lyOff)}`, a: csVals(agg, d, d - lyOff), kind: "" });
+      for (const d of tyIn) put(d, { label: `${csDay(d)} ${csDate(d)}`, ly: `${csDay(d - lyOff)} ${csDate(d - lyOff)} ${csYear(d - lyOff)}`, a: csVals(agg, d, d - lyOff), kind: "", l: d - lyOff });
       note = tyIn.length ? `${esc(name)} didn't run LY, so its days are compared with the same retail week and weekday LY.` : "";
       if (tyIn.length) for (const g of weeks.values()) for (const r of g.days) r.kind = "ty", r.flag = "No offer LY: incremental TY day";
     }
@@ -1443,6 +1447,7 @@ function csBuild(agg) {
 const csOpenState = { open: null, key: "" };
 function renderCs(page, st, main) {
   if (!CSD) { main.innerHTML = `<div class="empty">The Customer Spend Report isn't in this build.</div>`; return; }
+  if (csView === "merch") return renderCsMerch(page, st, main);
   const camps = csCampaigns(); if (csCamp >= 0 && !camps.includes(csCamp)) csCamp = -1;
   const evs = csCamp >= 0 ? csEvents(csCamp) : []; if (csEv && !evs.includes(csEv)) csEv = "";
   const agg = csAgg(), { rows, note } = csBuild(agg), cols = csCols();
@@ -1470,7 +1475,7 @@ function renderCs(page, st, main) {
     rows: [...parts.map(x => [x.label, "", ...cols.map(c => c.f(x.a))]), ...rows.flatMap(g => [[g.label + " total", "", ...cols.map(c => c.f(g.a))], ...g.days.map(r => ["  " + r.label + (r.flag ? ` (${r.flag})` : ""), r.ly, ...cols.map(c => c.f(r.a))])])],
     total: [csCamp < 0 ? "Season to date" : `${csEv ? "Event" : "Campaign"} to date`, "", ...cols.map(c => c.f(total))], kinds: [...parts.map(() => "sub0"), ...rows.flatMap(g => ["sub0", ...g.days.map(() => "")])] };
   main.innerHTML = `<section class="card">
-    <div class="toolbar"><h2>Consumer Spend · ${csCamp < 0 ? "day by day" : esc(PR.camps[csCamp].trim()) + (csEv ? ` · ${esc(csEv)}` : "")}</h2>${PR ? opt : ""}
+    <div class="toolbar"><h2>Consumer Spend · ${csCamp < 0 ? "day by day" : esc(PR.camps[csCamp].trim()) + (csEv ? ` · ${esc(csEv)}` : "")}</h2>${csViewSeg()}${PR ? opt : ""}
       <span class="spacer"></span><button class="btn" id="csAll">${allOpen ? "Collapse all" : "Expand all"}</button>${unitSeg()}<button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
     ${note ? `<p class="note" style="padding:0 12px 8px">${note}</p>` : ""}
     <div class="tscroll"><table class="t">${hdr}<tbody>
@@ -1480,13 +1485,119 @@ function renderCs(page, st, main) {
   </section>`;
   $$("[data-cswk]").forEach(b => b.onclick = () => { const w = +b.dataset.cswk; open.has(w) ? open.delete(w) : open.add(w); renderPage(); });
   $("#csAll").onclick = () => { if (allOpen) open.clear(); else rows.forEach(g => open.add(g.wk)); renderPage(); };
+  csWireCommon();
+}
+function csWireCommon() {
+  $$("[data-csv]").forEach(b => b.onclick = () => { csView = b.dataset.csv; renderPage(); });
   const sc = $("#csCamp"); if (sc) sc.onchange = () => { csCamp = +sc.value; csEv = ""; renderPage(); };
   const se = $("#csEv"); if (se) se.onchange = () => { csEv = se.value; renderPage(); };
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   const cp = $("#copy"); if (cp) cp.onclick = copyTable;
   wireExport();
 }
+const csViewSeg = () => mfSeg("csv", csView, CS_VIEWS, "Consumer spend view");
 
+// ---------- Consumer Spend: Merchandise view ----------
+// The same spend, B&M and online, TY vs LY, for a week (or the season to date) or a campaign / event, broken down by
+// the merchandise hierarchy: TPC > merchandise mix > category > class group > brand. Each level can be switched on or
+// off; the levels on nest in that order, the innermost one as the rows and the rest as subtotals above them.
+// Brands follow the Merchandise tab: brands sharing a first word within a class group are one brand (brandMerge), and
+// a class group with only one brand in the period shows as the class group itself.
+const CS_LV = [["tpc", "TPC"], ["mix", "Merchandise mix"], ["cat", "Category"], ["cg", "Class group"], ["brand", "Brand"]];
+// the rows of the file by day, and the brand source for brandMerge (built once)
+let csIx = null;
+function csIndex() {
+  if (csIx) return csIx;
+  const D = CSD, byDay = new Map();
+  for (let k = 0; k < D.d.length; k++) { let l = byDay.get(D.d[k]); if (!l) byDay.set(D.d[k], l = []); l.push(k); }
+  const src = D.b ? { n: D.d.length, cg: D.c, brand: D.b, names: D.bn } : null;
+  return csIx = { byDay, src };
+}
+// TY and LY days of the period: the week / event view's days (each TY day beside its LY day), cut to the week picked
+function csMerchDays() {
+  const { rows } = csBuild(new Map()), ty = [], ly = [];
+  for (const g of rows) for (const r of g.days) if (!csMwk || csWk(r.d) === csMwk) { ty.push(r.d); ly.push(r.l); }
+  return { ty, ly };
+}
+const csCgLabel = c => CGS[c].desc + " (" + CGS[c].id + ")";
+// leaf rows: one per class group x (merged) brand, under the class group filters, with the class group's hierarchy
+function csMerchLeaves(ty, ly) {
+  const { byDay, src } = csIndex(), D = CSD, mc = masks.cg, m = new Map();
+  const nameOf = k => { if (!src || D.b[k] < 0) return ""; const n = mergedBrand(D.c[k], D.b[k], src); return HIDE_SUB_BRAND.test(n) ? "" : n; };
+  const add = (days, j) => { for (const d of days) for (const k of byDay.get(d) || []) {
+    const c = D.c[k]; if (!mc[c]) continue;
+    const key = c + "\u0001" + nameOf(k); let o = m.get(key);
+    if (!o) m.set(key, o = { c, bn: nameOf(k), a: { cs: 0, bm: 0, on: 0, cs_ly: 0, bm_ly: 0, on_ly: 0 } });
+    const sfx = j ? "_ly" : ""; o.a["cs" + sfx] += D.cs[k]; o.a["bm" + sfx] += D.bm[k]; o.a["on" + sfx] += D.on[k];
+  } };
+  add(ty, 0); add(ly, 1);
+  const leaves = [...m.values()].filter(o => CS_M.some(([x]) => o.a[x] || o.a[x + "_ly"]));
+  // brands per class group in the period: one brand (or none given) -> the class group itself
+  const nb = new Map(); for (const o of leaves) if (o.bn) nb.set(o.c, (nb.get(o.c) || 0) + 1);
+  for (const o of leaves) {
+    const c = o.c, cg = CGS[c];
+    Object.assign(o, { tpc: cg.tpc, mix: cg.mix, cat: cg.cat, cg: csCgLabel(c) });
+    o.brand = (nb.get(c) || 0) > 1 ? (o.bn || "Other (no brand)") : csCgLabel(c);
+  }
+  return leaves;
+}
+// leaves summed to the levels on, nested outermost first; each level sorted by TY consumer spend, biggest first
+function csMerchNest(leaves, levels) {
+  const zero = () => ({ cs: 0, bm: 0, on: 0, cs_ly: 0, bm_ly: 0, on_ly: 0 }), out = [];
+  const walk = (rs, d, path) => {
+    const m = new Map();
+    for (const r of rs) { const k = r[levels[d]]; let g = m.get(k); if (!g) m.set(k, g = { label: k, dim: levels[d], depth: d, a: zero(), kids: [], n: new Set() });
+      csAdd(g.a, r.a); g.kids.push(r); g.n.add(r[levels[levels.length - 1]]); }
+    [...m.values()].sort((x, y) => y.a.cs - x.a.cs || y.a.cs_ly - x.a.cs_ly || COLLATE.compare(x.label, y.label)).forEach(g => {
+      // a class group with one brand is just the class group: no brand row under it
+      const last = d === levels.length - 1 || (levels[d] === "cg" && levels[d + 1] === "brand" && g.kids.every(r => r.brand === g.label));
+      out.push({ label: g.label, dim: g.dim, depth: d, a: g.a, sub: !last, n: g.n.size, path: path + "\u0001" + g.label });
+      if (!last) walk(g.kids, d + 1, path + "\u0001" + g.label);
+    });
+  };
+  if (levels.length) walk(leaves, 0, "");
+  return out;
+}
+function renderCsMerch(page, st, main) {
+  const camps = csCampaigns(); if (csCamp >= 0 && !camps.includes(csCamp)) csCamp = -1;
+  const evs = csCamp >= 0 ? csEvents(csCamp) : []; if (csEv && !evs.includes(csEv)) csEv = "";
+  const nWk = csWk(CSD.last); if (csMwk > nWk) csMwk = 0;
+  const hasBrand = !!(CSD.b && CSD.bn && CSD.bn.length);
+  const levels = CS_LV.map(x => x[0]).filter(k => csLv.has(k) && (k !== "brand" || hasBrand));
+  const { ty, ly } = csMerchDays(), leaves = csMerchLeaves(ty, ly), rows = csMerchNest(leaves, levels), cols = csCols();
+  const total = leaves.reduce((t, r) => csAdd(t, r.a), {});
+  const lvName = k => CS_LV.find(x => x[0] === k)[1];
+  const first = levels.length ? levels.map(lvName).join(" / ") : "Total";
+  const wkLab = w => `Wk ${w} · ${csDate(CSD.s0 + (w - 1) * 7)} – ${csDate(CSD.s0 + (w - 1) * 7 + 6)}`;
+  const per = [csCamp >= 0 ? esc(PR.camps[csCamp].trim()) + (csEv ? ` · ${esc(csEv)}` : "") : "", csMwk ? `Wk ${csMwk}` : csCamp < 0 ? "Season to date" : ""].filter(Boolean).join(" · ");
+  const tl = `${csCamp >= 0 ? (csEv ? "Event" : "Campaign") : csMwk ? "Week" : "Season"} to date${ty.length ? ` · ${ty.length} day${ty.length === 1 ? "" : "s"}` : ""}`;
+  const pad = d => `style="padding-left:${10 + d * 16}px"`;
+  const rowHtml = r => r.sub
+    ? `<tr class="sub d${Math.min(r.depth, 2)}"><td class="first" ${pad(r.depth)} title="${esc(lvName(r.dim) + ": " + r.label)}">${esc(r.label)} <span class="cnt">${nf0.format(r.n)}</span></td>${cellsHtml(cols, r.a)}</tr>`
+    : `<tr${r.dim === "brand" ? ' class="csbr"' : ""}><td class="first" ${pad(r.depth)} title="${esc(lvName(r.dim) + ": " + r.label)}">${esc(r.label)}</td>${cellsHtml(cols, r.a)}</tr>`;
+  const wkSel = `<label class="note" for="csWk">Week</label><select id="csWk" aria-label="Week"><option value="0"${csMwk ? "" : " selected"}>${csCamp < 0 ? "Season to date" : "Every week"}</option>${Array.from({ length: nWk }, (_, i) => nWk - i).map(w => `<option value="${w}"${w === csMwk ? " selected" : ""}>${esc(wkLab(w))}${w === nWk && CSD.last < CSD.s0 + w * 7 - 1 ? " (to date)" : ""}</option>`).join("")}</select>`;
+  const opt = PR ? `<label class="note" for="csCamp">Event</label><select id="csCamp" aria-label="Promotional campaign"><option value="-1"${csCamp < 0 ? " selected" : ""}>None: every day</option>${camps.map(ci => `<option value="${ci}"${ci === csCamp ? " selected" : ""}>${esc(PR.camps[ci])}</option>`).join("")}</select>`
+    + (evs.length ? `<select id="csEv" aria-label="Event within the campaign"><option value=""${csEv ? "" : " selected"}>All events</option>${evs.map(n => `<option value="${esc(n)}"${n === csEv ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "") : "";
+  const lvSeg = `<span class="seg" role="group" aria-label="Merchandise levels">${CS_LV.map(([k, l]) => `<button data-cslv="${k}" aria-pressed="${csLv.has(k) && (k !== "brand" || hasBrand)}"${k === "brand" && !hasBrand ? ' disabled title="The Customer Spend Report has no Brand column"' : ""}>${l}</button>`).join("")}</span>`;
+  // brands merged within a class group, for the note (hover for the list)
+  const merged = hasBrand && levels.includes("brand") ? (() => { const { src } = csIndex(), cgIn = new Set(leaves.map(r => r.c)), out = new Set();
+    for (const x of brandMerge(src).list) if (cgIn.has(x.cg)) for (const f of x.from) out.add(f + " → " + x.name); return [...out].sort(); })() : [];
+  const mergeNote = merged.length ? ` Brands that share a first word within a class group are merged under the words they share: <span class="mnote" title="${esc(merged.join("\n"))}" style="text-decoration:underline dotted;cursor:help">${nf0.format(merged.length)} merged here</span> (${esc(merged.slice(0, 3).join("; "))}${merged.length > 3 ? "; …" : ""}).` : "";
+  lastTable = { cols, first, rows: rows.map(r => ["  ".repeat(r.depth) + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]),
+    total: [tl, ...cols.map(c => c.f(total))], kinds: rows.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") };
+  main.innerHTML = `<section class="card">
+    <div class="toolbar"><h2>Consumer Spend · ${per || "Season to date"}</h2>${csViewSeg()}${wkSel}${opt}
+      <span class="spacer"></span>${unitSeg()}<button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
+    <div class="toolbar" style="padding-top:0"><label class="note">Levels</label>${lvSeg}<span class="spacer"></span><span class="note">${nf0.format(rows.filter(r => !r.sub).length)} rows</span></div>
+    <div class="tscroll"><table class="t">${headerHtml(cols, first, { sort: "", dir: -1 })}<tbody>
+      <tr class="total"><td class="first">${esc(tl)}</td>${cellsHtml(cols, total)}</tr>${firstBatch(rows, rowHtml, cols.length + 1)}
+    </tbody></table>${ty.length ? levels.length ? "" : `<div class="empty">Turn on a merchandise level to break the total down.</div>` : `<div class="empty">No days for this ${csCamp >= 0 ? (csEv ? "event" : "campaign") : "week"} up to ${esc(csDay(CSD.last) + " " + csDate(CSD.last))}.</div>`}</div>
+    <p class="note" style="padding:8px 12px 12px">Customer Spend Report, as at ${esc(csDay(CSD.last))} ${esc(csDate(CSD.last))} ${csYear(CSD.last)}, summed over the days picked: the season to date or one week (Sunday to Saturday), or a campaign or one of its events${PR ? " (its days lined up with LY's run as in the Week / Event view; LY-only and incremental days count too)" : ""}. LY is the same retail week and weekday of the season before. Turn levels on or off in any mix: they nest TPC, merchandise mix, category, class group, brand, and each level on subtotals the ones inside it. ${hasBrand ? "A class group with one brand in the period shows as the class group; spend with no brand under a class group with several is Other (no brand)." : "The Customer Spend Report in this build has no Brand column, so the brand level is off: add Brand to the report to break class groups down by brand."}${mergeNote} The class group filters apply.</p>
+  </section>`;
+  $$("[data-cslv]").forEach(b => b.onclick = () => { const k = b.dataset.cslv; csLv.has(k) ? csLv.delete(k) : csLv.add(k); renderPage(); });
+  const sw = $("#csWk"); if (sw) sw.onchange = () => { csMwk = +sw.value; renderPage(); };
+  csWireCommon();
+}
 // ---------- Marketing calendar ----------
 // Every promotion in the promotional sheet laid out as a calendar: days down the page (Sunday to Saturday weeks),
 // TPCs across, and one bar per campaign spanning the days its offers run in that TPC. Picking a TPC drills to its
@@ -1858,16 +1969,18 @@ function noNcvOnly() {
 // become Calvin Klein; Disney Frozen joins Disney), under the words they all start with. A first word that is a
 // generic one (The, All...) never merges, so The Grinch and The Lion King stay apart. Worked out once per data source.
 const BRAND_STOP = new Set(["the", "a", "an", "all", "my", "by", "de", "la", "le", "el", "mr", "mrs", "miss", "ms", "little", "big", "new", "and", "x", "of", "for", "your"]);
-// src: the style data (S) or the location fact table (F); each has cg and brand arrays of length n
+// src: the style data (S), the location fact table (F) or the customer spend rows; each has cg and brand arrays of length n,
+// and src.names when its brand indexes aren't into BRANDS
 const brandMergeC = new WeakMap();
 function brandMerge(src = S) {
   if (brandMergeC.has(src)) return brandMergeC.get(src);
+  const BRANDS_ = src.names || BRANDS;
   const words = b => (b || "").toLowerCase().match(/[a-z0-9]+/g) || [];
   const byCg = new Map(); // class group -> first word -> brand indexes
   const byPair = new Set(); // each class group x brand once (the fact table has many rows per pair)
   for (let i = 0; i < src.n; i++) {
     const b = src.brand[i], c = src.cg[i], pk = c * 65536 + b; if (byPair.has(pk)) continue; byPair.add(pk);
-    const w = words(BRANDS[b])[0];
+    const w = words(BRANDS_[b])[0];
     if (!w || w.length < 2 || BRAND_STOP.has(w) || /^\d+$/.test(w)) continue;
     let m = byCg.get(c); if (!m) byCg.set(c, m = new Map());
     let g = m.get(w); if (!g) m.set(w, g = new Set()); g.add(b);
@@ -1875,21 +1988,21 @@ function brandMerge(src = S) {
   const map = new Map(), list = []; // "cg|brand" -> merged name; list of merges for the note
   for (const [cg, m] of byCg) for (const g of m.values()) {
     if (g.size < 2) continue;
-    const bs = [...g], ws = bs.map(b => words(BRANDS[b]));
+    const bs = [...g], ws = bs.map(b => words(BRANDS_[b]));
     let n = 0; while (ws.every(w => n < w.length && w[n] === ws[0][n])) n++;
     // the name: a brand that is just the shared words, else the shared words as the first brand spells them
-    const exact = bs.filter((b, j) => ws[j].length === n).sort((a, b) => BRANDS[a].length - BRANDS[b].length)[0];
+    const exact = bs.filter((b, j) => ws[j].length === n).sort((a, b) => BRANDS_[a].length - BRANDS_[b].length)[0];
     let name;
-    if (exact !== undefined) name = BRANDS[exact];
-    else { const sp = BRANDS[bs.sort((a, b) => BRANDS[a].length - BRANDS[b].length)[0]], re = /[A-Za-z0-9]+/g; let k = 0, end = 0, mt;
+    if (exact !== undefined) name = BRANDS_[exact];
+    else { const sp = BRANDS_[bs.sort((a, b) => BRANDS_[a].length - BRANDS_[b].length)[0]], re = /[A-Za-z0-9]+/g; let k = 0, end = 0, mt;
       while (k < n && (mt = re.exec(sp))) { end = mt.index + mt[0].length; k++; } name = sp.slice(0, end).trim(); }
     const from = [];
-    for (const b of bs) { map.set(cg + "|" + b, name); if (BRANDS[b] !== name) from.push(BRANDS[b]); }
+    for (const b of bs) { map.set(cg + "|" + b, name); if (BRANDS_[b] !== name) from.push(BRANDS_[b]); }
     if (from.length) list.push({ cg, name, from: from.sort() });
   }
   const out = { map, list }; brandMergeC.set(src, out); return out;
 }
-const mergedBrand = (cg, b, src = S) => brandMerge(src).map.get(cg + "|" + b) ?? BRANDS[b];
+const mergedBrand = (cg, b, src = S) => brandMerge(src).map.get(cg + "|" + b) ?? (src.names || BRANDS)[b];
 // Style info: style (colour)s with a forecast in the OOS style file that are No NCV only, with this week, STD vs LY,
 // stock, the last 13 weeks' rate and the forecast rate; summed to brand or product type when picked
 const ASR_SI_K = ["s", "su", "osd", "s_ly", "suh", "suhly", "sh", "shly", "sohu", "wac", "inb", "s13", "f13", "skuloc", "oos"];
@@ -2180,7 +2293,7 @@ const RF_TEMPLATES = {
     "terms_and_conditions", "three_pl_availability", "ndc_availability", "is_locked", "marketing_medium", "promo_id", "comp_id", "promo_load_by_date", "promo_loaded_by_user", "promo_approved_by_user", "submitted_by_user",
     "submitted_by_role", "user_comments", "pricing_comments", "created_by", "created_at", "modified_by", "modified_at", "perc_est_sales_mix_offer_to_event", "perc_est_gp_mix_offer_to_event"] },
 };
-RF_TEMPLATES.cs = { sheet: "Data CUBE DNCG_Brand_ProdType_", rows: [], head: ["Day", "Class Group", "Class Group Name", "Half Year", "Week", "Weekday", "Sales $", "1st GP $", "Sales Un", "Customer Spend $", "B&M", "Online Spend"] };
+RF_TEMPLATES.cs = { sheet: "Data CUBE DNCG_Brand_ProdType_", rows: [], head: ["Day", "Class Group", "Class Group Name", "Brand", "Half Year", "Week", "Weekday", "Sales $", "1st GP $", "Sales Un", "Customer Spend $", "B&M", "Online Spend"] };
 function rfTemplate(id, name) {
   const T = RF_TEMPLATES[id]; if (!T) return;
   const cell = (v, r) => v === "" ? null : { v, t: "txt", r };

@@ -454,6 +454,55 @@ test("Consumer Spend: season to date, latest week open, LY on retail week and we
   assert.deepEqual(errors, []);
 });
 
+test("Consumer Spend Merchandise view: TPC > mix > category > class group > brand, levels toggle, week and event filters", async () => {
+  await page.click('#tabs a[href="#consumer-spend"]'); await page.waitForTimeout(400);
+  assert.deepEqual(await page.$$eval("[data-csv]", b => b.map(x => x.textContent)), ["Week / Event view", "Merchandise view"]);
+  const n = s => +s.replace(/[$,]/g, "");
+  const seasonTotal = n(await page.$eval("#main tbody tr.total td:nth-child(3)", t => t.textContent));
+  await page.click('[data-csv="merch"]'); await page.waitForTimeout(400);
+  assert.deepEqual(await page.$$eval("[data-cslv]", b => b.map(x => x.textContent)), ["TPC", "Merchandise mix", "Category", "Class group", "Brand"]);
+  const rows = () => page.$$eval("#main tbody tr", trs => trs.map(tr => ({ cls: tr.className, td: [...tr.cells].map(x => x.textContent.trim()) })));
+  let r = await rows();
+  assert.match(r[0].td[0], /^Season to date/);
+  assert.equal(n(r[0].td[1]), seasonTotal, "same season total as the Week / Event view");
+  // TPCs add up to the total; brands listed only under class groups with more than one, Calvin Klein merged
+  assert.ok(Math.abs(r.filter(x => x.cls === "sub d0").reduce((a, x) => a + n(x.td[1]), 0) - seasonTotal) <= 10);
+  const brands = r.filter(x => x.cls === "csbr").map(x => x.td[0]);
+  assert.ok(brands.includes("Calvin Klein") && !brands.some(b => /Calvin Klein (Jeans|Women)/.test(b)), brands.join("|"));
+  let run = 0; const runs = []; for (const x of r) { if (x.cls === "csbr") run++; else { if (run) runs.push(run); run = 0; } } if (run) runs.push(run);
+  assert.ok(runs.length && runs.every(k => k > 1), runs.join(","));
+  assert.ok(r.some(x => x.cls === "" && /CLASS GROUP/.test(x.td[0])), "single-brand class groups show as the class group");
+  // levels in any mix: merchandise mix and category only
+  for (const k of ["tpc", "cg", "brand"]) await page.click(`[data-cslv="${k}"]`); await page.waitForTimeout(300);
+  r = await rows();
+  assert.deepEqual([...new Set(r.slice(1).map(x => x.cls))].sort(), ["", "sub d0"]);
+  assert.ok(r.filter(x => x.cls === "sub d0").every(x => /^(MEBs|National Brand|Merchandise Concession)/.test(x.td[0])));
+  // TPC and brand only
+  for (const k of ["mix", "cat", "tpc", "brand"]) await page.click(`[data-cslv="${k}"]`); await page.waitForTimeout(300);
+  r = await rows();
+  assert.ok(r.filter(x => x.cls === "sub d0").length >= 3 && r.filter(x => x.cls === "csbr").length > 3);
+  assert.ok(Math.abs(r.filter(x => x.cls === "csbr").reduce((a, x) => a + n(x.td[1]), 0) - seasonTotal) <= 30);
+  // one week: smaller total, matching that week's subtotal in the Week / Event view
+  await page.selectOption("#csWk", "18"); await page.waitForTimeout(300);
+  const wk = n((await rows())[0].td[1]);
+  assert.ok(wk > 0 && wk < seasonTotal);
+  await page.click('[data-csv="week"]'); await page.waitForTimeout(300);
+  const wk18 = await page.$$eval("#main tbody tr.sub", t => t.map(x => [x.cells[0].textContent, x.cells[2].textContent]).find(x => /Wk 18 ·/.test(x[0])));
+  assert.equal(n(wk18[1]), wk);
+  // an event: the same campaign pick drives both views
+  await page.click('[data-csv="merch"]'); await page.selectOption("#csWk", "0");
+  const opts = await page.$$eval("#csCamp option", o => o.map(x => x.value));
+  await page.selectOption("#csCamp", opts[1]); await page.waitForTimeout(300);
+  assert.match((await rows())[0].td[0], /^Campaign to date/);
+  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  assert.ok(isXlsx(readFileSync(await d.path())));
+  await page.selectOption("#csCamp", "-1");
+  for (const k of ["mix", "cat", "cg"]) await page.click(`[data-cslv="${k}"]`);
+  await page.click('[data-csv="week"]'); await page.waitForTimeout(300);
+  assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
+  assert.deepEqual(errors, []);
+});
+
 test("Marketing calendar: campaign bars by TPC, drill to businesses, offer detail", async () => {
   await page.click('#tabs a[href="#marketing-calendar"]'); await page.waitForTimeout(500);
   const heads = () => page.$$eval(".mkh", h => h.map(x => x.textContent.trim()));

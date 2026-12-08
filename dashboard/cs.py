@@ -1,6 +1,6 @@
 """Customer Spend Report -> compact JSON for the Consumer Spend page.
 
-One row per day x class group: Customer Spend $, B&M and Online Spend. The day (first column) is what places
+One row per day x class group (x brand, when the report has a Brand column): Customer Spend $, B&M and Online Spend. The day (first column) is what places
 each row; the season / year labels are not used to decide which year is current. The latest date in the file
 is the as-at day, its season starts (week - 1) weeks before the Sunday of its week (the Week column of that
 latest row), and LY for any day is the same retail week and weekday of the season before.
@@ -14,6 +14,8 @@ from mfp import unmapped
 
 COLS = {"day": "Day", "cg": "Class Group", "desc": "Class Group Name", "half": "Half Year", "week": "Week",
         "cs": "Customer Spend $", "bm": "B&M", "on": "Online Spend"}
+# optional: the brand (by name) for the Merchandise view's brand level; the first heading found is used
+BRAND_COLS = ("Brand", "Brand Name", "Brand DESC", "Brand Desc", "Brand Description")
 
 
 def _days(s):
@@ -40,7 +42,18 @@ def read_cs(path, cgs):
         if cid not in known:
             cgs.append({"id": int(cid), "desc": str(desc).strip(), **unmapped("customer spend")}); known[cid] = len(cgs) - 1
     d["_ci"] = d["_c"].map(known).astype(int)
-    g = d.groupby(["_d", "_ci"])[["cs", "bm", "on"]].sum().reset_index()
+    bcol = next((c for c in BRAND_COLS if c in d.columns), None)
+    keys, bn = ["_d", "_ci"], None
+    if bcol:
+        b = d[bcol].fillna("").astype(str).str.strip()
+        bn = sorted(set(b) - {""})
+        if bn:
+            ix = {n: i for i, n in enumerate(bn)}
+            d["_b"] = b.map(lambda n: ix.get(n, -1)).astype(int)
+            keys.append("_b")
+        else:
+            bn = None
+    g = d.groupby(keys)[["cs", "bm", "on"]].sum().reset_index()
     last = int(d["_d"].max())
     wk = d.loc[d["_d"] == last, COLS["week"]].astype(str).map(lambda s: re.search(r"\d+", s)).dropna()
     wk = int(wk.iloc[0].group()) if len(wk) else 1
@@ -57,4 +70,6 @@ def read_cs(path, cgs):
     out = {"last": last, "s0": s0, "ly0": ly0, "wk": wk, "half": half,
            "d": g["_d"].tolist(), "c": g["_ci"].tolist(),
            **{k: np.round(g[k].to_numpy()).astype(int).tolist() for k in ("cs", "bm", "on")}}
+    if bn:  # brand index per row (-1 = no brand given) and the brand names
+        out["b"] = g["_b"].tolist(); out["bn"] = bn
     return cgs, out, len(d)

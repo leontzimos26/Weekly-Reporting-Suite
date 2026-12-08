@@ -1854,19 +1854,22 @@ function noNcvOnly() {
   for (let i = 0; i < S.n; i++) if (S.colour[i] !== nn) ok[u[i]] = 0;
   asrNoNcv = { src: S, ok }; return ok;
 }
-// Style info merges brands within a class group that share a first word (Calvin Klein Jeans and Calvin Klein Women
+// Style info and the Merchandise tab's brands under class groups merge brands within a class group that share a first word (Calvin Klein Jeans and Calvin Klein Women
 // become Calvin Klein; Disney Frozen joins Disney), under the words they all start with. A first word that is a
-// generic one (The, All...) never merges, so The Grinch and The Lion King stay apart. Worked out once per style data.
+// generic one (The, All...) never merges, so The Grinch and The Lion King stay apart. Worked out once per data source.
 const BRAND_STOP = new Set(["the", "a", "an", "all", "my", "by", "de", "la", "le", "el", "mr", "mrs", "miss", "ms", "little", "big", "new", "and", "x", "of", "for", "your"]);
-let brandMergeC = null;
-function brandMerge() {
-  if (brandMergeC && brandMergeC.src === S) return brandMergeC;
+// src: the style data (S) or the location fact table (F); each has cg and brand arrays of length n
+const brandMergeC = new WeakMap();
+function brandMerge(src = S) {
+  if (brandMergeC.has(src)) return brandMergeC.get(src);
   const words = b => (b || "").toLowerCase().match(/[a-z0-9]+/g) || [];
   const byCg = new Map(); // class group -> first word -> brand indexes
-  for (let i = 0; i < S.n; i++) {
-    const b = S.brand[i], w = words(BRANDS[b])[0];
+  const byPair = new Set(); // each class group x brand once (the fact table has many rows per pair)
+  for (let i = 0; i < src.n; i++) {
+    const b = src.brand[i], c = src.cg[i], pk = c * 65536 + b; if (byPair.has(pk)) continue; byPair.add(pk);
+    const w = words(BRANDS[b])[0];
     if (!w || w.length < 2 || BRAND_STOP.has(w) || /^\d+$/.test(w)) continue;
-    let m = byCg.get(S.cg[i]); if (!m) byCg.set(S.cg[i], m = new Map());
+    let m = byCg.get(c); if (!m) byCg.set(c, m = new Map());
     let g = m.get(w); if (!g) m.set(w, g = new Set()); g.add(b);
   }
   const map = new Map(), list = []; // "cg|brand" -> merged name; list of merges for the note
@@ -1878,15 +1881,15 @@ function brandMerge() {
     const exact = bs.filter((b, j) => ws[j].length === n).sort((a, b) => BRANDS[a].length - BRANDS[b].length)[0];
     let name;
     if (exact !== undefined) name = BRANDS[exact];
-    else { const src = BRANDS[bs.sort((a, b) => BRANDS[a].length - BRANDS[b].length)[0]], re = /[A-Za-z0-9]+/g; let k = 0, end = 0, mt;
-      while (k < n && (mt = re.exec(src))) { end = mt.index + mt[0].length; k++; } name = src.slice(0, end).trim(); }
+    else { const sp = BRANDS[bs.sort((a, b) => BRANDS[a].length - BRANDS[b].length)[0]], re = /[A-Za-z0-9]+/g; let k = 0, end = 0, mt;
+      while (k < n && (mt = re.exec(sp))) { end = mt.index + mt[0].length; k++; } name = sp.slice(0, end).trim(); }
     const from = [];
     for (const b of bs) { map.set(cg + "|" + b, name); if (BRANDS[b] !== name) from.push(BRANDS[b]); }
     if (from.length) list.push({ cg, name, from: from.sort() });
   }
-  return brandMergeC = { src: S, map, list };
+  const out = { map, list }; brandMergeC.set(src, out); return out;
 }
-const mergedBrand = (cg, b) => brandMerge().map.get(cg + "|" + b) ?? BRANDS[b];
+const mergedBrand = (cg, b, src = S) => brandMerge(src).map.get(cg + "|" + b) ?? BRANDS[b];
 // Style info: style (colour)s with a forecast in the OOS style file that are No NCV only, with this week, STD vs LY,
 // stock, the last 13 weeks' rate and the forecast rate; summed to brand or product type when picked
 const ASR_SI_K = ["s", "su", "osd", "s_ly", "suh", "suhly", "sh", "shly", "sohu", "wac", "inb", "s13", "f13", "skuloc", "oos"];
@@ -4240,7 +4243,12 @@ const SUB_BY = { merchandise: { view: "cg", child: "brand", names: () => BRANDS,
 function subRows(parentDim, childDim, childNames) { return memo("sub|" + parentDim + "|" + childDim, () => subRowsNow(parentDim, childDim, childNames)); }
 function subRowsNow(parentDim, childDim, childNames) {
   const P = F[parentDim], Ch = F[childDim], CN = childNames(), n = F.n, ids = new Map(), arr = new Int32Array(n), names = [], meta = [];
-  for (let i = 0; i < n; i++) { const k = P[i] * 65536 + Ch[i]; let d = ids.get(k); if (d === undefined) { d = names.length; ids.set(k, d); names.push(CN[Ch[i]]); meta.push(P[i]); } arr[i] = d; }
+  // brands under class groups: brands sharing a first word in the class group are one row (see brandMerge)
+  const merge = parentDim === "cg" && childDim === "brand", byName = new Map();
+  for (let i = 0; i < n; i++) { const k = P[i] * 65536 + Ch[i]; let d = ids.get(k);
+    if (d === undefined) { const nm = merge ? mergedBrand(P[i], Ch[i], F) : CN[Ch[i]], nk = P[i] + "\u0001" + nm; d = byName.get(nk);
+      if (d === undefined) { d = names.length; byName.set(nk, d); names.push(nm); meta.push(P[i]); } ids.set(k, d); }
+    arr[i] = d; }
   const R = aggregate({ dim: parentDim, dimArr: arr }, { lookup: () => null, names: () => names });
   const by = new Map(); for (const r of R.rows) { const c = meta[r.g]; if (!by.has(c)) by.set(c, []); by.get(c).push(r); }
   for (const [c, l] of by) if (l.length < 2) by.delete(c);

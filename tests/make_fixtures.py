@@ -17,7 +17,9 @@ R = random.Random(20261203)
 TPCS = [("B20", "Footwear & Accessories"), ("B25", "Intimate Apparel"), ("B30", "Childrens"), ("B40", "Menswear"), ("B45", "Womens Apparel")]
 MIXES = ["MEBs", "National Brand", "Merchandise Concession"]
 PREFIX = {"MEBs": "PB", "National Brand": "NB", "Merchandise Concession": "NT"}
-BRANDS = [f"Brand {c}" for c in "ABCDEFGHIJKL"]
+# Calvin Klein's three share a first word, so Style info merges them; The Grinch and The Lion King only share "The"
+BRANDS = ["Alpha", "Calvin Klein", "Calvin Klein Jeans", "Calvin Klein Women", "The Grinch", "The Lion King",
+          "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"]
 PTS = ["Top", "Dress", "Jeans", "Shirt", "T-Shirt", "Bra", "Sandals", "Boots", "Jacket", "Shorts"]
 NCVS = ["No NCV", "NCV JAN 2027-Orange", "NCV FEB 2027-Red", "NCV DEC 2026-Blue"]
 REGIONS = [(10, "VIC"), (20, "NSW"), (30, "QLD"), (40, "SA"), (50, "WA")]

@@ -1854,6 +1854,39 @@ function noNcvOnly() {
   for (let i = 0; i < S.n; i++) if (S.colour[i] !== nn) ok[u[i]] = 0;
   asrNoNcv = { src: S, ok }; return ok;
 }
+// Style info merges brands within a class group that share a first word (Calvin Klein Jeans and Calvin Klein Women
+// become Calvin Klein; Disney Frozen joins Disney), under the words they all start with. A first word that is a
+// generic one (The, All...) never merges, so The Grinch and The Lion King stay apart. Worked out once per style data.
+const BRAND_STOP = new Set(["the", "a", "an", "all", "my", "by", "de", "la", "le", "el", "mr", "mrs", "miss", "ms", "little", "big", "new", "and", "x", "of", "for", "your"]);
+let brandMergeC = null;
+function brandMerge() {
+  if (brandMergeC && brandMergeC.src === S) return brandMergeC;
+  const words = b => (b || "").toLowerCase().match(/[a-z0-9]+/g) || [];
+  const byCg = new Map(); // class group -> first word -> brand indexes
+  for (let i = 0; i < S.n; i++) {
+    const b = S.brand[i], w = words(BRANDS[b])[0];
+    if (!w || w.length < 2 || BRAND_STOP.has(w) || /^\d+$/.test(w)) continue;
+    let m = byCg.get(S.cg[i]); if (!m) byCg.set(S.cg[i], m = new Map());
+    let g = m.get(w); if (!g) m.set(w, g = new Set()); g.add(b);
+  }
+  const map = new Map(), list = []; // "cg|brand" -> merged name; list of merges for the note
+  for (const [cg, m] of byCg) for (const g of m.values()) {
+    if (g.size < 2) continue;
+    const bs = [...g], ws = bs.map(b => words(BRANDS[b]));
+    let n = 0; while (ws.every(w => n < w.length && w[n] === ws[0][n])) n++;
+    // the name: a brand that is just the shared words, else the shared words as the first brand spells them
+    const exact = bs.filter((b, j) => ws[j].length === n).sort((a, b) => BRANDS[a].length - BRANDS[b].length)[0];
+    let name;
+    if (exact !== undefined) name = BRANDS[exact];
+    else { const src = BRANDS[bs.sort((a, b) => BRANDS[a].length - BRANDS[b].length)[0]], re = /[A-Za-z0-9]+/g; let k = 0, end = 0, mt;
+      while (k < n && (mt = re.exec(src))) { end = mt.index + mt[0].length; k++; } name = src.slice(0, end).trim(); }
+    const from = [];
+    for (const b of bs) { map.set(cg + "|" + b, name); if (BRANDS[b] !== name) from.push(BRANDS[b]); }
+    if (from.length) list.push({ cg, name, from: from.sort() });
+  }
+  return brandMergeC = { src: S, map, list };
+}
+const mergedBrand = (cg, b) => brandMerge().map.get(cg + "|" + b) ?? BRANDS[b];
 // Style info: style (colour)s with a forecast in the OOS style file that are No NCV only, with this week, STD vs LY,
 // stock, the last 13 weeks' rate and the forecast rate; summed to brand or product type when picked
 const ASR_SI_K = ["s", "su", "osd", "s_ly", "suh", "suhly", "sh", "shly", "sohu", "wac", "inb", "s13", "f13", "skuloc", "oos"];
@@ -1871,7 +1904,7 @@ function asrInfoRows() {
       a.s13 = o.a.s13; a.f13 = o.a.f13; a.skuloc = o.a.skuloc; a.oos = o.a.oos;
       // inbound: in transit + on order from the style data, else from the OOS style file
       a.inb = S.sit || S.soo ? g("sit") + g("soo") : o.a.sit + o.a.soo;
-      rows.push({ code: String(S.style[i]), desc: S.desc[i], brand: BRANDS[S.brand[i]], pt: PTS[S.pt[i]], sup: S.suppliers ? S.suppliers[S.supplier[i]] : "",
+      rows.push({ code: String(S.style[i]), desc: S.desc[i], brand: mergedBrand(S.cg[i], S.brand[i]), brand0: BRANDS[S.brand[i]], pt: PTS[S.pt[i]], sup: S.suppliers ? S.suppliers[S.supplier[i]] : "",
         qs: [...o.qs].sort().join(" "), a });
     }
     return rows;
@@ -2076,7 +2109,7 @@ function renderAsr(page, st, main) {
   if (asrView === "styles") {
     const q = asrSq.trim().toLowerCase();
     let base = asrInfoRows();
-    if (q) base = base.filter(r => (r.code + " " + r.desc + " " + r.brand + " " + r.pt + " " + r.sup).toLowerCase().includes(q));
+    if (q) base = base.filter(r => (r.code + " " + r.desc + " " + r.brand + " " + r.brand0 + " " + r.pt + " " + r.sup).toLowerCase().includes(q));
     const levels = ASR_SUBS.map(x => x[0]).filter(d => asrSubs.has(d) && d !== asrBy);
     const grouped = asrInfoGroup(base, asrBy, levels);
     const key = { s: r => r.a.s, sh: r => r.a.sh, cov: r => div(r.a.sohu, asrFw(r.a)) ?? -1, sohu: r => r.a.sohu }[asrSort] || (r => r.a.s);
@@ -2087,13 +2120,16 @@ function renderAsr(page, st, main) {
     lastTable = { cols: t.cols.map(c => ({ label: c.label, t: c.t === "wc" ? "dec" : c.t })), first: t.first,
       rows: xr.map(r => ["  ".repeat(r.depth || 0) + r.code + (r.sub ? " total" : ""), ...t.cols.map(c => r.sub && c.t === "txt" ? (c.label === ASR_DIM[r.dim] ? r.code : "") : c.f(r))]),
       total: ["Total", ...t.cols.map(c => c.t === "txt" ? "" : c.f(t.tot))], kinds: xr.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") };
+    // brands merged within a class group (see brandMerge), for the rows in this selection: hover for the list
+    const merged = [...new Set(base.filter(r => r.brand0 !== r.brand).map(r => r.brand0 + " → " + r.brand))].sort();
+    const mergeNote = merged.length ? ` Brands that share a first word within a class group are merged under the words they share: <span class="mnote" title="${esc(merged.join("\n"))}" style="text-decoration:underline dotted;cursor:help">${nf0.format(merged.length)} merged here</span> (${esc(merged.slice(0, 3).join("; "))}${merged.length > 3 ? "; …" : ""}).` : "";
     const subSeg = `<span class="seg" role="group" aria-label="Subtotals">${ASR_SUBS.map(([k, l]) => `<button data-asrsub="${k}" aria-pressed="${asrSubs.has(k)}"${k === asrBy ? " disabled title=\"Already the rows\"" : ""}>${l}</button>`).join("")}</span>`;
     main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Style info</h2><label class="note">View by</label>${mfSeg("asrby", asrBy, ASR_BY, "View by")}
       <input id="asrSq" type="search" placeholder="Find a ${noun}, description, brand, product type or supplier" value="${esc(asrSq)}" aria-label="Search">
       <label class="note">Subtotals</label>${subSeg}
       <label class="note">${asrBy === "style" ? (META.skey === "Style colour" ? "Style colours" : "Styles") : "Rows"}</label><span class="seg" role="group" aria-label="Show the rows under the subtotals">${[["1", "Show"], ["0", "Hide"]].map(([k, l]) => `<button data-asrleaf="${k}" aria-pressed="${asrLeaves === (k === "1")}"${levels.length ? "" : " disabled title=\"Turn on a subtotal to hide the rows under it\""}>${l}</button>`).join("")}</span>
       <label class="note">Sort by</label>${mfSeg("asrs", asrSort, ASR_SORTS, "Sort by")}<span class="spacer"></span><span class="note">${nf0.format(base.length)} ${noun}s${asrBy !== "style" ? ` in ${nf0.format(new Set(base.map(r => r[asrBy])).size)} ${{ brand: "brands", pt: "product types", sup: "suppliers" }[asrBy]}` : ""}</span></div>
-      <p class="note" style="padding:0 12px 8px">${noun[0].toUpperCase() + noun.slice(1)}s with a replenishment forecast in the OOS style file that are No NCV only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Weeks cover = SOH units ÷ forecast / wk; forward cover incl inbound = (SOH + in transit + on order units) ÷ forecast / wk.${joinNote}</p>${t.html}</section>`;
+      <p class="note" style="padding:0 12px 8px">${noun[0].toUpperCase() + noun.slice(1)}s with a replenishment forecast in the OOS style file that are No NCV only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Weeks cover = SOH units ÷ forecast / wk; forward cover incl inbound = (SOH + in transit + on order units) ÷ forecast / wk.${joinNote}${mergeNote}</p>${t.html}</section>`;
     $$("[data-asrby]").forEach(b => b.onclick = () => { asrBy = b.dataset.asrby; renderPage(); });
     $$("[data-asrleaf]").forEach(b => b.onclick = () => { asrLeaves = b.dataset.asrleaf === "1"; renderPage(); });
     $$("[data-asrsub]").forEach(b => b.onclick = () => { const k = b.dataset.asrsub; asrSubs.has(k) ? asrSubs.delete(k) : asrSubs.add(k); renderPage(); });

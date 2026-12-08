@@ -47,6 +47,11 @@ test("table views and toggles", async () => {
   // a class group with only one brand doesn't list it: every run of brand rows has at least two
   const runs = await page.$$eval("#main tbody tr", trs => { const out = []; let n = 0; for (const tr of trs) { if (tr.classList.contains("brand")) n++; else { if (n) out.push(n); n = 0; } } if (n) out.push(n); return out; });
   assert.ok(runs.length && runs.every(n => n > 1), runs.join(","));
+  // brands sharing a first word in a class group are one row (Calvin Klein Jeans / Women under Calvin Klein)
+  const brandRows = await page.$$eval("#main tbody tr.brand td.first", t => t.map(x => x.textContent.trim()));
+  assert.ok(brandRows.includes("Calvin Klein"), "merged brand listed");
+  assert.ok(!brandRows.some(b => /Calvin Klein (Jeans|Women)/.test(b)), "Calvin Klein Jeans / Women merged on Merchandise");
+  assert.ok(brandRows.some(b => /^The /.test(b)), "brands sharing only 'The' stay apart");
   for (const id of ["product-type", "brand", "location", "ncv"]) {
     await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);
     assert.match(await mainText(), /% of stock/, `${id} has the stock to sales columns`);

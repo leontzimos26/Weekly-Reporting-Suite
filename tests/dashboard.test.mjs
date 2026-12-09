@@ -676,6 +676,57 @@ test("Marketing calendar: depth key, consumer spend by day opening to B&M and on
   assert.deepEqual(errors, []);
 });
 
+test("Marketing calendar: Summer / Winter toggle, this financial year vs last, opening on today's season", async () => {
+  await page.click('#tabs a[href="#marketing-calendar"]'); await page.waitForTimeout(500);
+  // both halves are offered (the fixtures have SH26, WH26 and SH27; WH25 is two financial years back and dropped)
+  assert.deepEqual(await page.$$eval("[data-mkh]", b => b.map(x => x.textContent)), ["Summer", "Winter"]);
+  const segs = () => page.$$eval("[data-mks]", b => b.map(x => x.textContent));
+  const pick = async h => { await page.click(`[data-mkh="${h}"]`); await page.waitForTimeout(300); };
+  await pick("Summer");
+  assert.deepEqual(await segs(), ["SH27", "SH26", "SH27 vs SH26"]);
+  const camps = () => page.$$eval(".mkbar[data-mk] .mkl b", b => [...new Set(b.map(x => x.textContent))]);
+  assert.ok((await camps()).every(c => /^(Instore Tactical|Brand Event|Catalogue)$/.test(c)), "summer offers only");
+  // Winter: this financial year's winter (WH27) isn't in the file yet, so TY is laid out from the season dates and empty;
+  // LY is WH26, on the same retail week and weekday
+  await pick("Winter");
+  assert.equal(await page.$eval('[data-mkh="Winter"]', b => b.getAttribute("aria-pressed")), "true");
+  assert.deepEqual(await segs(), ["WH27", "WH26", "WH27 vs WH26"]);
+  assert.match(await mainText(), /Marketing calendar · WH27/);
+  assert.equal(await page.$$eval(".mkbar[data-mk]", b => b.length), 0);
+  assert.match(await mainText(), /no WH27 offers yet/);
+  assert.match(await page.$eval(".mkd", d => d.textContent), /^Wk 1 Sun 24 Jan/);
+  await page.click('[data-mks="0"]'); await page.waitForTimeout(300);
+  assert.ok((await camps()).every(c => /^(Winter Warmers|Mid Season Sale|Stocktake Sale)$/.test(c)) && (await camps()).length, "winter offers only");
+  // winter event descriptions ("WH26 Wk01 SUN - Mid Season Sale - 7-Day Offers") read as the event name, like summer's
+  assert.ok((await page.$$eval(".mkbar[data-mk] .mkl em", e => e.map(x => x.textContent))).every(t => /^(7-Day|Duration) Offers$/.test(t)));
+  assert.match(await page.$eval(".mkd", d => d.textContent), /^Wk 1 Sun 25 Jan/);
+  await page.click('[data-mks="2"]'); await page.waitForTimeout(300);
+  assert.ok(await page.$$eval(".mkbar.ly[data-mk]", b => b.length) > 0);
+  assert.match(await page.$eval(".mkd", d => d.textContent), /^Wk 1 Sun 24 Jan · LY 25 Jan/);
+  // the export names the season of each bar
+  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  assert.ok(isXlsx(readFileSync(await d.path())));
+  assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
+  await page.click('[data-mks="1"]'); await pick("Summer");
+  assert.deepEqual(errors, []);
+});
+
+test("Marketing calendar opens on the season today falls in (Melbourne / Sydney date)", async () => {
+  for (const [now, half, first] of [["2026-12-09T10:00:00+11:00", "Summer", /^Wk 1 Sun 26 Jul/], ["2027-03-10T10:00:00+11:00", "Winter", /^Wk 1 Sun 24 Jan/],
+    ["2027-01-24T00:30:00+11:00", "Winter", /^Wk 1 Sun 24 Jan/], ["2027-01-23T23:30:00+11:00", "Summer", /^Wk 1 Sun 26 Jul/]]) {
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } }), p = await ctx.newPage(), errs = [];
+    p.on("pageerror", e => errs.push(e.message));
+    await p.clock.install({ time: new Date(now) });
+    await p.goto(`file://${process.cwd()}/${OUT}/plain.html`);
+    await p.waitForSelector("#email", { timeout: 60000 });
+    await p.click('#tabs a[href="#marketing-calendar"]'); await p.waitForTimeout(500);
+    assert.equal(await p.$eval('[data-mkh][aria-pressed="true"]', b => b.textContent), half, now);
+    assert.match(await p.$eval(".mkd", d => d.textContent), first, now);
+    assert.deepEqual(errs, []);
+    await ctx.close();
+  }
+});
+
 test("Forward look: projected cover against a target band, with flags, export and a summary headline", async () => {
   await page.click('#tabs a[href="#forward"]'); await page.waitForTimeout(500);
   const txt = await mainText();

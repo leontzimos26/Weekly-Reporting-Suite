@@ -2,7 +2,8 @@
 
 Keeps apparel offers only: TPCs B20, B25, B30, B40, B45, the apparel concession
 businesses under B70 (mapped to their apparel TPC) and cross-company offers.
-The latest season in the file is this year (TY); the one before it is LY.
+The latest season in the file is this year (TY); LY is the same half (Summer / Winter) of the financial year
+before. Every season of this financial year and last is kept, so the marketing calendar can show either half.
 """
 import re
 
@@ -39,6 +40,20 @@ def _depth(name):
     return v if 5 <= v <= 90 else None
 
 
+SEASON_CODE = re.compile(r"^([SW])H\s*(\d{2})$", re.I)
+
+
+def season_info(code, start_day):
+    """(half, financial year) of a season: from its code (SH27 = Summer FY27, WH26 = Winter FY26), else from its dates
+    (a season starting in July / August is Summer of the financial year ending the July after)."""
+    m = SEASON_CODE.match(str(code).strip())
+    if m:
+        return ("Summer" if m.group(1).upper() == "S" else "Winter", 2000 + int(m.group(2)))
+    mid = pd.Timestamp("1970-01-01") + pd.Timedelta(days=start_day + 91)
+    summer = mid.month >= 8 or mid.month == 1
+    return ("Summer" if summer else "Winter", mid.year + 1 if summer and mid.month >= 8 else mid.year)
+
+
 def read_promo(path):
     d = pd.read_excel(path, engine="calamine")
     d.columns = [str(c).strip() for c in d.columns]
@@ -51,10 +66,7 @@ def read_promo(path):
         s = re.sub(r"(?i)childrens's", "Children's", s)
         return s
     d["business_name"] = d["business_name"].map(canon)
-    seasons = sorted(d["Season"].astype(str).str.strip().unique())
-    ty, ly = seasons[-1], (seasons[-2] if len(seasons) > 1 else None)
     d["Season"] = d["Season"].astype(str).str.strip()
-    d = d[d["Season"].isin([s for s in (ty, ly) if s])]
     d["wk"] = d["Week"].astype(str).str.extract(r"(\d+)")[0].astype(int)
     d["start_date"] = pd.to_datetime(d["start_date"]).dt.normalize()
     d["end_date"] = pd.to_datetime(d["end_date"]).dt.normalize()
@@ -62,14 +74,22 @@ def read_promo(path):
     day = lambda s: ((s - epoch).dt.days).astype(int)
     # season start = Sunday on or before the earliest week-1 start date
     s0 = {}
-    for s in (ty, ly):
-        if not s:
-            continue
+    for s in d["Season"].unique():
         w1 = d[(d["Season"] == s) & (d["wk"] == 1)]["start_date"].min()
         if pd.isna(w1):
             w1 = d[d["Season"] == s]["start_date"].min()
         w1 = w1 - pd.Timedelta(days=(w1.weekday() + 1) % 7)
         s0[s] = int((w1 - epoch).days)
+    # each season is a half of a financial year: Summer (late July to January) or Winter (February to July)
+    info = {s: season_info(s, s0[s]) for s in s0}
+    order = sorted(s0, key=lambda s: (info[s][1], info[s][0] == "Winter", s0[s]))
+    # TY = the latest season; LY = the same half of the financial year before (SH27 vs SH26), for the Promotions page.
+    # The marketing calendar can show either half of this financial year against the same half last financial year.
+    ty = order[-1]
+    ty_half, ty_fy = info[ty]
+    ly = next((s for s in reversed(order) if info[s] == (ty_half, ty_fy - 1)), None)
+    keep = [s for s in order if info[s][1] in (ty_fy, ty_fy - 1)]
+    d = d[d["Season"].isin(keep)]
     cat = lambda col: sorted(d[col].fillna("").astype(str).str.strip().unique())
     camps, buses, stats, avails = cat("Campaign"), cat("business_name"), cat("Offer status"), cat("store_availability")
     ix = lambda vals, col: d[col].fillna("").astype(str).str.strip().map({v: i for i, v in enumerate(vals)}).astype(int).tolist()
@@ -82,7 +102,7 @@ def read_promo(path):
     evs = sorted(evd.unique())
     def ev_name(desc, camp):
         parts = [p.strip() for p in desc.split(" - ")]
-        if parts and re.match(r"(?i)^SH\d+\s+Wk\s*\d+", parts[0]):
+        if parts and re.match(r"(?i)^[SW]H\d+\s+Wk\s*\d+", parts[0]):
             parts = parts[1:]
         if parts and parts[0].lower() == str(camp).strip().lower():
             parts = parts[1:]
@@ -92,10 +112,12 @@ def read_promo(path):
     ev_ix = {v: i for i, v in enumerate(evs)}
     mix = pd.to_numeric(d.get("perc_est_sales_mix_offer_to_event"), errors="coerce").fillna(0)
     out = {
-        "ty": ty, "ly": ly, "s0": [s0.get(ly), s0[ty]],
+        "ty": ty, "ly": ly, "s0": [s0.get(ly), s0[ty]], "fy": ty_fy,
+        "seasons": [{"code": s, "half": info[s][0], "fy": info[s][1], "s0": s0[s]} for s in keep],
         "camps": camps, "evs": ev_names, "bus": buses, "stats": stats, "avails": avails,
         "rows": {
-            "s": (d["Season"] == ty).astype(int).tolist(),  # 1 = TY, 0 = LY
+            "s": np.select([d["Season"] == ty, d["Season"] == (ly or "\0")], [1, 0], -1).tolist(),  # 1 = TY, 0 = LY, -1 = another season
+            "sx": d["Season"].map({s: i for i, s in enumerate(keep)}).astype(int).tolist(),  # index into seasons
             "wk": d["wk"].tolist(),
             "tpc": d["code"].tolist(),
             "bus": ix(buses, "business_name"),

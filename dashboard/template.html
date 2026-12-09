@@ -566,11 +566,23 @@ const MF_VIEWS = [
   { id: "mix", label: "Merchandise mix", key: i => CGS[i].mix },
   ...(REMIT_ON ? [{ id: "remit", label: "Remit", key: i => remitOf(i) }] : []),
 ];
+// The view an MFP table's rows are grouped by. With subtotals on, a row is split by the view's levels too: a category
+// sits under more than one merchandise mix (Mens Accessories is under MEBs and National Brand), and each mix's part
+// has to be under that mix's subtotal. Summed into one row it would land under one mix only (the first class group's),
+// leaving the mix subtotals wrong. Flat, a category is one row summed across every mix it is under.
+const mfSplitMemo = new WeakMap();
+function mfSplit(view) {
+  if (!view.levels) return view;
+  let v = mfSplitMemo.get(view);
+  if (!v) mfSplitMemo.set(view, v = { ...view, key: i => view.levels.map(f => f(i)).concat(view.key(i)).join("\u0001"), name: view.key });
+  return v;
+}
+function mfView(page, st) { const view = page.views.find(v => v.id === st.view) || page.views[0]; return st.subs ? mfSplit(view) : view; }
 const mfGroupsMemo = new WeakMap();
 function mfGroups(view) { let g = mfGroupsMemo.get(view); if (!g) mfGroupsMemo.set(view, g = mfGroupsNow(view)); return g; }
 function mfGroupsNow(view) {
   const ix = new Map(), names = [], rep = [];
-  const lookup = Int32Array.from(CGS, (c, i) => { const k = view.key(i); if (!ix.has(k)) { ix.set(k, names.length); names.push(k); rep.push(i); } return ix.get(k); });
+  const lookup = Int32Array.from(CGS, (c, i) => { const k = view.key(i); if (!ix.has(k)) { ix.set(k, names.length); names.push(view.name ? view.name(i) : k); rep.push(i); } return ix.get(k); });
   return { names, rep, groupOf: c => lookup[c] };
 }
 const mfSeg = (attr, cur, opts, aria) => `<span class="seg" role="group" aria-label="${aria}">${opts.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join("")}</span>`;
@@ -738,7 +750,7 @@ function fwdCols(ws) {
 }
 function renderFwd(page, st, main) {
   if (!MFD || MF_A === null) return mfMissing(main);
-  const view = page.views.find(v => v.id === st.view) || page.views[0];
+  const view = mfView(page, st);
   const { rows, total, ws } = fwdRows(view);
   if (!ws.length) { main.innerHTML = `<div class="empty">There are no weeks after ${esc(mfWeekLabel(MF_A))} in the MFP data to look ahead to.</div>`; return; }
   const P = rows.map(r => [r, fwdCalc(r.a)]), T = fwdCalc(total);
@@ -789,7 +801,7 @@ function fwdHeadline() {
 }
 function renderCategory(page, st, main) {
   if (!MFD || MF_A === null) return mfMissing(main);
-  const view = page.views.find(v => v.id === st.view) || page.views[0];
+  const view = mfView(page, st);
   const ws = mfWeeks(mfPer);
   const { rows, total } = mfRowsFor(view, [["", ws]]);
   const perSegM = mfSeg("mper", mfPer, MF_PER, "Period");
@@ -797,7 +809,7 @@ function renderCategory(page, st, main) {
 }
 function renderSwing(page, st, main) {
   if (!MFD || MF_A === null) return mfMissing(main);
-  const view = page.views.find(v => v.id === st.view) || page.views[0];
+  const view = mfView(page, st);
   const B = [["l4:", mfWeeks("l4"), "Last 4 weeks"], ["std:", mfWeeks("std"), "STD"], ["n4:", mfWeeks("n4"), "Next 4 weeks"], ["bta:", mfWeeks("bta"), "BTA"]];
   const QS = mfQtrsAhead();
   const { rows, total } = mfRowsFor(view, [...B.map(b => [b[0], b[1]]), ...QS.map((q, k) => [`q${k}:`, q.ws])]);
@@ -819,7 +831,7 @@ function renderSwing(page, st, main) {
   const note = `<p class="note" style="padding:8px 12px 12px">Sales $ only. Last 4 weeks and STD are actuals; next 4 weeks and BTA (balance to achieve, the rest of ${esc(MF.weeks[MF_A].season.toLowerCase())}) are the TY working plan. STD and BTA are seasonal. Swing is the change in the variance % to ${vsLbl()}: a positive swing means the plan needs a better trend than recent trading has delivered. As at ${esc(mfWeekLabel(MF_A))}.</p>`;
   if (!cols.find(c => c.id === st.sort) && st.sort !== "label") { st.sort = "std:s_ty"; st.dir = -1; }
   renderMfpTable(page, st, main, { title: "Swing report", cols, rows, total, extraBar: "", note });
-  main.insertAdjacentHTML("beforeend", swingRiskHtml(view));
+  main.insertAdjacentHTML("beforeend", swingRiskHtml(page.views.find(v => v.id === st.view) || page.views[0]));
 }
 // Risk: what the plan needs vs what the recent trend delivers.
 // Trend = last 4 weeks sales vs LY; applied to LY for the next 4 weeks and the BTA weeks.
@@ -956,7 +968,7 @@ const AH_COLS = [
 ];
 function renderAged(page, st, main) {
   if (!AH) { main.innerHTML = `<div class="empty">The aged health data isn't in this build.</div>`; return; }
-  const view = page.views.find(v => v.id === st.view) || page.views[0];
+  const view = mfView(page, st);
   const G = mfGroups(view), acc = new Map();
   AH.cg.forEach((c, k) => {
     if (!masks.cg[c]) return;

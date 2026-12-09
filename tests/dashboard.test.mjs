@@ -397,6 +397,45 @@ test("Swing report: BTA sales risk at the STD run rate", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("Swing report: a category under more than one merchandise mix rolls up into each mix's subtotal", async () => {
+  await page.click('#tabs a[href="#swing"]'); await page.waitForTimeout(500);
+  await page.click('[data-view="cat"]'); await page.waitForTimeout(300);
+  const num = x => { const t = x.replace(/[,$\s]/g, "").replace(/[−–]/g, "-"); const m = t.match(/^\((.*)\)$/); return m ? -Number(m[1]) : Number(t); };
+  // the rows and the STD TY sales column, at full precision so the sums are exact
+  await page.click('[data-unit="$"]').catch(() => {}); await page.waitForTimeout(300);
+  const read = () => page.$eval("#main table.t", t => {
+    const hr = t.querySelectorAll("thead tr"), grp = [];
+    for (const th of hr[0].children) for (let i = 0; i < (th.colSpan || 1); i++) grp.push(th.textContent.trim());
+    const lab = [...hr[hr.length - 1].children].map(th => th.textContent.trim());
+    const ci = grp.findIndex((g, i) => g.startsWith("STD") && lab[i] === "TY");
+    return [...t.querySelectorAll("tbody tr")].map(tr => ({ sub: tr.classList.contains("sub"), total: tr.classList.contains("total"),
+      depth: tr.classList.contains("d0") ? 0 : tr.classList.contains("d1") ? 1 : 2,
+      label: tr.querySelector("td.first").textContent.replace(/[▾▸]/g, "").replace(/\s+\d+$/, "").trim(), v: tr.children[ci].textContent.trim() }));
+  });
+  await page.click('[data-subs="0"]'); await page.waitForTimeout(300);
+  const flat = (await read()).filter(r => !r.total);
+  await page.click('[data-subs="1"]'); await page.waitForTimeout(300);
+  const tree = await read(), total = num(tree.find(r => r.total).v);
+  // subtotals: TPCs add up to the total, each TPC's mixes to the TPC, each mix's categories to the mix
+  const near = (a, b, m) => assert.ok(Math.abs(a - b) <= 1, `${m}: ${a} vs ${b}`);
+  const body = tree.filter(r => !r.total);
+  near(body.filter(r => r.sub && r.depth === 0).reduce((s, r) => s + num(r.v), 0), total, "TPCs to the total");
+  body.forEach((r, i) => {
+    if (!r.sub) return;
+    let s = 0; for (let j = i + 1; j < body.length && (!body[j].sub || body[j].depth > r.depth); j++) if (body[j].depth === r.depth + 1 && (body[j].sub || r.depth === 1)) s += num(body[j].v);
+    near(s, num(r.v), r.label);
+  });
+  // a category listed under two mixes: its flat row is the sum of its rows under each mix
+  const leaves = body.filter(r => !r.sub), byCat = new Map();
+  for (const r of leaves) byCat.set(r.label, (byCat.get(r.label) || []).concat(num(r.v)));
+  const split = [...byCat].filter(([, v]) => v.length > 1);
+  assert.ok(split.length, "the fixtures have a category under more than one mix");
+  for (const [cat, v] of split) near(v.reduce((a, b) => a + b, 0), num(flat.find(r => r.label === cat).v), cat);
+  assert.equal(flat.length, byCat.size, "flat: one row per category, summed across its mixes");
+  await page.click('[data-unit="$000"]'); await page.waitForTimeout(200);
+  assert.deepEqual(errors, []);
+});
+
 test("tabs in the agreed order", async () => {
   const ids = await page.$$eval("#tabs a", a => a.map(x => x.getAttribute("href").slice(1)));
   const want = ["summary", "category", "wssi", "merchandise", "brand", "newness", "product-type", "ncv", "location", "asr", "consumer-spend", "aged-health", "top-styles", "swing", "forward", "promotions", "marketing-calendar"];

@@ -130,6 +130,29 @@ def clean_str(v, blank="(blank)"):
     return s if s and s != "0" else blank
 
 
+def class_index(cgi):
+    """The Class Group Index, one row per class group code (index: the code as an int).
+
+    The code is the key everywhere; names and the hierarchy only ever come from here, so a renamed class group
+    just shows its new name. The first nine columns are positional; Remit is optional and found by its heading,
+    so files without it still build (every class group is then "Unmapped" for Remit). Rows without a numeric
+    code (blank rows, a Total row) are skipped, a code saved as text ("1234") counts as 1234, and a code listed
+    twice keeps its first row."""
+    remit_col = next((c for c in cgi.columns if str(c).strip().lower() == "remit"), None)
+    remit = cgi[remit_col] if remit_col is not None else pd.Series([None] * len(cgi), index=cgi.index)
+    cgi = cgi.iloc[:, :9].copy()
+    cgi.columns = ["id", "desc", "tpc_id", "tpc", "cat_id", "cat", "mcat_id", "mcat", "mix"]
+    cgi["remit"] = remit.to_numpy()
+    ids = pd.to_numeric(cgi["id"].map(lambda v: str(v).strip() if isinstance(v, str) else v), errors="coerce")
+    keep = ids.notna() & (ids == ids.round())
+    cgi = cgi[keep].assign(id=ids[keep].astype("int64"))
+    dup = sorted(set(cgi.loc[cgi["id"].duplicated(), "id"]))
+    if dup:
+        print(f"class group index: {len(dup)} code{'s' if len(dup) > 1 else ''} listed more than once, first row used: "
+              f"{', '.join(map(str, dup[:10]))}{' ...' if len(dup) > 10 else ''}")
+    return cgi.drop_duplicates("id").set_index("id")
+
+
 def scale_of(money):
     return 100 if money is True else 1
 
@@ -241,16 +264,9 @@ def build(args):
     sty["colour"] = sty["Clearance Cycle"].map(
         lambda v: NO_COLOUR if clean_str(v) in ("No Clearance Cycle Label", "(blank)") else clean_str(v).title())
 
-    # class groups (merch hierarchy from the Class Group Index)
-    # the first nine columns are positional; Remit is optional and found by its heading, so files without it
-    # still build (every class group is then "Unmapped" for Remit)
-    remit_col = next((c for c in cgi.columns if str(c).strip().lower() == "remit"), None)
-    remit = cgi[remit_col] if remit_col is not None else pd.Series([None] * len(cgi), index=cgi.index)
-    cgi = cgi.iloc[:, :9].copy()
-    cgi.columns = ["id", "desc", "tpc_id", "tpc", "cat_id", "cat", "mcat_id", "mcat", "mix"]
-    cgi["remit"] = remit.to_numpy()
-    cg_ids = sorted(set(cgi["id"]) | set(loc["cg"]) | set(sty["cg"]))
-    cgi = cgi.set_index("id")
+    # class groups (names and merch hierarchy from the Class Group Index, keyed on the class group code)
+    cgi = class_index(cgi)
+    cg_ids = sorted(set(cgi.index) | set(loc["cg"]) | set(sty["cg"]))
     cg_desc_fallback = dict(zip(loc["cg"], loc["Class Group DESC"]))
     cgs = []
     for cid in cg_ids:

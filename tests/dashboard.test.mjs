@@ -454,9 +454,65 @@ test("Consumer Spend: season to date, latest week open, LY on retail week and we
   assert.deepEqual(errors, []);
 });
 
+test("Consumer Spend Days out: 7-day slots to a date, LFL LY, days forward, merchandise over the same days", async () => {
+  await page.click('#tabs a[href="#consumer-spend"]'); await page.waitForTimeout(400);
+  await page.click('[data-csv="days"]'); await page.waitForTimeout(400);
+  const n = s => +s.replace(/[$,]/g, "");
+  const rows = () => page.$$eval("#main section:first-child tbody tr", trs => trs.map(tr => ({ cls: tr.className, td: [...tr.cells].map(x => x.textContent.trim()) })));
+  // Christmas Day by default: data runs to 28 Nov 2026, so most TY days are still to come; LY is 25 Dec 2025
+  assert.equal(await page.$eval("#csDoP", s => s.value), "xmas");
+  assert.equal(await page.$eval("#csDoT", s => s.value), "2026-12-25");
+  let r = await rows();
+  assert.match(r[0].td[0], /^LFL to date · 2 of 29 days$/);
+  assert.match(r[0].td[1], /Thu 25 Dec 2025$/);
+  assert.ok(r.some(x => /^LY still to come · 27 days$/.test(x.td[0])));
+  const slots = r.filter(x => x.cls === "sub d0" && !/^LY /.test(x.td[0])).map(x => x.td[0].split(" · ")[0].replace(/^▾ /, ""));
+  assert.deepEqual(slots, ["4 weeks out (days 22–28 before)", "3 weeks out (days 15–21 before)", "2 weeks out (days 8–14 before)", "1 week out (days 1–7 before)", "On the day"]);
+  assert.ok(r.filter(x => x.cls === "csnc ly").every(x => x.td[2] === "–"), "days to come have no TY");
+  // Black Friday: LY is Black Friday LY (Fri 28 Nov 2025), all TY days in; slots add up to the total
+  await page.selectOption("#csDoP", "bf"); await page.waitForTimeout(300);
+  r = await rows();
+  assert.match(r[0].td[0], /^4 weeks out to Fri 27 Nov 2026 · 29 days$/);
+  assert.match(r[0].td[1], /Fri 28 Nov 2025$/);
+  const days = r.filter(x => x.cls === "");
+  assert.equal(days.length, 29);
+  for (const x of days) assert.equal(x.td[0].slice(0, 3), x.td[1].slice(0, 3), "same event LY keeps weekdays together");
+  await page.click('[data-csdoly="wk"]'); await page.waitForTimeout(300);
+  assert.match((await rows())[0].td[1], /Fri 28 Nov 2025$/, "Wk/weekday LY lands on the same day here");
+  await page.click('[data-csdoly="date"]');
+  await page.click('[data-csdod="fwd"]'); await page.waitForTimeout(300);
+  r = await rows();
+  assert.match(r.find(x => x.cls === "sub d0" && !/^LY /.test(x.td[0])).td[0], /On the day · 27 Nov/);
+  assert.ok(r.some(x => /1 week after \(days 1–7 after\)/.test(x.td[0])));
+  // a typed date, 2 weeks: whole window in the data
+  await page.fill("#csDoT", "2026-10-01"); await page.dispatchEvent("#csDoT", "change");
+  await page.selectOption("#csDoN", "2"); await page.waitForTimeout(300);
+  assert.equal(await page.$eval("#csDoP", s => s.value), "");
+  r = await rows();
+  assert.match(r[0].td[0], /^2 weeks forward from Thu 1 Oct 2026 · 15 days$/);
+  const total = n(r[0].td[2]);
+  assert.ok(Math.abs(r.filter(x => x.cls === "sub d0").reduce((a, x) => a + n(x.td[2]), 0) - total) <= 3);
+  // merchandise over the same days: same total, TPC subtotals add up, a slot narrows it
+  const m = () => page.$$eval("#csDoMerch tbody tr", trs => trs.map(tr => ({ cls: tr.className, td: [...tr.cells].map(x => x.textContent.trim()) })));
+  let mr = await m();
+  assert.equal(n(mr[0].td[1]), total);
+  assert.ok(Math.abs(mr.filter(x => x.cls === "sub d0").reduce((a, x) => a + n(x.td[1]), 0) - total) <= 10);
+  assert.ok(mr.some(x => x.cls === "csbr"), "brands under class groups");
+  await page.selectOption("#csDoSlot", "1"); await page.waitForTimeout(300);
+  mr = await m();
+  assert.match(mr[0].td[0], /^1 week after .+ · 7 days$/);
+  assert.ok(n(mr[0].td[1]) < total);
+  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  assert.ok(isXlsx(readFileSync(await d.path())));
+  await page.selectOption("#csDoP", "xmas"); await page.selectOption("#csDoN", "4"); await page.click('[data-csdod="out"]');
+  await page.click('[data-csv="week"]'); await page.waitForTimeout(300);
+  assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
+  assert.deepEqual(errors, []);
+});
+
 test("Consumer Spend Merchandise view: TPC > mix > category > class group > brand, levels toggle, week and event filters", async () => {
   await page.click('#tabs a[href="#consumer-spend"]'); await page.waitForTimeout(400);
-  assert.deepEqual(await page.$$eval("[data-csv]", b => b.map(x => x.textContent)), ["Week / Event view", "Merchandise view"]);
+  assert.deepEqual(await page.$$eval("[data-csv]", b => b.map(x => x.textContent)), ["Week / Event view", "Merchandise view", "Days out"]);
   const n = s => +s.replace(/[$,]/g, "");
   const seasonTotal = n(await page.$eval("#main tbody tr.total td:nth-child(3)", t => t.textContent));
   await page.click('[data-csv="merch"]'); await page.waitForTimeout(400);

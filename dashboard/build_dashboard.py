@@ -451,7 +451,7 @@ def build(args):
     if args.promo:
         from promo import read_promo
         promo, n_promo = read_promo(args.promo)
-        print(f"promo: {n_promo:,} apparel offers ({promo['ly']} and {promo['ty']})")
+        print(f"promo: {n_promo:,} apparel offers ({', '.join(x['code'] for x in promo['seasons'])}; TY {promo['ty']}, LY {promo['ly']})")
     cs_gz = b""
     if args.cs:
         from cs import read_cs

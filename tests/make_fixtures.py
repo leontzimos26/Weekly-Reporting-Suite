@@ -257,6 +257,21 @@ def promo():
                              t, R.choice(biz.get(t, [t.split(" - ")[-1] + " Business"])), (b - a).days + 1,
                              pd.Timestamp(a), pd.Timestamp(b), R.choice(["Closed", "Approved", "Live"])] + ["Y"] * 6 + [R.choice(["Y", "N"]), "Y",
                              R.choice(["All Stores", "Selected Stores"])] + [None] * 20 + [round(R.uniform(0, 0.4), 4), round(R.uniform(0, 0.4), 4)])
+    # winter halves on their own random stream (so the summer rows stay as they were): WH26 is last financial
+    # year's winter (no WH27 yet); WH25 is two financial years back and is dropped by the build
+    wr = random.Random(11)
+    for season, start, weeks in (("WH25", dt.date(2025, 1, 26), 4), ("WH26", dt.date(2026, 1, 25), 26)):
+        for w in range(1, weeks + 1):
+            wk0 = start + dt.timedelta(days=7 * (w - 1))
+            for k in range(wr.randint(2, 5)):
+                t = wr.choice(tpcs[:5])
+                a = wk0 + dt.timedelta(days=wr.randint(0, 4)); b = a + dt.timedelta(days=wr.randint(2, 9))
+                depth = wr.choice([20, 30, 40, 50])
+                camp = wr.choice(["Winter Warmers", "Mid Season Sale", "Stocktake Sale"])
+                ev = f"{season} Wk{w:02d} SUN - {camp} - {'7-Day Offers' if k % 2 else 'Duration Offers'}"
+                rows.append([season, f"Wk{w:02d}", camp, ev, 300000000 + len(rows), 200000000 + w, f"{depth}% off selected styles",
+                             t, t.split(" - ")[-1] + " Business", (b - a).days + 1, pd.Timestamp(a), pd.Timestamp(b), "Closed"]
+                            + ["Y"] * 6 + ["Y", "Y", "All Stores"] + [None] * 20 + [0.1, 0.1])
     return pd.DataFrame(rows, columns=cols)
 
 

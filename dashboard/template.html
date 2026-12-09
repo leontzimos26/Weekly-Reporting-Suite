@@ -1336,7 +1336,7 @@ let CSD = null, csCamp = -1, csEv = ""; // csEv: one TY event of the campaign ("
 // csView: "week" (Week / Event view, day by day) or "merch" (Merchandise view); csMwk: the Merchandise view's week (0 = all);
 // csLv: the merchandise levels on in the Merchandise view
 let csView = "week", csMwk = 0, csLv = new Set(["tpc", "mix", "cat", "cg", "brand"]);
-const CS_VIEWS = [["week", "Week / Event view"], ["merch", "Merchandise view"]];
+const CS_VIEWS = [["week", "Week / Event view"], ["merch", "Merchandise view"], ["days", "Days out"]];
 const CS_M = [["cs", "Consumer spend"], ["bm", "B&M"], ["on", "Online"]];
 const csDate = d => prDateFmt.format(new Date(d * 864e5));
 const csDay = d => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][((d + 4) % 7 + 7) % 7];
@@ -1448,6 +1448,7 @@ const csOpenState = { open: null, key: "" };
 function renderCs(page, st, main) {
   if (!CSD) { main.innerHTML = `<div class="empty">The Customer Spend Report isn't in this build.</div>`; return; }
   if (csView === "merch") return renderCsMerch(page, st, main);
+  if (csView === "days") return renderCsDays(page, st, main);
   const camps = csCampaigns(); if (csCamp >= 0 && !camps.includes(csCamp)) csCamp = -1;
   const evs = csCamp >= 0 ? csEvents(csCamp) : []; if (csEv && !evs.includes(csEv)) csEv = "";
   const agg = csAgg(), { rows, note } = csBuild(agg), cols = csCols();
@@ -1511,7 +1512,8 @@ function csIndex() {
   const D = CSD, byDay = new Map();
   for (let k = 0; k < D.d.length; k++) { let l = byDay.get(D.d[k]); if (!l) byDay.set(D.d[k], l = []); l.push(k); }
   const src = D.b ? { n: D.d.length, cg: D.c, brand: D.b, names: D.bn } : null;
-  return csIx = { byDay, src };
+  let first = D.last; for (const d of byDay.keys()) if (d < first) first = d;
+  return csIx = { byDay, src, first };
 }
 // TY and LY days of the period: the week / event view's days (each TY day beside its LY day), cut to the week picked
 function csMerchDays() {
@@ -1558,6 +1560,19 @@ function csMerchNest(leaves, levels) {
   if (levels.length) walk(leaves, 0, "");
   return out;
 }
+const csLvName = k => CS_LV.find(x => x[0] === k)[1];
+// a Merchandise view row: levels above the innermost are subtotals (with a count of the rows inside), brands tinted
+const csMerchRowHtml = cols => { const pad = d => `style="padding-left:${10 + d * 16}px"`;
+  return r => r.sub
+    ? `<tr class="sub d${Math.min(r.depth, 2)}"><td class="first" ${pad(r.depth)} title="${esc(csLvName(r.dim) + ": " + r.label)}">${esc(r.label)} <span class="cnt">${nf0.format(r.n)}</span></td>${cellsHtml(cols, r.a)}</tr>`
+    : `<tr${r.dim === "brand" ? ' class="csbr"' : ""}><td class="first" ${pad(r.depth)} title="${esc(csLvName(r.dim) + ": " + r.label)}">${esc(r.label)}</td>${cellsHtml(cols, r.a)}</tr>`; };
+const csLvSeg = hasBrand => `<span class="seg" role="group" aria-label="Merchandise levels">${CS_LV.map(([k, l]) => `<button data-cslv="${k}" aria-pressed="${csLv.has(k) && (k !== "brand" || hasBrand)}"${k === "brand" && !hasBrand ? ' disabled title="The Customer Spend Report has no Parent Brand column"' : ""}>${l}</button>`).join("")}</span>`;
+// brands merged within a class group, for the note (hover for the list)
+function csMergeNote(hasBrand, levels, leaves) {
+  const merged = hasBrand && levels.includes("brand") ? (() => { const { src } = csIndex(), cgIn = new Set(leaves.map(r => r.c)), out = new Set();
+    for (const x of brandMerge(src).list) if (cgIn.has(x.cg)) for (const f of x.from) out.add(f + " → " + x.name); return [...out].sort(); })() : [];
+  return merged.length ? ` Brands that share a first word within a class group are merged under the words they share: <span class="mnote" title="${esc(merged.join("\n"))}" style="text-decoration:underline dotted;cursor:help">${nf0.format(merged.length)} merged here</span> (${esc(merged.slice(0, 3).join("; "))}${merged.length > 3 ? "; …" : ""}).` : "";
+}
 function renderCsMerch(page, st, main) {
   const camps = csCampaigns(); if (csCamp >= 0 && !camps.includes(csCamp)) csCamp = -1;
   const evs = csCamp >= 0 ? csEvents(csCamp) : []; if (csEv && !evs.includes(csEv)) csEv = "";
@@ -1566,23 +1581,15 @@ function renderCsMerch(page, st, main) {
   const levels = CS_LV.map(x => x[0]).filter(k => csLv.has(k) && (k !== "brand" || hasBrand));
   const { ty, ly } = csMerchDays(), leaves = csMerchLeaves(ty, ly), rows = csMerchNest(leaves, levels), cols = csCols();
   const total = leaves.reduce((t, r) => csAdd(t, r.a), {});
-  const lvName = k => CS_LV.find(x => x[0] === k)[1];
-  const first = levels.length ? levels.map(lvName).join(" / ") : "Total";
+  const first = levels.length ? levels.map(csLvName).join(" / ") : "Total";
   const wkLab = w => `Wk ${w} · ${csDate(CSD.s0 + (w - 1) * 7)} – ${csDate(CSD.s0 + (w - 1) * 7 + 6)}`;
   const per = [csCamp >= 0 ? esc(PR.camps[csCamp].trim()) + (csEv ? ` · ${esc(csEv)}` : "") : "", csMwk ? `Wk ${csMwk}` : csCamp < 0 ? "Season to date" : ""].filter(Boolean).join(" · ");
   const tl = `${csCamp >= 0 ? (csEv ? "Event" : "Campaign") : csMwk ? "Week" : "Season"} to date${ty.length ? ` · ${ty.length} day${ty.length === 1 ? "" : "s"}` : ""}`;
-  const pad = d => `style="padding-left:${10 + d * 16}px"`;
-  const rowHtml = r => r.sub
-    ? `<tr class="sub d${Math.min(r.depth, 2)}"><td class="first" ${pad(r.depth)} title="${esc(lvName(r.dim) + ": " + r.label)}">${esc(r.label)} <span class="cnt">${nf0.format(r.n)}</span></td>${cellsHtml(cols, r.a)}</tr>`
-    : `<tr${r.dim === "brand" ? ' class="csbr"' : ""}><td class="first" ${pad(r.depth)} title="${esc(lvName(r.dim) + ": " + r.label)}">${esc(r.label)}</td>${cellsHtml(cols, r.a)}</tr>`;
+  const rowHtml = csMerchRowHtml(cols);
   const wkSel = `<label class="note" for="csWk">Week</label><select id="csWk" aria-label="Week"><option value="0"${csMwk ? "" : " selected"}>${csCamp < 0 ? "Season to date" : "Every week"}</option>${Array.from({ length: nWk }, (_, i) => nWk - i).map(w => `<option value="${w}"${w === csMwk ? " selected" : ""}>${esc(wkLab(w))}${w === nWk && CSD.last < CSD.s0 + w * 7 - 1 ? " (to date)" : ""}</option>`).join("")}</select>`;
   const opt = PR ? `<label class="note" for="csCamp">Event</label><select id="csCamp" aria-label="Promotional campaign"><option value="-1"${csCamp < 0 ? " selected" : ""}>None: every day</option>${camps.map(ci => `<option value="${ci}"${ci === csCamp ? " selected" : ""}>${esc(PR.camps[ci])}</option>`).join("")}</select>`
     + (evs.length ? `<select id="csEv" aria-label="Event within the campaign"><option value=""${csEv ? "" : " selected"}>All events</option>${evs.map(n => `<option value="${esc(n)}"${n === csEv ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "") : "";
-  const lvSeg = `<span class="seg" role="group" aria-label="Merchandise levels">${CS_LV.map(([k, l]) => `<button data-cslv="${k}" aria-pressed="${csLv.has(k) && (k !== "brand" || hasBrand)}"${k === "brand" && !hasBrand ? ' disabled title="The Customer Spend Report has no Parent Brand column"' : ""}>${l}</button>`).join("")}</span>`;
-  // brands merged within a class group, for the note (hover for the list)
-  const merged = hasBrand && levels.includes("brand") ? (() => { const { src } = csIndex(), cgIn = new Set(leaves.map(r => r.c)), out = new Set();
-    for (const x of brandMerge(src).list) if (cgIn.has(x.cg)) for (const f of x.from) out.add(f + " → " + x.name); return [...out].sort(); })() : [];
-  const mergeNote = merged.length ? ` Brands that share a first word within a class group are merged under the words they share: <span class="mnote" title="${esc(merged.join("\n"))}" style="text-decoration:underline dotted;cursor:help">${nf0.format(merged.length)} merged here</span> (${esc(merged.slice(0, 3).join("; "))}${merged.length > 3 ? "; …" : ""}).` : "";
+  const lvSeg = csLvSeg(hasBrand), mergeNote = csMergeNote(hasBrand, levels, leaves);
   lastTable = { cols, first, rows: rows.map(r => ["  ".repeat(r.depth) + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]),
     total: [tl, ...cols.map(c => c.f(total))], kinds: rows.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") };
   main.innerHTML = `<section class="card">
@@ -1596,6 +1603,151 @@ function renderCsMerch(page, st, main) {
   </section>`;
   $$("[data-cslv]").forEach(b => b.onclick = () => { const k = b.dataset.cslv; csLv.has(k) ? csLv.delete(k) : csLv.add(k); renderPage(); });
   const sw = $("#csWk"); if (sw) sw.onchange = () => { csMwk = +sw.value; renderPage(); };
+  csWireCommon();
+}
+// ---------- Consumer Spend: Days out ----------
+// Spend leading up to (Days out) or following (Days forward) a date picked by the user, such as Christmas Day, in
+// 7-day slots (3 weeks out, 2 weeks out, 1 week out, on the day; or on the day, 1 week after, 2 weeks after), each day
+// beside its like-for-like (LFL) day LY. LY is the same calendar date LY (25 Dec vs 25 Dec), the same event LY for a
+// moving event picked from the list (Black Friday, Mother's Day, Father's Day), or the same retail week and weekday.
+// Subtotals compare only the days TY has data for; days still to come show LY in full, so LY to go reads off them.
+// The second section is the Merchandise view over the same LFL days.
+let csDoT = null, csDoP = "xmas", csDoDir = "out", csDoN = 4, csDoLy = "date", csDoSlot = "all", csDoLfl = true;
+const csDoOpen = { open: null, key: "" };
+const CS_DO_DIR = [["out", "Days out"], ["fwd", "Days forward"]];
+const csUtc = (y, m, d) => Math.round(Date.UTC(y, m, d) / 864e5);
+const csNth = (y, m, wd, n) => { const f = csUtc(y, m, 1); return f + ((wd - csDow(f)) % 7 + 7) % 7 + 7 * (n - 1); }; // nth weekday of a month
+const csDow = d => ((d + 4) % 7 + 7) % 7;
+// dates to pick from: fixed dates, and events that move (their LY is the same event LY)
+const CS_DO_PRE = [
+  ["xmas", "Christmas Day (25 Dec)", y => csUtc(y, 11, 25)],
+  ["xeve", "Christmas Eve (24 Dec)", y => csUtc(y, 11, 24)],
+  ["box", "Boxing Day (26 Dec)", y => csUtc(y, 11, 26)],
+  ["bf", "Black Friday", y => csNth(y, 10, 4, 4) + 1, 1],
+  ["mum", "Mother's Day (2nd Sun May)", y => csNth(y, 4, 0, 2), 1],
+  ["dad", "Father's Day (1st Sun Sep)", y => csNth(y, 8, 0, 1), 1],
+  ["val", "Valentine's Day (14 Feb)", y => csUtc(y, 1, 14)],
+];
+const csIso = d => new Date(d * 864e5).toISOString().slice(0, 10);
+const csFromIso = s => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s || ""); return m ? csUtc(+m[1], +m[2] - 1, +m[3]) : null; };
+const csLong = d => `${csDay(d)} ${csDate(d)} ${csYear(d)}`;
+// a preset's TY date: its first occurrence on or after 60 days before the as-at day
+function csDoPreset(k) { const p = CS_DO_PRE.find(x => x[0] === k); if (!p) return null; const y = csYear(CSD.last); for (const yy of [y - 1, y, y + 1]) { const d = p[2](yy); if (d >= CSD.last - 60) return d; } return p[2](y + 1); }
+// LY target: same event LY (moving presets), same calendar date LY (29 Feb -> 28 Feb), or same retail week and weekday
+function csDoLyT(t) {
+  if (csDoLy === "wk") return t - (CSD.s0 - CSD.ly0);
+  const p = CS_DO_PRE.find(x => x[0] === csDoP);
+  if (p && p[3]) return p[2](csYear(t) - 1);
+  const dt = new Date(t * 864e5), y = dt.getUTCFullYear() - 1, m = dt.getUTCMonth();
+  return csUtc(y, m, Math.min(dt.getUTCDate(), new Date(Date.UTC(y, m + 1, 0)).getUTCDate()));
+}
+// spend columns where TY can be blank (a day still to come): blank TY leaves var $ and var % blank too
+function csDoCols() {
+  return CS_M.flatMap(([k, l]) => [
+    { grp: l, id: k, label: "TY", f: a => a[k] ?? null, t: "$" },
+    { grp: l, id: k + "_ly", label: "LY", f: a => a[k + "_ly"], t: "$" },
+    { grp: l, id: k + "_v", label: "Var $", f: a => a[k] == null ? null : a[k] - a[k + "_ly"], t: "$", c: 1 },
+    { grp: l, id: k + "_vp", label: "Var %", f: a => a[k] == null ? null : varp(a[k], a[k + "_ly"]), t: "pct", c: 1 },
+  ]);
+}
+// the window: each day k days from the date (negative = before), its LY day, and its 7-day slot (0 = the day itself)
+function csDoBuild(agg) {
+  const D = CSD, t = csDoT, lt = csDoLyT(t), first = csIndex().first, n = 7 * csDoN, sg = csDoDir === "out" ? -1 : 1;
+  const has = d => d >= first && d <= D.last, slots = new Map();
+  for (let j = 0; j <= n; j++) {
+    const k = sg * j, d = t + k, l = lt + k, w = Math.ceil(j / 7), T = has(d) ? agg.get(d) : null, L = has(l) ? agg.get(l) : null, a = {};
+    CS_M.forEach(([m], i) => { a[m] = has(d) ? (T ? T[i] : 0) : null; a[m + "_ly"] = L ? L[i] : 0; });
+    let g = slots.get(w); if (!g) slots.set(w, g = { w, days: [] });
+    g.days.push({ d, l, k, a, ty: has(d), lyIn: has(l) });
+  }
+  const zero = () => ({ cs: 0, bm: 0, on: 0, cs_ly: 0, bm_ly: 0, on_ly: 0 });
+  // LFL subtotal: the days TY has data for; a slot with none shows LY in full and a blank TY
+  const lfl = days => { const tyd = days.filter(r => r.ty); if (!tyd.length) { const a = days.reduce((s, r) => csAdd(s, { cs_ly: r.a.cs_ly, bm_ly: r.a.bm_ly, on_ly: r.a.on_ly }), zero()); CS_M.forEach(([m]) => a[m] = null); return a; } return tyd.reduce((s, r) => csAdd(s, r.a), zero()); };
+  const rows = [...slots.values()].sort((a, b) => sg * (a.w - b.w)).map(g => {
+    g.days.sort((x, y) => x.d - y.d);
+    const f = g.days[0].d, e = g.days[g.days.length - 1].d, nt = g.days.filter(r => r.ty).length;
+    const name = g.w === 0 ? "On the day" : `${g.w} week${g.w === 1 ? "" : "s"} ${csDoDir === "out" ? "out" : "after"} (days ${7 * g.w - 6}–${7 * g.w} ${csDoDir === "out" ? "before" : "after"})`;
+    g.label = `${name} · ${csDate(f)}${f !== e ? ` – ${csDate(e)}` : ""}`;
+    g.lyLabel = `${csDate(g.days[0].l)}${f !== e ? ` – ${csDate(g.days[g.days.length - 1].l)}` : ""} ${csYear(g.days[g.days.length - 1].l)}`;
+    g.part = nt && nt < g.days.length ? `${nt} of ${g.days.length} days to date, LFL` : nt ? "" : "still to come: LY only";
+    g.a = lfl(g.days); g.key = String(g.w);
+    return g;
+  });
+  const all = rows.flatMap(g => g.days), tyN = all.filter(r => r.ty).length;
+  return { rows, all, tyN, lt, total: lfl(all) };
+}
+function renderCsDays(page, st, main) {
+  if (csDoT === null) { csDoT = csDoPreset(csDoP); }
+  const agg = csAgg(), { rows, all, tyN, lt, total } = csDoBuild(agg), cols = csDoCols();
+  const key = [csDoT, csDoDir, csDoN, csDoLy].join("|");
+  if (csDoOpen.key !== key || !csDoOpen.open) csDoOpen.open = new Set(rows.map(g => g.key)), csDoOpen.key = key;
+  const open = csDoOpen.open, allOpen = rows.every(g => open.has(g.key));
+  const dirWord = csDoDir === "out" ? "out to" : "forward from", pre = CS_DO_PRE.find(x => x[0] === csDoP);
+  const tName = (pre ? pre[1].replace(/ \(.*\)$/, "") + " · " : "") + csLong(csDoT);
+  const lyHow = csDoLy === "wk" ? "same retail week and weekday LY" : pre && pre[3] ? `${pre[1].replace(/ \(.*\)$/, "")} LY` : "same date LY";
+  const nd = all.length, tl = tyN === nd ? `${csDoN} week${csDoN === 1 ? "" : "s"} ${dirWord} ${csLong(csDoT)} · ${nd} days` : tyN ? `LFL to date · ${tyN} of ${nd} days` : `${csDoN} week${csDoN === 1 ? "" : "s"} ${dirWord} ${csLong(csDoT)} · still to come`;
+  // when TY is part way through (or not started): LY for the whole window, and LY still to come
+  const sumLy = ds => { const a = ds.reduce((s, r) => csAdd(s, { cs_ly: r.a.cs_ly, bm_ly: r.a.bm_ly, on_ly: r.a.on_ly }), {}); CS_M.forEach(([m]) => a[m] = null); return a; };
+  const parts = tyN === nd ? [] : [{ label: `LY whole window · ${nd} days`, a: sumLy(all) }, ...(tyN ? [{ label: `LY still to come · ${nd - tyN} days`, a: sumLy(all.filter(r => !r.ty)) }] : [])];
+  const dayTag = r => r.k === 0 ? "On the day" : `${Math.abs(r.k)} day${Math.abs(r.k) === 1 ? "" : "s"} ${r.k < 0 ? "out" : "after"}`;
+  const body = rows.map(g => {
+    const o = open.has(g.key);
+    return `<tr class="sub d0"><td class="first"><button class="tog" data-csdo="${g.key}" aria-expanded="${o}" aria-label="${o ? "Collapse" : "Expand"} ${esc(g.label)}">${o ? "▾" : "▸"}</button> ${esc(g.label)}${g.part ? ` <span class="cstag">${esc(g.part)}</span>` : ""}</td><td class="txt gs">${esc(g.lyLabel)}</td>${cellsHtml(cols, g.a)}</tr>`
+      + (o ? g.days.map(r => `<tr${r.ty ? "" : ' class="csnc ly"'}><td class="first" style="padding-left:28px"><span class="csd">${esc(csDay(r.d) + " " + csDate(r.d))}</span> <span class="cnt">${esc(dayTag(r))}</span>${r.ty ? "" : '<span class="cstag">To come</span>'}</td><td class="txt gs">${esc(csLong(r.l))}${r.lyIn ? "" : " (not in file)"}</td>${cellsHtml(cols, r.a)}</tr>`).join("") : "");
+  }).join("");
+  // ---- merchandise over the same LFL days ----
+  const hasBrand = !!(CSD.b && CSD.bn && CSD.bn.length);
+  const levels = CS_LV.map(x => x[0]).filter(k => csLv.has(k) && (k !== "brand" || hasBrand));
+  if (csDoSlot !== "all" && !rows.some(g => g.key === csDoSlot)) csDoSlot = "all";
+  const mDays = (csDoSlot === "all" ? all : rows.find(g => g.key === csDoSlot).days).filter(r => !csDoLfl || r.ty || !tyN);
+  const leaves = csMerchLeaves(mDays.map(r => r.d), mDays.map(r => r.l));
+  // TY blank (not 0) when none of the picked days has TY data yet
+  if (!mDays.some(r => r.ty)) for (const o of leaves) CS_M.forEach(([m]) => o.a[m] = null);
+  const mRows = csMerchNest(leaves, levels), mTotal = leaves.reduce((s, r) => csAdd(s, r.a), {});
+  if (!mDays.some(r => r.ty)) { CS_M.forEach(([m]) => mTotal[m] = null); for (const r of mRows) CS_M.forEach(([m]) => r.a[m] = null); }
+  const mFirst = levels.length ? levels.map(csLvName).join(" / ") : "Total";
+  const slotSel = `<label class="note" for="csDoSlot">Days</label><select id="csDoSlot" aria-label="Days for the merchandise breakdown"><option value="all"${csDoSlot === "all" ? " selected" : ""}>Whole window</option>${rows.map(g => `<option value="${g.key}"${g.key === csDoSlot ? " selected" : ""}>${esc(g.label)}</option>`).join("")}</select>`;
+  const lflTog = tyN && tyN < nd ? `<label class="note"><input type="checkbox" id="csDoLfl"${csDoLfl ? " checked" : ""}> LFL days to date only</label>` : "";
+  const mTl = `${csDoSlot === "all" ? "Whole window" : rows.find(g => g.key === csDoSlot).label.split(" · ")[0]} · ${mDays.length} day${mDays.length === 1 ? "" : "s"}${mDays.some(r => r.ty) ? "" : " · LY only"}`;
+  // export: the days table, then the merchandise breakdown
+  const blank = cols.map(() => null);
+  lastTable = { cols: [{ grp: "", label: "LY days", t: "txt" }, ...cols], first: "Days " + (csDoDir === "out" ? "out" : "forward"),
+    rows: [...parts.map(x => [x.label, "", ...cols.map(c => c.f(x.a))]),
+      ...rows.flatMap(g => [[g.label + (g.part ? ` (${g.part})` : ""), g.lyLabel, ...cols.map(c => c.f(g.a))], ...g.days.map(r => ["  " + csDay(r.d) + " " + csDate(r.d) + " · " + dayTag(r) + (r.ty ? "" : " (to come)"), csLong(r.l), ...cols.map(c => c.f(r.a))])]),
+      [`Merchandise · ${mTl}`, "", ...blank], [mFirst + " total", "", ...cols.map(c => c.f(mTotal))],
+      ...mRows.map(r => ["  ".repeat(r.depth) + r.label + (r.sub ? " total" : ""), "", ...cols.map(c => c.f(r.a))])],
+    total: [tl, "", ...cols.map(c => c.f(total))],
+    kinds: [...parts.map(() => "sub0"), ...rows.flatMap(g => ["sub0", ...g.days.map(() => "")]), "sub0", "sub0", ...mRows.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "")] };
+  const preSel = `<label class="note" for="csDoP">Date</label><select id="csDoP" aria-label="Pick a date"><option value=""${pre ? "" : " selected"}>Pick a date…</option>${CS_DO_PRE.map(([k, l]) => `<option value="${k}"${k === csDoP ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`
+    + `<input type="date" id="csDoT" aria-label="Date to count from" value="${csIso(csDoT)}">`;
+  const nSel = `<select id="csDoN" aria-label="Weeks">${[1, 2, 3, 4, 5, 6, 8, 10, 12].map(n => `<option value="${n}"${n === csDoN ? " selected" : ""}>${n} week${n === 1 ? "" : "s"}</option>`).join("")}</select>`;
+  const lySeg = mfSeg("csdoly", csDoLy, [["date", pre && pre[3] ? "Same event LY" : "Same date LY"], ["wk", "Same retail week LY"]], "LY match");
+  main.innerHTML = `<section class="card">
+    <div class="toolbar"><h2>Consumer Spend · ${csDoDir === "out" ? "Days out to" : "Days forward from"} ${esc(tName)}</h2>${csViewSeg()}
+      <span class="spacer"></span><button class="btn" id="csAll">${allOpen ? "Collapse all" : "Expand all"}</button>${unitSeg()}<button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
+    <div class="toolbar" style="padding-top:0">${preSel}${mfSeg("csdod", csDoDir, CS_DO_DIR, "Days out or days forward")}${nSel}<label class="note">LY</label>${lySeg}</div>
+    <p class="note" style="padding:0 12px 8px">${csDoDir === "out" ? "Days out to" : "Days forward from"} ${esc(csLong(csDoT))}, against ${esc(lyHow)}: ${esc(csLong(lt))}${csDow(lt) !== csDow(csDoT) ? ` (a ${csDay(lt)}, so weekdays don't line up: switch LY to Same retail week LY to compare weekday to weekday)` : ""}. Data to ${esc(csLong(CSD.last))}.${tyN < nd ? ` ${nd - tyN} TY day${nd - tyN === 1 ? "" : "s"} still to come: they show LY only, and the subtotals compare only the days TY has data for (LFL to date).` : ""}</p>
+    <div class="tscroll"><table class="t">${headerHtml([{ grp: "", id: "lyd", label: "LY days", t: "txt", f: () => "" }, ...cols], csDoDir === "out" ? "Days out" : "Days forward", { sort: "", dir: -1 })}<tbody>
+      <tr class="total"><td class="first">${esc(tl)}</td><td class="txt gs">${esc(csDate(all[0].l) + " – " + csLong(all[all.length - 1].l))}</td>${cellsHtml(cols, total)}</tr>${parts.map(x => `<tr class="sub d0 cspart"><td class="first">${esc(x.label)}</td><td class="txt gs"></td>${cellsHtml(cols, x.a)}</tr>`).join("")}${body}
+    </tbody></table></div>
+  </section>
+  <section class="card" id="csDoMerch">
+    <div class="toolbar"><h2>Merchandise · LFL ${csDoDir === "out" ? "days out" : "days forward"}</h2>${slotSel}${lflTog}<span class="spacer"></span><label class="note">Levels</label>${csLvSeg(hasBrand)}<span class="note">${nf0.format(mRows.filter(r => !r.sub).length)} rows</span></div>
+    <div class="tscroll"><table class="t">${headerHtml(cols, mFirst, { sort: "", dir: -1 })}<tbody>
+      <tr class="total"><td class="first">${esc(mTl)}</td>${cellsHtml(cols, mTotal)}</tr>${firstBatch(mRows, csMerchRowHtml(cols), cols.length + 1)}
+    </tbody></table>${mDays.length ? levels.length ? "" : `<div class="empty">Turn on a merchandise level to break the total down.</div>` : `<div class="empty">No days picked.</div>`}</div>
+    <p class="note" style="padding:8px 12px 12px">Customer Spend Report, as at ${esc(csLong(CSD.last))}. The days out (or forward) table runs in 7-day slots counted from the date: 1 week out is the 7 days before it, 2 weeks out the 7 before those, and so on; days forward count the same way after it. Each day sits beside its LFL day LY (${esc(lyHow)}, then the same number of days ${csDoDir === "out" ? "before" : "after"}). The merchandise breakdown sums the same TY and LY days (the whole window or one slot${tyN && tyN < nd ? "; with LFL days to date only ticked, just the days TY has data for" : ""}) and works like the Merchandise view: levels nest TPC, merchandise mix, category, class group, brand, and each level on subtotals the ones inside it.${csMergeNote(hasBrand, levels, leaves)} The class group filters apply.</p>
+  </section>`;
+  $$("[data-csdo]").forEach(b => b.onclick = () => { const k = b.dataset.csdo; open.has(k) ? open.delete(k) : open.add(k); renderPage(); });
+  $("#csAll").onclick = () => { if (allOpen) open.clear(); else rows.forEach(g => open.add(g.key)); renderPage(); };
+  $$("[data-csdod]").forEach(b => b.onclick = () => { csDoDir = b.dataset.csdod; csDoSlot = "all"; renderPage(); });
+  $$("[data-csdoly]").forEach(b => b.onclick = () => { csDoLy = b.dataset.csdoly; renderPage(); });
+  $$("[data-cslv]").forEach(b => b.onclick = () => { const k = b.dataset.cslv; csLv.has(k) ? csLv.delete(k) : csLv.add(k); renderPage(); });
+  $("#csDoP").onchange = e => { const k = e.target.value; if (!k) return; csDoP = k; csDoT = csDoPreset(k); renderPage(); };
+  $("#csDoT").onchange = e => { const d = csFromIso(e.target.value); if (d === null) return; csDoT = d; const p = CS_DO_PRE.find(x => x[0] === csDoP); if (!p || p[2](csYear(d)) !== d) csDoP = ""; renderPage(); };
+  $("#csDoN").onchange = e => { csDoN = +e.target.value; csDoSlot = "all"; renderPage(); };
+  $("#csDoSlot").onchange = e => { csDoSlot = e.target.value; renderPage(); };
+  const lf = $("#csDoLfl"); if (lf) lf.onchange = () => { csDoLfl = lf.checked; renderPage(); };
   csWireCommon();
 }
 // ---------- Marketing calendar ----------

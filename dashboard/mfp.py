@@ -65,7 +65,10 @@ def bridge(u, cgs, overrides=None):
     ov = {}
     if overrides is not None:
         for _, r in overrides.iterrows():
-            ov[int(r["Class Group ID"])] = {"tpc": str(r["TPC"]), "mcat": str(r["Major category"]),
+            cid = pd.to_numeric(r["Class Group ID"], errors="coerce")
+            if pd.isna(cid):  # blank or text rows in the override workbook
+                continue
+            ov[int(cid)] = {"tpc": str(r["TPC"]), "mcat": str(r["Major category"]),
                                             "cat": str(r["Category"]), "mix": str(r["Merchandise mix"]),
                                             "remit": str(r["Remit"]) if "Remit" in r and pd.notna(r["Remit"]) else "Unmapped"}
     rows = []

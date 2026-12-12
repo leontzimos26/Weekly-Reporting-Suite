@@ -298,6 +298,65 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
   .card, .kpi, .scard { box-shadow: none; break-inside: avoid } .scards { grid-template-columns: repeat(4, 1fr) }
 }
 @media (max-width: 640px) { .tscroll { max-height: 70vh } .kpi .val { font-size: 19px } }
+/* Phones: slim sticky header, pages menu, collapsible filters, table options menu, key columns, short notes */
+@media (min-width: 641px) { .mob-only, .mcbar, .nmore { display: none !important } }
+.pgbtn { font: inherit; font-size: 13px; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer }
+.pgsheet { position: fixed; inset: 0; z-index: 55; background: rgba(10,20,25,.45); display: flex; align-items: flex-end }
+.pgsheet[hidden] { display: none }
+.pgsheet .pgbox { background: var(--surface); width: 100%; max-height: 82vh; overflow: auto; border-radius: 14px 14px 0 0; padding: 8px 0 calc(12px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -10px 30px rgba(0,0,0,.2) }
+.pgsheet .pghead { display: flex; align-items: center; padding: 8px 16px 10px; border-bottom: 1px solid var(--line); position: sticky; top: -8px; background: var(--surface) }
+.pgsheet .pghead h2 { margin: 0; font-size: 15px; flex: 1 }
+.pgsheet .pglist { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 12px 16px }
+.pgsheet .pglist a { display: block; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; font-weight: 500; font-size: 14px }
+.pgsheet .pglist a[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600 }
+.pgsheet .pgfoot { padding: 4px 16px 0; color: var(--muted); font-size: 12px }
+.ftog { font: inherit; font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; width: 100%; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; cursor: pointer; margin-top: 10px }
+.ftog .fn { font-weight: 500; color: var(--muted); flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.ftog.on { border-color: var(--accent); background: var(--accent-soft) } .ftog.on .fn { color: var(--accent) }
+.ftog .caret { width: 0; height: 0; border: 5px solid transparent; border-top-color: currentColor; margin-top: 5px; opacity: .6 }
+body.fopen .ftog .caret { transform: rotate(180deg); margin-top: -5px }
+details.mobopts { display: contents }
+details.mobopts > summary { list-style: none; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; background: var(--surface); color: var(--ink) }
+details.mobopts > summary::-webkit-details-marker { display: none }
+.mobopts .mobbody { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2) }
+.mobopts .mobbody > .note { flex-basis: 100% }
+.mcbar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); background: var(--surface-2) }
+.mcbar button { font: inherit; font-weight: 600; background: none; border: 0; padding: 4px 0; color: var(--accent); cursor: pointer; margin-left: auto }
+table.t .mc-x { display: none }
+p.note.nclamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 0 !important; margin-bottom: 0 }
+.nmore { font: inherit; font-size: 12px; font-weight: 600; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 2px 12px 10px }
+@media (hover: none) { .pop li .only { visibility: visible } }
+@media (max-width: 640px) {
+  .mast-top { flex-wrap: nowrap; align-items: center; gap: 10px; padding-block: 8px 2px }
+  .mast h1, .mast .sub { display: none }
+  .logo { height: 20px }
+  .mast .period { font-size: 12px; padding: 2px 8px }
+  .pgbtn { margin-left: auto }
+  nav.tabs { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 28px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 28px), transparent 100%); scroll-padding-inline: 40px }
+  nav.tabs.at-start { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent 100%); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent 100%) }
+  nav.tabs.at-end { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px); mask-image: linear-gradient(90deg, transparent 0, #000 18px) }
+  nav.tabs a { padding: 8px 10px 9px }
+  .filters { display: none; padding-top: 8px }
+  body.fopen .filters { display: flex }
+  .fbtn { padding: 8px 10px; font-size: 14px; max-width: 100% }
+  .pop { top: auto !important; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px !important; right: 8px; width: auto; max-height: 72vh; border-radius: 12px }
+  .pop li label { padding: 10px 12px; font-size: 14.5px }
+  .pop li .only { padding: 10px 14px; font-size: 13px }
+  .pop .acts { gap: 16px; font-size: 14px }
+  input[type=search], input[type=text], input[type=number], input[type=password], select, .toolbar input[type=search], .toolbar select, .pop input[type=search], .gate input { font-size: 16px }
+  .toolbar { padding: 10px; gap: 8px }
+  .toolbar .spacer { display: none }
+  .toolbar input[type=search] { width: 100% }
+  .seg button { padding: 7px 10px; font-size: 13px }
+  .btn { padding: 7px 11px }
+  .kpis { gap: 8px }
+  .kpi { padding: 9px 10px }
+  .kpi .k { letter-spacing: .04em }
+  .mkd { font-size: 10.5px; padding-left: 5px; overflow: hidden }
+  .mkh { font-size: 11.5px; padding: 8px 4px }
+}
+@media (max-width: 380px) { .kpi .val { font-size: 17px } .kpi .cmp { font-size: 12px } .kpis { grid-template-columns: 1fr 1fr } }
+@media print { .mob-only, .mcbar, .nmore, .pgsheet { display: none !important } p.note.nclamp { display: block } table.t .mc-x { display: table-cell } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
 </style>
 
@@ -308,11 +367,13 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
       <h1>Apparel Weekly Trading Dashboard</h1>
       <span class="period" id="period" hidden></span>
       <span class="sub" id="sub">Loading data…</span>
+      <button class="pgbtn mob-only" id="pgBtn" aria-haspopup="dialog" aria-controls="pgSheet">&#9776; Pages</button>
     </div>
     <nav class="tabs" id="tabs" aria-label="Dashboard pages"></nav>
   </div>
 </header>
-<div class="wrap"><div class="filters" id="filters"></div></div>
+<div class="wrap"><button class="ftog mob-only" id="fTog" aria-expanded="false" aria-controls="filters">Filters <span class="fn" id="fTogN">All</span><span class="caret"></span></button><div class="filters" id="filters"></div></div>
+<div class="pgsheet" id="pgSheet" role="dialog" aria-label="Dashboard pages" hidden><div class="pgbox"><div class="pghead"><h2>Pages</h2><button class="btn" id="pgClose">Close</button></div><nav class="pglist" id="pgList"></nav><div class="pgfoot" id="pgFoot"></div></div></div>
 <div id="hbar" aria-hidden="true"><div></div></div>
 <main class="wrap" id="main"><div class="loading" id="loading">Loading data…</div></main>
 <div id="popHost"></div>
@@ -327,6 +388,7 @@ let CS_B64 = "__CS_B64__";
 const ENC = /*__ENC__*/null;
 const STYLE_URL = /*__STYLE_URL__*/null; // style data in its own file, fetched when a style tab first opens
 let ENC_KEY = null; // the unlocked key (in memory only), for that file
+const MOBQ = matchMedia("(max-width: 640px)"), isMob = () => MOBQ.matches;
 let REFRESH_PW = null; // the gate password, in memory only: signs Data refresh uploads
 // Password gate: the data is AES-GCM encrypted with a key derived from the password,
 // so it cannot be read from the file without the password.
@@ -1788,7 +1850,7 @@ function mkHalfNow() {
 }
 // standing programmes that run all season: hidden unless asked for, so the event bars stay readable
 const MK_ALWAYS = /^(always on program|impulse fixture program|end cap program|instore tactical|barcoded offers|q\d - entertainment event|take a further)/i;
-const MK_RH = 22, MK_LW = 150;
+const MK_RH = 22; let MK_LW = 150;
 // event type picks the colour family, deepest % off picks the tone within it: light under 30%, mid 30-49%, deep 50%+
 // (no % off uses the light tone with a dotted edge). Pastel throughout, except Black Friday / Cyber, in black tones.
 const MK_FAM = [
@@ -1888,11 +1950,12 @@ function renderMk(page, st, main) {
     L[k] = x.pb; x.lane = k;
   }
   const subs = c => S.map(s => ({ id: c.id + "|" + s, s }));
+  MK_LW = isMob() ? 118 : 150;
   const wSub = id => Math.max(1, (lanes.get(id) || []).length) * MK_LW;
   const width = c => subs(c).reduce((t, u) => t + wSub(u.id), 0);
   const asat = typeof CSD !== "undefined" && CSD ? CSD.last : null;
   const today = base === 1 && asat !== null && asat >= d0 && asat <= d1 ? asat : null;
-  const lyOff = shiftOf(0), GW = both ? 205 : 160;
+  const lyOff = shiftOf(0), GW = isMob() ? (both ? 128 : 96) : both ? 205 : 160;
   // today (Melbourne date, read when the page renders): its row on the shown calendar, same retail week and weekday in LY
   const nowK = mkNowDay() - P.ty.s0;
   const gut = Array.from({ length: nd }, (_, k) => { const d = d0 + k, sun = k % 7 === 0;
@@ -4704,6 +4767,141 @@ async function boot() {
     $("#main").innerHTML = `<div class="empty">The data could not be loaded (${esc(err.message)}). Open this file in a current version of Chrome, Edge, Safari or Firefox.</div>`;
   }
 }
+// ---------- phones (640px and narrower) ----------
+// A layer over the rendered pages: pages menu, collapsible filters, a "More" menu for the secondary table controls,
+// key columns only on the wide tables (with a switch for all columns) and long notes cut to two lines.
+// Everything here runs only on a phone-width window; crossing the breakpoint re-renders the page.
+const MC_KEY = "wtd-all-cols";
+let mobAllCols = false; try { mobAllCols = localStorage.getItem(MC_KEY) === "1"; } catch {}
+const MC_VAR = [/^Var % vs LY$/, /^Var %$/, /^Var LY %$/, /^Var vs LY$/, /^vs LY$/, /^Var$/];
+const MC_TY = /^(TY|(GP|MD) % TY)$/;
+function mcPlan(t) {
+  const g = t.querySelector("thead tr.g"), c = t.querySelector("thead tr.c"); if (!g || !c) return null;
+  const leaf = [...c.cells].map(x => x.textContent.trim());
+  const groups = []; let at = 0;
+  for (const th of g.cells) { const n = +(th.dataset.cs || th.colSpan); groups.push({ th, a: at, n }); at += n; }
+  if (at !== leaf.length) return null;
+  const keep = new Set([0]);
+  for (const G of groups) {
+    if (G.a === 0) { for (let i = 0; i < G.n; i++) keep.add(i); G.keep = G.n; continue; }
+    const names = leaf.slice(G.a, G.a + G.n), k = [];
+    const ty = names.findIndex(x => MC_TY.test(x)); if (ty >= 0) k.push(ty);
+    for (const re of MC_VAR) { const j = names.findIndex(x => re.test(x)); if (j >= 0) { if (!k.includes(j)) k.push(j); break; } }
+    if (!k.length) k.push(...[0, 1].filter(j => j < G.n));
+    k.forEach(j => keep.add(G.a + j)); G.keep = k.length;
+  }
+  return keep.size < leaf.length ? { groups, keep, n: leaf.length } : null;
+}
+function mcApply(t, on) {
+  if (t._mc === undefined || (t._mc && !t._mc.groups[0].th.isConnected)) t._mc = mcPlan(t);
+  const P = t._mc; if (!P) return false;
+  const want = on ? "1" : "0";
+  if (t.dataset.mc !== want) {
+    for (const G of P.groups) { if (!G.th.dataset.cs) G.th.dataset.cs = G.n; G.th.colSpan = on ? G.keep : G.n; }
+    t.dataset.mc = want;
+  }
+  for (const tr of t.rows) {
+    if (tr.dataset.mc === want || tr.classList.contains("g")) continue;
+    tr.dataset.mc = want;
+    if (tr.cells.length !== P.n) continue;
+    for (let i = 1; i < P.n; i++) tr.cells[i].classList.toggle("mc-x", on && !P.keep.has(i));
+  }
+  return true;
+}
+function mcBar(t) {
+  const host = t.closest(".tscroll") || t; let bar = host.previousElementSibling;
+  if (!bar || !bar.classList.contains("mcbar")) { bar = document.createElement("div"); bar.className = "mcbar"; host.before(bar); }
+  const txt = mobAllCols ? "Showing all columns" : "Key columns: TY and variance to LY";
+  if (bar.dataset.s !== String(mobAllCols)) {
+    bar.dataset.s = String(mobAllCols);
+    bar.innerHTML = `<span>${txt}</span><button type="button" data-mcall>${mobAllCols ? "Key columns only" : "Show all columns"}</button>`;
+  }
+}
+function mobToolbars(main) {
+  for (const tb of main.querySelectorAll(".toolbar:not([data-mob])")) {
+    tb.dataset.mob = "1";
+    const move = [];
+    for (const el of [...tb.children]) {
+      const txt = el.textContent.trim();
+      if (el.matches(".btn:not(.pri), .seg[aria-label='Dollar units'], .mkkey")) move.push(el);
+      else if (el.matches("label.note") && /^Show (values|variance)$/.test(txt)) { move.push(el); if (el.nextElementSibling) move.push(el.nextElementSibling); }
+      else if (el.matches("span.note, div.note") && txt.length > 60) move.push(el);
+    }
+    const uniq = [...new Set(move)]; if (!uniq.length) continue;
+    const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn mobmore"; btn.setAttribute("aria-expanded", "false"); btn.textContent = "⋯ More";
+    const body = document.createElement("div"); body.className = "mobbody"; body.hidden = true;
+    uniq.forEach(el => body.appendChild(el));
+    tb.append(btn, body);
+  }
+}
+function mobNotes(main) {
+  for (const p of main.querySelectorAll("p.note:not([data-mob])")) {
+    p.dataset.mob = "1"; if (p.textContent.length < 160) continue;
+    p.classList.add("nclamp");
+    const b = document.createElement("button"); b.type = "button"; b.className = "nmore"; b.textContent = "More…"; b.setAttribute("aria-expanded", "false");
+    p.after(b);
+  }
+}
+let mobQueued = false;
+function mobPass() {
+  mobQueued = false; if (!isMob()) return;
+  const main = $("#main"); if (!main) return;
+  mobToolbars(main); mobNotes(main);
+  for (const t of main.querySelectorAll("table.t")) if (mcApply(t, !mobAllCols)) mcBar(t);
+}
+const mobQueue = () => { if (!mobQueued) { mobQueued = true; requestAnimationFrame(mobPass); } };
+new MutationObserver(mobQueue).observe($("#main"), { childList: true, subtree: true });
+document.addEventListener("click", e => {
+  const m = e.target.closest(".mobmore");
+  if (m) { const b = m.nextElementSibling; b.hidden = !b.hidden; m.setAttribute("aria-expanded", String(!b.hidden)); return; }
+  const n = e.target.closest(".nmore");
+  if (n) { const p = n.previousElementSibling; const open = p.classList.toggle("nclamp") === false; n.textContent = open ? "Less" : "More…"; n.setAttribute("aria-expanded", String(open)); return; }
+  if (e.target.closest("[data-mcall]")) {
+    mobAllCols = !mobAllCols; try { localStorage.setItem(MC_KEY, mobAllCols ? "1" : "0"); } catch {}
+    for (const t of $$("#main table.t")) if (mcApply(t, !mobAllCols)) mcBar(t);
+    hbarQueue();
+  }
+});
+// print the whole table, even from a phone
+window.addEventListener("beforeprint", () => { for (const t of $$("#main table.t")) mcApply(t, false); });
+window.addEventListener("afterprint", () => { if (isMob()) for (const t of $$("#main table.t")) mcApply(t, !mobAllCols); });
+
+// filters: one button that opens and closes the filter bar, naming the filters in use
+function mobFilterLabel() {
+  const on = $$("#filters .fbtn.on"), tog = $("#fTog"); if (!tog) return;
+  $("#fTogN").textContent = on.length ? on.map(b => b.textContent.trim()).join(" · ") : "All";
+  tog.classList.toggle("on", on.length > 0);
+}
+new MutationObserver(mobFilterLabel).observe($("#filters"), { childList: true, subtree: true });
+$("#fTog").addEventListener("click", () => {
+  const open = document.body.classList.toggle("fopen"); $("#fTog").setAttribute("aria-expanded", String(open)); if (!open) closePop();
+});
+
+// page tabs: keep the open page in view, fade the edges that have more tabs past them, and a full pages menu
+function tabEdges() { const n = $("#tabs"); n.classList.toggle("at-start", n.scrollLeft < 4); n.classList.toggle("at-end", n.scrollLeft + n.clientWidth > n.scrollWidth - 4); }
+function tabIntoView() {
+  const n = $("#tabs"), a = $("#tabs a[aria-current]");
+  if (a) { const nr = n.getBoundingClientRect(), ar = a.getBoundingClientRect(); n.scrollLeft += ar.left - nr.left - (nr.width - ar.width) / 2; }
+  tabEdges();
+}
+$("#tabs").addEventListener("scroll", tabEdges, { passive: true });
+new MutationObserver(() => requestAnimationFrame(tabIntoView)).observe($("#tabs"), { childList: true });
+function pgOpen() {
+  $("#pgList").innerHTML = PAGES.filter(p => !p.hidden).map(p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`).join("");
+  $("#pgFoot").textContent = $("#sub").textContent;
+  $("#pgSheet").hidden = false; const a = $("#pgList a[aria-current]") || $("#pgList a"); if (a) a.focus();
+}
+const pgClose = () => { if (!$("#pgSheet").hidden) { $("#pgSheet").hidden = true; $("#pgBtn").focus(); } };
+$("#pgBtn").addEventListener("click", pgOpen);
+$("#pgClose").addEventListener("click", pgClose);
+$("#pgSheet").addEventListener("click", e => { if (e.target.id === "pgSheet" || e.target.closest("#pgList a")) { $("#pgSheet").hidden = true; window.scrollTo(0, 0); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape") pgClose(); });
+
+MOBQ.addEventListener("change", () => {
+  closePop(); pgClose(); document.body.classList.remove("fopen");
+  if (F) renderPage(); requestAnimationFrame(tabIntoView);
+});
+
 boot();
 })();
 </script>

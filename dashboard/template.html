@@ -2,6 +2,12 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+// phones and tablets always open in light mode, whatever the device's dark mode setting
+(() => { const q = matchMedia("(max-width: 640px), (hover: none) and (pointer: coarse)"), r = document.documentElement;
+  const set = () => { if (q.matches) { r.dataset.theme = "light"; r.style.colorScheme = "light"; } else if (r.dataset.theme === "light") { delete r.dataset.theme; r.style.colorScheme = ""; } };
+  set(); q.addEventListener("change", set); })();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
@@ -326,6 +332,7 @@ table.t .mc-x { display: none }
 p.note.nclamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 0 !important; margin-bottom: 0 }
 .nmore { font: inherit; font-size: 12px; font-weight: 600; background: none; border: 0; color: var(--accent); cursor: pointer; padding: 2px 12px 10px }
 @media (hover: none) { .pop li .only { visibility: visible } }
+body:has(#tabs:empty) .pgbtn, body:has(#tabs:empty) .ftog { display: none !important } /* not on the password screen */
 @media (max-width: 640px) {
   .mast-top { flex-wrap: nowrap; align-items: center; gap: 10px; padding-block: 8px 2px }
   .mast h1, .mast .sub { display: none }

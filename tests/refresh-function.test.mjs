@@ -55,7 +55,9 @@ test("commit needs every required file, then triggers one rebuild", async () => 
   const one = { location: await upload("location", Buffer.from("location-bytes-v1"), "aaaaaaaa1") };
   let r = await call("commit", { method: "POST", json: { season: "Summer", week: "Week 19", files: one } });
   assert.equal(r.status, 409);
-  assert.match((await r.json()).error, /Still needed/);
+  const err = (await r.json()).error;
+  assert.match(err, /Still needed/);
+  assert.doesNotMatch(err, /Index/, "index files are optional: the rebuild uses the last upload, else the live build's copy");
   assert.equal(hookCalls.length, 0);
 
   const files = {};

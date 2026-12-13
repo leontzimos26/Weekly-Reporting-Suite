@@ -206,6 +206,9 @@ The live site rebuilds itself from the dashboard's **Data refresh** page (passwo
   Day, Class Group, Week, Customer Spend $, Customer Spend $ POS (B&M) and Customer Spend $ ORDERS (online) headings on
   row 1, with the class group name in the unheaded column after Class Group; the older B&M / Online Spend headings still
   work; warned when the optional Parent Brand column, after Weekday, is missing).
+- **Index files are optional.** A rebuild never waits for the Class Group Index, Store Index or Index MFP: it uses
+  the last upload, else the copy the live build used, else builds without it (class groups or locations show as
+  Unmapped, and the MFP pages wait for Index MFP).
 - **Deleting uploads.** Each saved upload has a Delete button (click twice); a report saved in several files lists
   each file with its own Delete, plus one for the whole report. Deleting changes nothing live until the next rebuild,
   and a rebuild waits until every required file is uploaded again (optional files can just go). Files dropped but not

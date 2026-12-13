@@ -411,8 +411,12 @@ def upload_rules():
 def build(args):
     loc = read_extract(args.location)
     sty = read_style_extract(args.style)
-    cgi = pd.read_excel(args.class_index, engine="calamine")
-    sti = pd.read_excel(args.store_index, engine="calamine")
+    # the index files are optional: without one, class groups / locations show as Unmapped (names from the extract)
+    cgi = pd.read_excel(args.class_index, engine="calamine") if args.class_index else pd.DataFrame(columns=range(9))
+    sti = pd.read_excel(args.store_index, engine="calamine") if args.store_index else pd.DataFrame(columns=range(8))
+    for path, what in ((args.class_index, "Class Group Index"), (args.store_index, "Store Index")):
+        if not path:
+            print(f"WARNING: no {what}; its mappings show as Unmapped")
 
     # ---- dimensions -------------------------------------------------------
     loc = loc.rename(columns={"Location ID": "loc", "Class Group ID": "cg", "Brand ID": "brand",
@@ -792,8 +796,8 @@ if __name__ == "__main__":
     # weekly reports take one file, or several when a big export is split (same layout; joined in order)
     ap.add_argument("--location", required=True, nargs="+")
     ap.add_argument("--style", required=True, nargs="+")
-    ap.add_argument("--class-index", required=True)
-    ap.add_argument("--store-index", required=True)
+    ap.add_argument("--class-index", default="", help="Class Group Index; without it every class group shows as Unmapped")
+    ap.add_argument("--store-index", default="", help="Store Index; without it every location shows as Unmapped")
     ap.add_argument("--out", default="weekly_dashboard.html")
     ap.add_argument("--season", default="", help='e.g. "Summer 26"; shown in the header')
     ap.add_argument("--week", default="", help='e.g. "Week 6"; shown in the header')

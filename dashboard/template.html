@@ -66,6 +66,9 @@ table.t tr.brand td { color: var(--muted); font-size: 12px }
 table.t.asr tr.total td:not(.first) { position: static }
 table.t.asr tr.total td.first { top: auto }
 .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff }
+.mbox.xpick { width: min(480px, 100%) } .xpbody { padding: 12px 16px 16px; display: grid; gap: 10px } .xpbody .note { margin: 0 }
+.xpall { font-weight: 600 } .xplist { list-style: none; margin: 0; padding: 0 0 0 4px; display: grid; gap: 6px; max-height: 50vh; overflow: auto }
+.xpfoot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end } .xpfoot .btn:disabled { opacity: .5; cursor: default }
 .modal { position: fixed; inset: 0; z-index: 50; background: rgba(10,20,25,.45); display: grid; place-items: start center; padding: 24px 12px; overflow: auto }
 .mbox { background: var(--surface); color: var(--ink); border-radius: 10px; width: min(980px, 100%); box-shadow: 0 10px 40px rgba(0,0,0,.25) }
 .mhead { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); border-radius: 10px 10px 0 0 }
@@ -933,6 +936,7 @@ function renderSwing(page, st, main) {
   const note = `<p class="note" style="padding:8px 12px 12px">Sales $ only. Last 4 weeks and STD are actuals; next 4 weeks and BTA (balance to achieve, the rest of ${esc(MF.weeks[MF_A].season.toLowerCase())}) are the TY working plan. STD and BTA are seasonal. Swing is the change in the variance % to ${vsLbl()}: a positive swing means the plan needs a better trend than recent trading has delivered. As at ${esc(mfWeekLabel(MF_A))}.</p>`;
   if (!cols.find(c => c.id === st.sort) && st.sort !== "label") { st.sort = "std:s_ty"; st.dir = -1; }
   renderMfpTable(page, st, main, { title: "Swing report", cols, rows, total, extraBar: "", note });
+  xArea("Swing report", lastTable);
   main.insertAdjacentHTML("beforeend", swingRiskHtml(page.views.find(v => v.id === st.view) || page.views[0]));
 }
 // Risk: what the plan needs vs what the recent trend delivers.
@@ -978,6 +982,10 @@ function swingRiskHtml(view) {
   const R = rows.map(r => calc(r.label, r.a)), T = calc("Total", total);
   const risk = R.filter(r => r.flags.some(f => f === "Plan above trend" || f === "Low stock cover")).sort((a, b) => (a.gap ?? 0) - (b.gap ?? 0)).slice(0, 20);
   const up = R.filter(r => r.flags.includes("Upside to plan") || r.flags.includes("High stock cover")).sort((a, b) => (b.gap ?? 0) - (a.gap ?? 0)).slice(0, 15);
+  const riskX = list => { const line = r => [r.label, r.trend, r.a["n4:s_ty"], varp(r.a["n4:s_ty"], r.a["n4:s_ly"]), r.gap4, r.a["bta:s_ty"], r.planVsLy, r.btaT, r.gap, r.gp, r.a["wk:st_ty"], r.cover, r.flags.join(", ")];
+    const t = xTab(view.label, [["L4 trend vs LY", "pct"], ["Next 4 plan", "$"], ["Plan vs LY", "pct"], ["Next 4 gap at trend", "$"], ["BTA plan", "$"], ["BTA plan vs LY", "pct"], ["BTA at trend", "$"], ["BTA gap at trend", "$"], ["Gap %", "pct"], ["Stock at cost", "$"], ["Cover on next 4 plan", "wc"], ["Flags", "txt"]], list.map(line));
+    t.total = line(T); return t; };
+  xArea("Risk: at risk", () => riskX(risk)); xArea("Risk: upside and excess", () => riskX(up));
   const pc_ = v => `<td class="${cls(v)}">${pctTxt(v)}</td>`, m_ = v => `<td class="${v === null ? "" : cls(v)}">${v === null ? "–" : fmt(v, "$")}</td>`;
   const row = r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td>${pc_(r.trend)}<td>${fmt(r.a["n4:s_ty"], "$")}</td>${pc_(varp(r.a["n4:s_ty"], r.a["n4:s_ly"]))}${m_(r.gap4)}
     <td>${fmt(r.a["bta:s_ty"], "$")}</td>${pc_(r.planVsLy)}<td>${r.btaT === null ? "–" : fmt(r.btaT, "$")}</td>${m_(r.gap)}${pc_(r.gp)}<td>${fmt(r.a["wk:st_ty"], "$")}</td><td class="${r.cover !== null && (r.cover < COVER_LO || r.cover > COVER_HI) ? "neg" : ""}">${r.cover === null ? "–" : nf1.format(r.cover) + " wks"}</td><td class="txt">${esc(r.flags.join(", "))}</td></tr>`;
@@ -1242,6 +1250,15 @@ function renderPromo(page, st, main) {
   lastTable = { cols: [{ label: "TPC", t: "txt" }, { label: "Offers TY", t: "int" }, { label: "Offers LY", t: "int" }, { label: "Days on offer TY", t: "int" }, { label: "Days on offer LY", t: "int" }, { label: "Gap (days)", t: "int" }, { label: "Depth TY", t: "pct" }, { label: "Depth LY", t: "pct" }, { label: "Campaigns TY", t: "txt" }, { label: "Flags", t: "txt" }],
     first: prBy === "bus" ? "Business" : "TPC", rows: rows.map(r => [r.label, r.tpc, r.oT, r.oL, r.dt, r.dl, r.gap, r.depT, r.depL, r.camps.join(", "), r.flags.map(f => f[1]).join(", ")]),
     total: ["Total", "", ty.length, ly.length, sum(dTy), sum(dLy), sum(dTy) - sum(dLy), prDepth(ty), prDepth(ly), "", ""] };
+  xArea("Days on offer vs LY", lastTable);
+  xArea(`Offers live in week ${wk}`, () => xTab("Offer", [["Business", "txt"], ["Campaign", "txt"], ["Starts", "txt"], ["Ends", "txt"], ["Days", "int"], ["Depth", "pct"], ["Stores", "txt"], ["Status", "txt"]],
+    offers.map(i => [R.name[i], PR.bus[R.bus[i]], PR.camps[R.camp[i]], prDate(R.a[i]), prDate(R.b[i]), R.b[i] - R.a[i] + 1, R.dep[i] > 0 ? R.dep[i] / 100 : null, PR.avails[R.av[i]] + (R.on[i] ? " + online" : ""), PR.stats[R.st[i]]])));
+  xArea("Effectiveness by week", () => xTab("Week", [["Offers TY", "int"], ["Offers LY", "int"], ["Business days TY", "int"], ["Business days LY", "int"], ["Days vs LY", "int"], ["Depth TY", "pct"], ["Depth LY", "pct"], ["Sales vs LY", "pct"], ["Campaigns TY", "txt"]],
+    eff.map(e => ["Wk " + e.w, e.oT, e.oL, e.dT, e.dL, e.dT - e.dL, e.depT, e.depL, e.vp, e.camps.join(", ")])));
+  xArea("Effectiveness by TPC", () => xTab("TPC", [["Heavier promo weeks", "int"], ["Sales vs LY, heavier weeks", "pct"], ["Lighter promo weeks", "int"], ["Sales vs LY, lighter weeks", "pct"], ["Difference", "pts"]],
+    tpcEff.map(r => [r.name, r.up.length, r.au, r.dn.length, r.ad, r.au !== null && r.ad !== null ? r.au - r.ad : null])));
+  xArea("Effectiveness by campaign", () => xTab("Campaign", [["Weeks live", "txt"], ["Offers TY (to date)", "int"], ["Offers LY (season)", "int"], ["Avg sales vs LY in those weeks", "pct"]],
+    camps.map(r => [r.c, `${r.weeks.length} (wk ${r.weeks[0]}${r.weeks.length > 1 ? "–" + r.weeks[r.weeks.length - 1] : ""})`, r.oT, r.oL, r.vp])));
   main.innerHTML = `<section class="card"><div class="toolbar"><h2>Promotions</h2><label class="note" for="prwk">${esc(PR.ty)} vs ${esc(PR.ly || "LY")}</label><select id="prwk">${wkOpts}</select><label class="note">Group by</label>${bySeg}<span class="spacer"></span><span class="note">Offers for the TPCs in the Class Group Index. Follows the GM Department and TPC filters.</span>${exportBtns()}</div></section>`
     + kp + `<section class="card"><div class="toolbar"><h2>Offer summary · week ${wk}</h2><span class="note">${prDate(wa)} to ${prDate(wb)}, compared with the same week of ${esc(PR.ly || "LY")}.</span></div>
     <div class="hl" style="padding:4px 16px"><ul>${H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div>
@@ -1355,7 +1372,8 @@ function asrTable(title, rows, firstLabel, extra = []) {
   const cell = (c, r) => { const v = c.f(r.a, r); const txt = c.t === "wc" ? wcTxt(v) : c.t === "txt" ? esc(v) : fmt(v, c.t);
     const k = c.c && v !== null ? cls(c.c < 0 ? -v : v) : ""; return `<td class="${c.t === "txt" ? "txt " : ""}${k}${c.flag && v !== null && c.flag(v) ? " flag" : ""}">${txt}</td>`; };
   const tot = { a: asrZero() }; rows.forEach(r => ASR_K.forEach(x => tot.a[x] += r.a[x]));
-  return { cols, html: `<div class="tscroll" style="max-height:520px"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(firstLabel)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label + (c.t === "$" && U() === "$000" ? " ($000)" : ""))}</th>`).join("")}</tr></thead><tbody>
+  if (rows.length && rows.every(r => typeof r.n === "number")) tot.n = rows.reduce((x, r) => x + r.n, 0);
+  return { cols, xt: () => xFromRows(cols, rows, firstLabel, tot), html: `<div class="tscroll" style="max-height:520px"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(firstLabel)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label + (c.t === "$" && U() === "$000" ? " ($000)" : ""))}</th>`).join("")}</tr></thead><tbody>
       <tr class="total"><td class="first">Total</td>${cols.map(c => c.t === "txt" ? "<td></td>" : cell(c, tot)).join("")}</tr>
       ${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td>${cols.map(c => cell(c, r)).join("")}</tr>`).join("")}</tbody></table></div>`, title };
 }
@@ -1424,16 +1442,19 @@ function renderAsrLegacy(page, st, main) { // the ASR file's own overview, when 
   if (asrView === "overview") {
     const supTot = { a: asrZero(), n: sups.reduce((x, r) => x + r.n, 0) }; sups.forEach(r => ASR_K.forEach(x => supTot.a[x] += r.a[x]));
     lastTable = { cols: spt.cols.map(c => ({ label: c.label, t: c.t })), first: "Supplier", rows: sups.map(r => [r.label, ...spt.cols.map(c => c.f(r.a, r))]), total: ["Total", ...spt.cols.map(c => c.f(supTot.a, supTot))] };
+    xArea("By quintile", qt.xt); xArea("By category", ct.xt); xArea("By supplier", lastTable); xArea("By store", lt.xt);
     main.innerHTML = head + kp + `<section class="card"><div class="toolbar"><h2>Overview</h2><span class="note">Quintiles as supplied (A = fastest sellers). OOS % = OOS count ÷ sku/loc count. Weeks cover = SOH units ÷ (next 13 wk forecast ÷ 13).</span></div>
     ${charts}<h3 class="sec">${qt.title}</h3>${qt.html}</section>
-  <section class="card"><div class="toolbar"><h2>Drill down</h2><span class="spacer"></span><span class="note">The quintile filter applies to the category, supplier and store lists. Export to Excel downloads the supplier list.</span></div>
+  <section class="card"><div class="toolbar"><h2>Drill down</h2><span class="spacer"></span><span class="note">The quintile filter applies to the category, supplier and store lists. Export to Excel lets you pick the lists, one sheet each.</span></div>
     <h3 class="sec">${ct.title}</h3>${ct.html}<h3 class="sec">${spt.title}</h3>${spt.html}<h3 class="sec">${lt.title}</h3>${lt.html}</section>`;
   } else {
     lastTable = styleExport;
+    xArea("Highlights (opportunities)", { ...styleExport, rows: styleExport.rows.filter(r => r[1] === "Opportunity") });
+    xArea("Lowlights (overages)", { ...styleExport, rows: styleExport.rows.filter(r => r[1] === "Overage") });
     main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>${styleKey().one} highlights and lowlights</h2><span class="note">${nf0.format(matched)} of ${nf0.format(enriched.length)} ASR ${styleKey().nouns} matched to the style data. STD rate = season-to-date units ÷ ${W ?? "?"} weeks; sell rate = the higher of STD rate and last 4 weeks average, from the style data (all locations).</span></div>
     <h3 class="sec">Highlights: opportunities selling faster than the forecast, with stock outs or under 4 weeks cover</h3>${sTable(opp, "opp", "Fcst gap (13 wks)")}
     <h3 class="sec">Lowlights: overages with over 26 weeks cover at both sell rate and forecast</h3>${sTable(over, "over", "Excess at retail")}
-    <p class="note" style="padding:4px 12px 12px">Excess = SOH + inbound − 13 weeks at the higher of sell rate and forecast, valued at the style's average SOH retail per unit. Opportunity gap = (sell rate − forecast) × 13 weeks. Export to Excel downloads both lists.</p></section>`;
+    <p class="note" style="padding:4px 12px 12px">Excess = SOH + inbound − 13 weeks at the higher of sell rate and forecast, valued at the style's average SOH retail per unit. Opportunity gap = (sell rate − forecast) × 13 weeks. Export to Excel lets you pick either list or both.</p></section>`;
   }
   $$("[data-asrv]").forEach(b => b.onclick = () => { asrView = b.dataset.asrv; renderPage(); });
   $$("[data-asrq]").forEach(b => b.onclick = () => { asrQ = b.dataset.asrq; renderPage(); });
@@ -1832,6 +1853,10 @@ function renderCsDays(page, st, main) {
       ...mRows.map(r => ["  ".repeat(r.depth) + r.label + (r.sub ? " total" : ""), "", ...cols.map(c => c.f(r.a))])],
     total: [tl, "", ...cols.map(c => c.f(total))],
     kinds: [...parts.map(() => "sub0"), ...rows.flatMap(g => ["sub0", ...g.days.map(() => "")]), "sub0", "sub0", ...mRows.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "")] };
+  { const nd_ = parts.length + rows.reduce((n, g) => n + 1 + g.days.length, 0), L = lastTable; // the picker offers the two tables as their own sheets
+    xArea("Days", { ...L, rows: L.rows.slice(0, nd_), kinds: L.kinds.slice(0, nd_) });
+    xArea(`Merchandise · ${mTl}`, { cols, first: mFirst, rows: mRows.map(r => ["  ".repeat(r.depth) + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]),
+      total: [mFirst + " total", ...cols.map(c => c.f(mTotal))], kinds: mRows.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") }); }
   const preSel = `<label class="note" for="csDoP">Date</label><select id="csDoP" aria-label="Pick a date"><option value=""${pre ? "" : " selected"}>Pick a date…</option>${CS_DO_PRE.map(([k, l]) => `<option value="${k}"${k === csDoP ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`
     + `<input type="date" id="csDoT" aria-label="Date to count from" value="${csIso(csDoT)}">`;
   const nSel = `<select id="csDoN" aria-label="Weeks">${[1, 2, 3, 4, 5, 6, 8, 10, 12].map(n => `<option value="${n}"${n === csDoN ? " selected" : ""}>${n} week${n === 1 ? "" : "s"}</option>`).join("")}</select>`;
@@ -2200,7 +2225,7 @@ function olTable(rows, firstLabel, { max = 520, extra = [], noLy = false } = {})
   const cell = (c, r) => { const v = c.f(r.a, r); const txt = c.t === "wc" ? wcTxt(v) : c.t === "txt" ? esc(v ?? "") : fmt(v, c.t);
     return `<td class="${c.t === "txt" ? "txt " : ""}${c.c && v !== null ? cls(v) : ""}${c.flag && v !== null && c.flag(v, r) ? " neg flag" : ""}">${txt}</td>`; };
   const tot = { a: olTot(rows) };
-  return { cols, html: `<div class="tscroll" style="max-height:${max}px"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(firstLabel)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label + (c.t === "$" && U() === "$000" ? " ($000)" : ""))}</th>`).join("")}</tr></thead><tbody>
+  return { cols, xt: () => xFromRows(cols, rows, firstLabel, tot), html: `<div class="tscroll" style="max-height:${max}px"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(firstLabel)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label + (c.t === "$" && U() === "$000" ? " ($000)" : ""))}</th>`).join("")}</tr></thead><tbody>
       <tr class="total"><td class="first">Total</td>${cols.map(c => c.t === "txt" ? "<td></td>" : cell(c, tot)).join("")}</tr>
       ${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td>${cols.map(c => cell(c, r)).join("")}</tr>`).join("")}</tbody></table></div>` };
 }
@@ -2509,10 +2534,11 @@ function renderAsr(page, st, main) {
     // stores only: warehouses are in the region table as one "Warehouses" line
     const stores = LO ? olTable([...olGroup(k => isWh(LO.lx[LO.l[k]]) ? null : LO.lname[LO.l[k]] + " (" + LO.lid[LO.l[k]] + ")", asrQ, LO).values()].sort(sortOos), "Store", { noLy }) : null;
     const locNote = noLy ? `<p class="note" style="padding:0 12px 6px">Regions and stores come from the ASR style file (store level, no LY), so their sku/loc and OOS totals can differ a little from the national file above.</p>` : "";
-    lastTable = { cols: sups.cols.map(c => ({ label: c.label, t: c.t === "wc" ? "dec" : c.t })), first: "Supplier", rows: supRows.map(r => [r.label, ...sups.cols.map(c => c.f(r.a, r))]), total: ["Total", ...sups.cols.map(c => c.f(olTot(supRows)))] };
+    lastTable = sups.xt();
+    xArea("By quintile", qt.xt); if (reg) xArea("By region", reg.xt); xArea("By category", cats.xt); xArea("By supplier", sups.xt); if (stores) xArea("By store", stores.xt);
     main.innerHTML = head + kp + `<section class="card"><div class="toolbar"><h2>Overview</h2><span class="note">From the OOS file${asrQ !== "all" ? `; tiles and drill down for quintile ${esc(asrQ)}` : ""}. In stock % = 1 − OOS count ÷ sku/loc count; LY from the same file. Weeks cover = SOH units ÷ average weekly units sold over the last 13 weeks.</span></div>
       ${charts}<h3 class="sec">By quintile</h3>${qt.html}</section>
-      <section class="card"><div class="toolbar"><h2>Drill down</h2><span class="spacer"></span><span class="note">The quintile pick applies here. Worst out of stock first for regions and stores. Export to Excel downloads the supplier list.</span></div>
+      <section class="card"><div class="toolbar"><h2>Drill down</h2><span class="spacer"></span><span class="note">The quintile pick applies here. Worst out of stock first for regions and stores. Export to Excel lets you pick the lists, one sheet each.</span></div>
       ${reg ? `<h3 class="sec">By region</h3>${locNote}${reg.html}` : ""}<h3 class="sec">By category</h3>${cats.html}<h3 class="sec">By supplier</h3>${sups.html}${stores ? `<h3 class="sec">By store</h3>${stores.html}` : ""}</section>`;
     return wire();
   }
@@ -2555,6 +2581,8 @@ function renderAsr(page, st, main) {
   const over = all.filter(r => r.flag === "Overage").sort((a, b) => b.excess - a.excess).slice(0, 40);
   const oT = asrStyleTable(opp, { label: "Fcst gap (13 wks)", f: r => r.gapU, t: "int" }), vT = asrStyleTable(over, { label: "Excess at retail", f: r => r.excess, t: "$full" });
   lastTable = { ...exportOf([...opp, ...over], SK.one) };
+  xArea("Out of stock alerts", () => xTab("Severity", [["Area", "txt"], ["Name", "txt"], ["Alert", "txt"]], A.map(a => [a.sev === "high" ? "High" : "Watch", a.dim, a.label, a.msg])));
+  xArea(`${SK.one} opportunities`, () => exportOf(opp, SK.one)); xArea(`${SK.one} overages`, () => exportOf(over, SK.one));
   const by = d => A.filter(a => a.dim === d);
   const list = d => { const L = by(d); return L.length ? `<div class="mini"><h4>${esc(d)}</h4><ul class="alist">${L.map(a => `<li><span class="chip ${a.sev}">${a.sev === "high" ? "High" : "Watch"}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("")}</ul></div>` : ""; };
   const dims = ["Quintile", "Region", "Store", "Category", "Supplier", "Product type", "Location"];
@@ -4168,18 +4196,16 @@ const XROLE = { // font bold/size/colour, fill, border
 };
 const xesc = s => String(s).replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
 const xcol = i => { let s = ""; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; };
-function xlsxBlob(sheetName, rows, { widths = [], freezeRow = 0, freezeCol = 0, merges = [] } = {}) {
+// xlsxBlob(sheets): sheets = [{ name, rows, widths, freezeRow, freezeCol, merges }], one worksheet each, sharing one style sheet.
+// xlsxBlob(name, rows, opts) is the one-sheet form.
+function xlsxBlob(sheets, rows0, opts0) {
+  if (!Array.isArray(sheets)) sheets = [{ name: sheets, rows: rows0, ...(opts0 || {}) }];
   // rows: array of arrays of {v, t, r}  (t = number format key or "txt"; r = XROLE key)
   // data rows whose numbers are all 0 or blank are left out; merges and the frozen row move up with the rows
   const HEAD = new Set(["title", "note", "sec", "h", "hg", "tot"]);
   const isNum = c => c && c.t !== "txt";
   const dropRow = row => { if (!Array.isArray(row) || row.some(c => c && HEAD.has(c.r))) return false;
     const nums = row.slice(1).filter(isNum); return nums.length > 0 && nums.every(c => c.v === null || c.v === undefined || c.v === "" || c.v === 0 || (typeof c.v === "number" && !isFinite(c.v))); };
-  const newRow = []; let kept = 0;
-  rows = rows.filter((row, i) => { const d = dropRow(row); newRow[i + 1] = d ? null : ++kept; return !d; });
-  const remap = n => { for (let k = n; k < newRow.length; k++) if (newRow[k]) return newRow[k]; return kept + 1; };
-  merges = merges.map(m => m.replace(/([A-Z]+)(\d+)/g, (_, c, n) => c + remap(+n)));
-  if (freezeRow) freezeRow = remap(freezeRow + 1) - 1;
   const fmts = Object.keys(XNUM), xfs = [], xfIx = new Map();
   const fonts = ['<font><sz val="10"/><name val="Calibri"/></font>'], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'];
   const xf = (t, r, ind = 0) => {
@@ -4193,26 +4219,40 @@ function xlsxBlob(sheetName, rows, { widths = [], freezeRow = 0, freezeCol = 0, 
     xfs.push(`<xf numFmtId="${nf}" fontId="${font}" fillId="${fill}" borderId="${R.bd ? 1 : 0}" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"${align ? ' applyAlignment="1">' + align + "</xf>" : "/>"}`);
     xfIx.set(k, xfs.length); return xfs.length;
   };
-  const sd = rows.map((row, ri) => `<row r="${ri + 1}"${row.ht ? ` ht="${row.ht}" customHeight="1"` : ""}>` + row.map((c, ci) => {
-    if (!c) return ""; const ref = xcol(ci) + (ri + 1), s = xf(c.t, c.r, c.ind || 0);
-    let v = c.v; if (c.t === "pts" && typeof v === "number") v = v * 100;
-    if (v === null || v === undefined || v === "" || (typeof v === "number" && !isFinite(v))) return `<c r="${ref}" s="${s}"/>`;
-    if (typeof v === "number" && c.t !== "txt") return `<c r="${ref}" s="${s}"><v>${v}</v></c>`;
-    return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
-  }).join("") + "</row>").join("");
-  const ncol = Math.max(1, ...rows.map(r => r.length));
-  const cols = Array.from({ length: ncol }, (_, i) => `<col min="${i + 1}" max="${i + 1}" width="${widths[i] || 14}" customWidth="1"/>`).join("");
-  const pane = freezeRow || freezeCol ? `<pane${freezeCol ? ` xSplit="${freezeCol}"` : ""}${freezeRow ? ` ySplit="${freezeRow}"` : ""} topLeftCell="${xcol(freezeCol)}${freezeRow + 1}" activePane="${freezeRow && freezeCol ? "bottomRight" : freezeRow ? "bottomLeft" : "topRight"}" state="frozen"/>` : "";
-  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" showGridLines="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${sd}</sheetData>${merges.length ? `<mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>` : ""}<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
-  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="${fmts.length}">${fmts.map((f, i) => `<numFmt numFmtId="${164 + i}" formatCode="${xesc(XNUM[f])}"/>`).join("")}</numFmts><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD9E0E4"/></left><right style="thin"><color rgb="FFD9E0E4"/></right><top style="thin"><color rgb="FFD9E0E4"/></top><bottom style="thin"><color rgb="FFD9E0E4"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length + 1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${xfs.map(x => x.replace("<xf ", '<xf xfId="0" ')).join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
-  const name = xesc(String(sheetName).replace(/[\[\]:*?\/\\]/g, " ").slice(0, 31) || "Sheet1");
-  const files = {
-    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
-    "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-    "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
-    "xl/worksheets/sheet1.xml": sheet, "xl/styles.xml": styles,
+  const sheetXml = ({ rows, widths = [], freezeRow = 0, freezeCol = 0, merges = [] }) => {
+    const newRow = []; let kept = 0;
+    rows = rows.filter((row, i) => { const d = dropRow(row); newRow[i + 1] = d ? null : ++kept; return !d; });
+    const remap = n => { for (let k = n; k < newRow.length; k++) if (newRow[k]) return newRow[k]; return kept + 1; };
+    merges = merges.map(m => m.replace(/([A-Z]+)(\d+)/g, (_, c, n) => c + remap(+n)));
+    if (freezeRow) freezeRow = remap(freezeRow + 1) - 1;
+    const sd = rows.map((row, ri) => `<row r="${ri + 1}"${row.ht ? ` ht="${row.ht}" customHeight="1"` : ""}>` + row.map((c, ci) => {
+      if (!c) return ""; const ref = xcol(ci) + (ri + 1), s = xf(c.t, c.r, c.ind || 0);
+      let v = c.v; if (c.t === "pts" && typeof v === "number") v = v * 100;
+      if (v === null || v === undefined || v === "" || (typeof v === "number" && !isFinite(v))) return `<c r="${ref}" s="${s}"/>`;
+      if (typeof v === "number" && c.t !== "txt") return `<c r="${ref}" s="${s}"><v>${v}</v></c>`;
+      return `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
+    }).join("") + "</row>").join("");
+    const ncol = Math.max(1, ...rows.map(r => r.length));
+    const cols = Array.from({ length: ncol }, (_, i) => `<col min="${i + 1}" max="${i + 1}" width="${widths[i] || 14}" customWidth="1"/>`).join("");
+    const pane = freezeRow || freezeCol ? `<pane${freezeCol ? ` xSplit="${freezeCol}"` : ""}${freezeRow ? ` ySplit="${freezeRow}"` : ""} topLeftCell="${xcol(freezeCol)}${freezeRow + 1}" activePane="${freezeRow && freezeCol ? "bottomRight" : freezeRow ? "bottomLeft" : "topRight"}" state="frozen"/>` : "";
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0" showGridLines="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${sd}</sheetData>${merges.length ? `<mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>` : ""}<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
   };
+  const xmls = sheets.map(sheetXml);
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="${fmts.length}">${fmts.map((f, i) => `<numFmt numFmtId="${164 + i}" formatCode="${xesc(XNUM[f])}"/>`).join("")}</numFmts><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFD9E0E4"/></left><right style="thin"><color rgb="FFD9E0E4"/></right><top style="thin"><color rgb="FFD9E0E4"/></top><bottom style="thin"><color rgb="FFD9E0E4"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length + 1}"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>${xfs.map(x => x.replace("<xf ", '<xf xfId="0" ')).join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  // sheet names: no []:*?/\, at most 31 characters, unique (case-insensitive)
+  const used = new Set(), names = sheets.map(sh => {
+    const base = String(sh.name).replace(/[\[\]:*?\/\\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 31) || "Sheet";
+    let nm = base, k = 2; while (used.has(nm.toLowerCase())) { const sfx = " (" + k++ + ")"; nm = base.slice(0, 31 - sfx.length) + sfx; }
+    used.add(nm.toLowerCase()); return nm; });
+  const n = sheets.length;
+  const files = {
+    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${xmls.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${names.map((nm, i) => `<sheet name="${xesc(nm)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${xmls.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${n + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    "xl/styles.xml": styles,
+  };
+  xmls.forEach((x, i) => files[`xl/worksheets/sheet${i + 1}.xml`] = x);
   return new Blob([zipStore(files)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
 const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -4240,15 +4280,22 @@ function exportName(tab) {
   const parts = [`Weekly Trade${wk ? " Wk" + String(wk).padStart(2, "0") : ""}`, tab, tpc, one("mix"), one("cat")].filter(Boolean);
   return parts.map(p => String(p).replace(/[\\/:*?"<>|_]+/g, " ").replace(/\s+/g, " ").trim()).join("_");
 }
-function exportExcel() {
-  if (framed) toast("Downloads may be blocked in the preview. If nothing downloads, use the Netlify site or the HTML file.");
-  const page = current; const perLabel = per === "wk" ? "Week" : "HTD";
-  const C = (v, t = "txt", r = "") => ({ v, t, r });
-  const rows = [[C(`MYER Department Store Weekly Dashboard · ${page.label} · ${perLabel}`, "txt", "title")], [C(activeFilterText(), "txt", "note")],
-    [C(`${periodLabel() ? periodLabel() + " · " : ""}Data built ${META.built}`, "txt", "note")], []];
-  let widths = [], freezeRow = 0, freezeCol = 0; const merges = [];
-  if (page.summary && lastMfSum) {
-    const M = lastMfSum, XL = MFVL[M.X];
+// ---------- export areas ----------
+// A page with more than one table lists each as it renders (renderPage clears the list). Export to Excel then asks
+// which to include and puts each on its own sheet of one workbook. A page that lists none exports lastTable.
+// An area gives either get() -> a table in lastTable's shape, or sheet(rows, C) -> sheet options after adding its own rows;
+// all() (with allN and noun) is a longer version of the table, such as every style rather than the top N.
+let xAreas = [];
+function xArea(name, get, opt = {}) { xAreas.push({ name, get: typeof get === "function" ? get : () => get, ...opt }); }
+const xTab = (first, cols, rows) => ({ first, cols: cols.map(([label, t]) => ({ label, t })), rows, total: [] });
+// a table drawn by olTable / asrTable (columns read f(a, row)) in lastTable's shape
+const xFromRows = (cols, rows, first, tot) => ({ cols: cols.map(c => ({ label: c.label, t: c.t === "wc" ? "dec" : c.t === "$full" ? "$" : c.t })), first,
+  rows: rows.map(r => [r.label, ...cols.map(c => c.f(r.a, r))]), total: ["Total", ...cols.map(c => c.t === "txt" ? "" : c.f(tot.a, tot))] });
+// the executive summary's sections
+function summaryAreas() {
+  const out = [], tt = () => U() === "$000" ? "$k" : "$", W = { widths: [30, ...Array(20).fill(12)] };
+  if (lastMfSum) out.push({ name: "Performance to plan", sheet: (rows, C) => {
+    const M = lastMfSum, XL = MFVL[M.X], merges = [];
     rows.push([C(`Performance to ${M.XN} and LY`, "txt", "sec")]); M.H.forEach(h => rows.push([C(h)])); rows.push([]);
     const r0 = rows.length + 1;
     rows.push([C("", "txt", "hg"), ...M.P.flatMap(([l, ws]) => [C(`${l} · ${mfRange(ws)}`, "txt", "hg"), C("", "txt", "hg"), C("", "txt", "hg"), C("", "txt", "hg"), C("", "txt", "hg")])]);
@@ -4257,62 +4304,126 @@ function exportExcel() {
     for (const [lbl, f, kind] of M.ms) rows.push([C(kind !== "r" && U() === "$000" ? lbl.replace(/ \$$/, "") + " ($000)" : lbl, "txt", "body"), ...M.V.flatMap(o => {
       const ty = f(o, "ty"), x = f(o, M.X), ly = f(o, "ly");
       if (kind === "r") return [C(ly, "pct", "body"), C(x, "pct", "body"), C(ty, "pct", "body"), C(dif(ty, ly), "pts", "body"), C(dif(ty, x), "pts", "body")];
-      const tt = U() === "$000" ? "$k" : "$";
-      return [C(ly, tt, "body"), C(x, tt, "body"), C(ty, tt, "body"), C(varp(ty, ly), "pct", "body"), C(varp(ty, x), "pct", "body")];
+      return [C(ly, tt(), "body"), C(x, tt(), "body"), C(ty, tt(), "body"), C(varp(ty, ly), "pct", "body"), C(varp(ty, x), "pct", "body")];
     })]);
-    rows.push([]);
-  }
-  if (page.summary && lastTrade) {
+    return { ...W, merges };
+  } });
+  if (lastTrade) out.push({ name: "Category report", sheet: (rows, C) => {
     // the summary's Category report, fully expanded, with a Level column
-    const D = lastTrade, tt = U() === "$000" ? "$k" : "$", kind = c => c.t === "$" ? tt : c.t;
+    const D = lastTrade, kind = c => c.t === "$" ? tt() : c.t;
     rows.push([C(`Category report · ${MF_PER.find(p => p[0] === mfPer)[1]} (${mfRange(D.ws)})`, "txt", "sec")]);
     rows.push(["Level", "Name", ...D.cols.map(c => c.grp + " " + c.label)].map(h => C(h, "txt", "h")));
     const LV = ["TPC", "Merchandise mix"];
     const line = (lvl, name, a, ro = "body", ind = 0) => rows.push([C(lvl, "txt", ro), { ...C(name, "txt", ro), ind }, ...D.cols.map(c => C(c.f(a), kind(c), ro))]);
     line("Total", "Total", D.total, "tot");
     for (const r of treeRows(D.rows, D.view.levels, D.sortFn, new Set())) line(r.sub ? LV[r.depth] : "Category", r.label, r.a, r.sub ? "sub" + Math.min(r.depth, 2) : "body", r.sub ? r.depth : D.view.levels.length);
-    rows.push([]);
-  }
-  if (page.summary && lastSummary) {
-    const D = lastSummary; widths = [30, ...Array(20).fill(12)];
+    return W;
+  } });
+  const D = lastSummary; if (!D) return out;
+  out.push({ name: "Highlights and alerts", sheet: (rows, C) => {
     rows.push([C("Highlights", "txt", "sec")]); D.H.forEach(h => rows.push([C(h)])); rows.push([]);
     rows.push([C("Alerts", "txt", "sec")], ["Severity", "Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
-    D.A.forEach(a => rows.push([C(a.sev === "high" ? "High" : "Watch", "txt", a.sev), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]);
-    if (D.K) for (const [nm, l, k] of [["Key overtrade: ahead of CP", D.K.cp, "vs CP"], ["Key overtrade: ahead of LY", D.K.ly, "vs LY"], ["Key overtrade: week growth ahead of season trend", D.K.tr, "Week vs LY"]]) {
+    D.A.forEach(a => rows.push([C(a.sev === "high" ? "High" : "Watch", "txt", a.sev), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)]));
+    return W;
+  } });
+  if (D.K) out.push({ name: "Key overtrade", sheet: (rows, C) => {
+    for (const [nm, l, k] of [["Key overtrade: ahead of CP", D.K.cp, "vs CP"], ["Key overtrade: ahead of LY", D.K.ly, "vs LY"], ["Key overtrade: week growth ahead of season trend", D.K.tr, "Week vs LY"]]) {
       rows.push([C(nm, "txt", "sec")], ["Class group (brand)", "Sales $", "Extra $", k, ...(l === D.K.tr ? ["STD vs LY"] : [])].map(h => C(h, "txt", "h")));
       l.forEach(r => rows.push([C(r.label, "txt", "body"), C(r.s, "$", "body"), C(r.x, "$", "body"), C(r.p, "pct", "body"), ...(l === D.K.tr ? [C(r.ps, "pct", "body")] : [])])); rows.push([]);
     }
-    if (ASR) { rows.push([C("ASR alerts (out of stock)", "txt", "sec")], ["Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
-      D.O.forEach(a => rows.push([C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)])); rows.push([]); }
+    return W;
+  } });
+  if (ASR) out.push({ name: "ASR alerts", sheet: (rows, C) => {
+    rows.push([C("ASR alerts (out of stock)", "txt", "sec")], ["Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
+    D.O.forEach(a => rows.push([C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)]));
+    return W;
+  } });
+  out.push({ name: "Biggest gains and declines", sheet: (rows, C) => {
     for (const k of ["Location", "Product type", "Brand"]) for (const [nm, rs] of [["Biggest gains", D.M[k].up], ["Biggest declines", D.M[k].down]]) {
       rows.push([C(`${k}: ${nm}`, "txt", "sec")], ["Name", "Sales $", "Var $", "Var %", "GP %", "GP % LY"].map(h => C(h, "txt", "h")));
       rs.forEach(r => rows.push([C(r.label, "txt", "body"), C(r.p.s, "$", "body"), C(r.p.v, "$", "body"), C(r.p.vp, "pct", "body"), C(div(r.p.gp, r.p.s), "pct", "body"), C(div(r.p.gply, r.p.sly), "pct", "body")]));
       rows.push([]);
     }
-  } else if (lastTable) {
-    const T = lastTable, hasGrp = T.cols.some(c => c.grp), k = U() === "$000";
-    const tt = c => c.t === "$" && k ? "$k" : c.t;
-    if (hasGrp) { // group header: merged and centred over each group's columns
-      const ri = rows.length + 1; let prev, start = 1;
-      rows.push([C("", "txt", "hg"), ...T.cols.map((c, i) => { const g = c.grp !== prev ? unitGrp(c.grp || "", T.cols.some(x => x.grp === c.grp && x.t === "$")) : ""; prev = c.grp; return C(g, "txt", "hg"); })]);
-      T.cols.forEach((c, i) => { const end = i === T.cols.length - 1 || T.cols[i + 1].grp !== c.grp; if (end) { const s = start, e = i + 1; if (e > s && c.grp) merges.push(`${xcol(s)}${ri}:${xcol(e)}${ri}`); start = i + 2; } });
-    }
-    const hr = [C(T.first, "txt", "h"), ...T.cols.map(c => C(!hasGrp && c.t === "$" && k ? c.label + " ($000)" : c.label, "txt", "h"))]; hr.ht = 30; rows.push(hr);
-    freezeRow = rows.length + 1; freezeCol = 1;
-    if (T.total.some(v => v !== null && v !== "")) rows.push([C(T.total[0], "txt", "tot"), ...T.cols.map((c, i) => C(T.total[i + 1], tt(c), "tot"))]);
-    // the label cell takes the row's style like the figures do; the on-screen indent (leading spaces) becomes an Excel indent
-    T.rows.forEach((r, ri) => {
-      const kd = (T.kinds && T.kinds[ri]) || "body", lab = r[0];
-      const sp = typeof lab === "string" ? lab.match(/^ */)[0].length : 0;
-      const first = { ...C(typeof lab === "string" ? lab.slice(sp) : lab, typeof lab === "number" ? "int" : "txt", kd), ind: Math.ceil(sp / 2) };
-      rows.push([first, ...T.cols.map((c, i) => C(r[i + 1], tt(c), kd))]);
-    });
-    const firstW = Math.min(60, Math.max(12, ...T.rows.map(r => String(r[0] ?? "").length + 2), String(T.first).length + 2));
-    widths = [firstW, ...T.cols.map(c => c.t === "txt" ? 22 : Math.min(18, Math.max(11, String(c.label).length * 0.9)))];
+    return W;
+  } });
+  return out;
+}
+function exportAreas() {
+  if (current.summary) return summaryAreas();
+  if (xAreas.length) return xAreas;
+  return lastTable ? [{ name: current.label, get: () => lastTable }] : [];
+}
+// a table (lastTable's shape) as sheet rows: group header, header, total, then the rows
+function tableSheet(T, rows, C) {
+  const hasGrp = T.cols.some(c => c.grp), k = U() === "$000", merges = [];
+  const tt = c => c.t === "$" && k ? "$k" : c.t;
+  if (hasGrp) { // group header: merged and centred over each group's columns
+    const ri = rows.length + 1; let prev, start = 1;
+    rows.push([C("", "txt", "hg"), ...T.cols.map(c => { const g = c.grp !== prev ? unitGrp(c.grp || "", T.cols.some(x => x.grp === c.grp && x.t === "$")) : ""; prev = c.grp; return C(g, "txt", "hg"); })]);
+    T.cols.forEach((c, i) => { const end = i === T.cols.length - 1 || T.cols[i + 1].grp !== c.grp; if (end) { const s = start, e = i + 1; if (e > s && c.grp) merges.push(`${xcol(s)}${ri}:${xcol(e)}${ri}`); start = i + 2; } });
   }
-  const a = document.createElement("a"); a.href = URL.createObjectURL(xlsxBlob(page.label, rows, { widths, freezeRow, freezeCol, merges }));
-  a.download = exportName(page.label) + ".xlsx";
+  const hr = [C(T.first, "txt", "h"), ...T.cols.map(c => C(!hasGrp && c.t === "$" && k ? c.label + " ($000)" : c.label, "txt", "h"))]; hr.ht = 30; rows.push(hr);
+  const freezeRow = rows.length + 1, freezeCol = 1;
+  if (T.total.some(v => v !== null && v !== "")) rows.push([C(T.total[0], "txt", "tot"), ...T.cols.map((c, i) => C(T.total[i + 1], tt(c), "tot"))]);
+  // the label cell takes the row's style like the figures do; the on-screen indent (leading spaces) becomes an Excel indent
+  T.rows.forEach((r, ri) => {
+    const kd = (T.kinds && T.kinds[ri]) || "body", lab = r[0];
+    const sp = typeof lab === "string" ? lab.match(/^ */)[0].length : 0;
+    const first = { ...C(typeof lab === "string" ? lab.slice(sp) : lab, typeof lab === "number" ? "int" : "txt", kd), ind: Math.ceil(sp / 2) };
+    rows.push([first, ...T.cols.map((c, i) => C(r[i + 1], tt(c), kd))]);
+  });
+  const firstW = Math.min(60, Math.max(12, ...T.rows.slice(0, 5000).map(r => String(r[0] ?? "").length + 2), String(T.first).length + 2));
+  const widths = [firstW, ...T.cols.map(c => c.t === "txt" ? 22 : Math.min(18, Math.max(11, String(c.label).length * 0.9)))];
+  return { widths, freezeRow, freezeCol, merges };
+}
+// builds and downloads one workbook: a sheet for each area picked. useAll: the longer version where an area has one.
+function exportNow(areas, useAll = false) {
+  if (framed) toast("Downloads may be blocked in the preview. If nothing downloads, use the Netlify site or the HTML file.");
+  const page = current, perLabel = per === "wk" ? "Week" : "HTD";
+  const C = (v, t = "txt", r = "") => ({ v, t, r });
+  const sheets = areas.map(ar => {
+    const all = useAll && ar.all, name = all ? `All ${ar.noun || "rows"}` : ar.name;
+    const rows = [[C(`MYER Department Store Weekly Dashboard · ${page.label}${name === page.label ? "" : " · " + name} · ${perLabel}`, "txt", "title")], [C(activeFilterText(), "txt", "note")],
+      [C(`${periodLabel() ? periodLabel() + " · " : ""}Data built ${META.built}`, "txt", "note")], []];
+    const opts = ar.sheet ? ar.sheet(rows, C) || {} : tableSheet(all ? ar.all() : ar.get(), rows, C);
+    return { name: areas.length === 1 && !all ? page.label : name, rows, ...opts };
+  });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(xlsxBlob(sheets));
+  a.download = exportName(useAll && areas.some(x => x.all) ? page.label + " all" : page.label) + ".xlsx";
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+// Export to Excel: straight to the file when the page has one table; otherwise a picker (with Select all), and on
+// the Top 100 styles page a choice of the top N shown or every matching style
+function exportExcel() {
+  const areas = exportAreas();
+  if (!areas.length) return toast("There's nothing on this page to export.");
+  if (areas.length === 1 && !areas[0].all) return exportNow(areas);
+  const many = areas.length > 1, A = areas.find(a => a.all);
+  const host = document.createElement("div"); host.className = "modal";
+  host.innerHTML = `<div class="mbox xpick" role="dialog" aria-modal="true" aria-label="Export to Excel">
+    <div class="mhead"><h2>Export to Excel</h2><span class="note">${esc(current.label)}</span><span class="spacer"></span><button class="btn" id="xlsClose">Close</button></div>
+    <div class="xpbody">
+      ${many ? `<p class="note">Tick what to export. Each table goes on its own sheet in one workbook.</p>
+      <label class="xpall"><input type="checkbox" id="xlsAll" checked> Select all</label>
+      <ul class="xplist">${areas.map((a, i) => `<li><label><input type="checkbox" data-xa="${i}" checked> ${esc(a.name)}</label></li>`).join("")}</ul>` : ""}
+      ${A ? `<p class="note">"${esc(A.name)}" is the table as shown. "Export all" is every one of the ${nf0.format(A.allN)} ${esc(A.noun || "rows")} that match the filters${current.styles && pageState[current.id].q.trim() ? " and search" : ""}, ranked and sorted the same way.</p>` : ""}
+      <div class="xpfoot">${A ? `<button class="btn pri" id="xlsGo">Export ${esc(A.name.charAt(0).toLowerCase() + A.name.slice(1))}</button><button class="btn" id="xlsGoAll">Export all ${nf0.format(A.allN)} ${esc(A.noun || "rows")}</button>`
+        : `<button class="btn pri" id="xlsGo">Export</button>`}</div>
+    </div></div>`;
+  document.body.appendChild(host);
+  const close = () => { host.remove(); document.removeEventListener("keydown", esc_); };
+  const esc_ = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", esc_);
+  host.onclick = e => { if (e.target === host) close(); };
+  $("#xlsClose", host).onclick = close;
+  const boxes = $$("[data-xa]", host), all = $("#xlsAll", host), btns = $$("#xlsGo, #xlsGoAll", host);
+  const picked = () => many ? areas.filter((_, i) => boxes[i].checked) : areas;
+  const sync = () => { const n = picked().length; if (all) { all.checked = n === areas.length; all.indeterminate = n > 0 && n < areas.length; } btns.forEach(b => b.disabled = !n); };
+  if (all) all.onchange = () => { boxes.forEach(b => b.checked = all.checked); sync(); };
+  boxes.forEach(b => b.onchange = sync);
+  $("#xlsGo", host).onclick = () => { const p = picked(); close(); exportNow(p); };
+  const ga = $("#xlsGoAll", host); if (ga) ga.onclick = () => { const p = picked(); close(); exportNow(p, true); };
+  $("#xlsGo", host).focus();
 }
 
 // ---------- top 10 styles with Myer look-up ----------
@@ -4627,6 +4738,7 @@ function ensureStyles() {
 }
 const needsStyles = p => !!(p.styles || p.top10 || p.newness);
 function renderPage() {
+  xAreas = []; // the page's tables for Export to Excel, listed again as it draws
   applyStyleKey(); renderTabs(); renderFilters();
   const page = current; const st = pageState[page.id];
   const main = $("#main");
@@ -4755,7 +4867,13 @@ function renderStyles(page, st, main) {
   const sorted = st.sort === "label" ? rows.slice().sort((a, b) => (a.rank - b.rank) * st.dir) : rows.slice().sort((x, y) => { const a = col.f(x), b = col.f(y); if (typeof a === "string" || typeof b === "string") return String(a).localeCompare(String(b)) * st.dir; return ((a ?? -Infinity) - (b ?? -Infinity)) * st.dir; });
   const q = st.q.trim(), shown = sorted;
   const t = total.a;
-  lastTable = { cols: STYLE_COLS, first: "Rank", rows: shown.map(r => [r.rank, ...STYLE_COLS.map(c => c.f(r))]), total: ["Top " + rows.length, ...STYLE_COLS.map(c => c.id === "style" ? "" : c.t === "txt" || c.t === "sw" ? "" : c.f(total))] };
+  const styleX = (rs, tot, lbl) => ({ cols: STYLE_COLS, first: "Rank", rows: rs.map(r => [r.rank, ...STYLE_COLS.map(c => c.f(r))]), total: [lbl, ...STYLE_COLS.map(c => c.id === "style" ? "" : c.t === "txt" || c.t === "sw" ? "" : c.f(tot))] });
+  lastTable = styleX(shown, total, "Top " + rows.length);
+  // Export to Excel offers the top N as shown, or every style that matches the filters and search (same ranking and sort)
+  xArea(`Top ${rows.length} ${styleKey().nouns}`, lastTable, { allN: universe, noun: styleKey().nouns, all: () => {
+    const A = topStyles({ ...st, topN: Infinity });
+    const rs = st.sort === "label" ? A.rows.slice().sort((a, b) => (a.rank - b.rank) * st.dir) : A.rows.slice().sort((x, y) => { const a = col.f(x), b = col.f(y); if (typeof a === "string" || typeof b === "string") return String(a).localeCompare(String(b)) * st.dir; return ((a ?? -Infinity) - (b ?? -Infinity)) * st.dir; });
+    return styleX(rs, A.total, "All " + A.rows.length); } });
   const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
   main.innerHTML = `<section class="kpis" aria-label="Top styles totals">${[
       tile(`Top ${rows.length} sales $`, fmtBig(sg(total, "s"), "$"), `of ${nf0.format(universe)} ${RANK_NOUN[st.rank] || "selling"} ${styleKey().nouns}${q ? ` matching "${esc(q)}"` : ""}`),
@@ -4800,7 +4918,7 @@ function defsHtml() {
     <li>Hide LY removes every last-year column (LY values, sell-thru LY, MD % LY, GP % LY). Variances to LY stay.</li>
     <li>GP % = 2nd GP $ ÷ sales $ for the same period, TY and LY.</li>
     <li>SOH at cost is weighted average cost (SOH WAC $). SOH $ at retail is only on the Top 100 styles page, where it comes straight from the style extract.</li>
-    <li>Export to Excel downloads the page as it stands, with the current filters, period and subtotals and Excel number formats. Print / PDF uses the browser's print dialog, so choose "Save as PDF" there. Neither works inside the claude.ai preview; use the Netlify site or the HTML file.</li>
+    <li>Export to Excel downloads the page as it stands, with the current filters, period and subtotals and Excel number formats. Where a page has more than one table, it asks which to export (Select all ticks them all) and puts each on its own sheet of one workbook. On Top 100 styles it offers the top N as shown, or every style that matches the filters. Print / PDF uses the browser's print dialog, so choose "Save as PDF" there. Neither works inside the claude.ai preview; use the Netlify site or the HTML file.</li>
     <li>Merchandise hierarchy (TPC › major category › category › class group, merchandise mix) comes from the Class Group Index; regions, clusters and store types from the Store Index.</li>
   </ul></details>`;
 }

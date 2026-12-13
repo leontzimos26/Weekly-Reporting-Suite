@@ -28,6 +28,8 @@ after(async () => { await browser?.close(); });
 
 const tabs = async () => page.$$eval("#tabs a", as => as.map(a => ({ id: a.getAttribute("href").slice(1), label: a.textContent })));
 const mainText = () => page.$eval("#main", m => m.innerText);
+// Export to Excel: a page with several tables opens a picker first; export what it offers (all ticked)
+const xlsClick = async (p, all = false) => { await p.click("#xls"); if (await p.$("#xlsGo")) await p.click(all ? "#xlsGoAll" : "#xlsGo"); };
 const mainTextOf = p => p.$eval("#main", m => m.innerText);
 // Data refresh mocks: files already saved by an earlier refresh (every required file must be, or the rebuild is blocked)
 const saved = (...ids) => Object.fromEntries(ids.map(id => [id, { name: id + ".xlsx", size: 10, uploaded: "2026-11-01T00:00:00Z" }]));
@@ -247,11 +249,71 @@ test("executive summary shows the Category report, collapsed to TPC level", asyn
 test("Excel exports are real workbooks", async () => {
   for (const id of ["summary", "merchandise", "asr", "category"]) {
     await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);
-    const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+    const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
     const buf = readFileSync(await d.path());
     assert.ok(isXlsx(buf), `${id} export is not an .xlsx`);
     assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_[^_]+_MYER\.xlsx$/, d.suggestedFilename());
   }
+});
+
+const sheetNames = buf => [...buf.toString("latin1").matchAll(/<sheet name="([^"]+)"/g)].map(m => m[1]);
+test("Export to Excel: pages with several tables open a picker with Select all, one sheet per table picked", async () => {
+  await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(400);
+  await page.click('[data-asrv="overview"]'); await page.waitForTimeout(400);
+  await page.click("#xls"); await page.waitForSelector(".xpick");
+  const names = await page.$$eval("[data-xa]", b => b.map(x => x.parentNode.textContent.trim()));
+  for (const n of ["By quintile", "By category", "By supplier"]) assert.ok(names.includes(n), names.join("|"));
+  assert.ok(await page.$$eval("[data-xa]", b => b.every(x => x.checked)), "all ticked to start");
+  await page.uncheck("#xlsAll");
+  assert.ok(await page.$eval("#xlsGo", b => b.disabled), "nothing ticked: Export is off");
+  await page.check('[data-xa="0"]'); await page.check('[data-xa="2"]');
+  assert.ok(await page.$eval("#xlsAll", b => b.indeterminate));
+  let [d] = await Promise.all([page.waitForEvent("download"), page.click("#xlsGo")]);
+  let buf = readFileSync(await d.path());
+  assert.ok(isXlsx(buf)); assert.deepEqual(sheetNames(buf), [names[0], names[2]]);
+  assert.equal(await page.$(".xpick"), null, "the picker closes");
+  await page.click("#xls"); await page.uncheck("#xlsAll"); await page.check("#xlsAll");
+  [d] = await Promise.all([page.waitForEvent("download"), page.click("#xlsGo")]);
+  buf = readFileSync(await d.path());
+  assert.equal(sheetNames(buf).length, names.length);
+  assert.equal((buf.toString("latin1").match(/<sheetData>/g) || []).length, names.length);
+  // the alerts view, the summary, swing and promotions list their tables too
+  for (const [id, want] of [["summary", ["Highlights and alerts", "Biggest gains and declines"]], ["swing", ["Swing report", "Risk: at risk"]], ["promotions", ["Days on offer vs LY", "Effectiveness by week"]]]) {
+    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(400);
+    await page.click("#xls"); await page.waitForSelector(".xpick");
+    const got = await page.$$eval("[data-xa]", b => b.map(x => x.parentNode.textContent.trim()));
+    for (const n of want) assert.ok(got.includes(n), `${id}: ${got.join("|")}`);
+    [d] = await Promise.all([page.waitForEvent("download"), page.click("#xlsGo")]);
+    assert.equal(sheetNames(readFileSync(await d.path())).length, got.length, id);
+  }
+  // a page with one table downloads straight away, on one sheet named after the page
+  await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(300);
+  [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  assert.deepEqual(sheetNames(readFileSync(await d.path())), ["Merchandise"]);
+  assert.equal(await page.$(".xpick"), null);
+  assert.deepEqual(errors, []);
+});
+
+test("Top 100 styles export: the top N as shown, or every style that matches the filters", async () => {
+  await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400);
+  await page.selectOption("#topN", "50"); await page.waitForTimeout(300);
+  await page.click("#xls"); await page.waitForSelector(".xpick");
+  assert.equal(await page.$("[data-xa]"), null, "one table: no tick boxes");
+  const allTxt = await page.$eval("#xlsGoAll", b => b.textContent), n = +allTxt.match(/Export all ([\d,]+)/)[1].replace(/,/g, "");
+  assert.ok(n > 50, allTxt);
+  const rowsIn = buf => (buf.toString("latin1").match(/<row /g) || []).length;
+  let [d] = await Promise.all([page.waitForEvent("download"), page.click("#xlsGo")]);
+  const top = readFileSync(await d.path());
+  assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_Top 100 styles_MYER/);
+  await page.click("#xls");
+  [d] = await Promise.all([page.waitForEvent("download"), page.click("#xlsGoAll")]);
+  const all = readFileSync(await d.path());
+  assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_Top 100 styles all_MYER/);
+  assert.ok(isXlsx(all));
+  assert.equal(rowsIn(top), 50 + 7, "title, 2 notes, blank, 2 header rows, total, then 50 styles");
+  assert.ok(rowsIn(all) > rowsIn(top) && rowsIn(all) <= n + 7, `${rowsIn(all)} rows for ${n} styles`);
+  await page.selectOption("#topN", "100"); await page.waitForTimeout(300);
+  assert.deepEqual(errors, []);
 });
 
 test("Top styles: the search finds the top N of the matching styles, not just matches inside the top N", async () => {
@@ -492,7 +554,7 @@ test("Consumer Spend: season to date, latest week open, LY on retail week and we
   const nc = await page.$$eval("tr.csnc", r => r.length), lfl = await page.$$eval("tr.cspart", r => r.map(x => x.textContent));
   if (nc) assert.ok(lfl.some(t => /^(LFL days|Incremental TY days|LY-only days)/.test(t)), lfl.join("|"));
   await page.selectOption("#csEv", ""); await page.waitForTimeout(300);
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
   assert.ok(isXlsx(readFileSync(await d.path())));
   assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_Consumer Spend_/);
   await page.selectOption("#csCamp", "-1"); await page.waitForTimeout(300);
@@ -548,7 +610,7 @@ test("Consumer Spend Days out: 7-day slots to a date, LFL LY, days forward, merc
   mr = await m();
   assert.match(mr[0].td[0], /^1 week after .+ · 7 days$/);
   assert.ok(n(mr[0].td[1]) < total);
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
   assert.ok(isXlsx(readFileSync(await d.path())));
   await page.selectOption("#csDoP", "xmas"); await page.selectOption("#csDoN", "4"); await page.click('[data-csdod="out"]');
   await page.click('[data-csv="week"]'); await page.waitForTimeout(300);
@@ -596,7 +658,7 @@ test("Consumer Spend Merchandise view: TPC > mix > category > class group > bran
   const opts = await page.$$eval("#csCamp option", o => o.map(x => x.value));
   await page.selectOption("#csCamp", opts[1]); await page.waitForTimeout(300);
   assert.match((await rows())[0].td[0], /^Campaign to date/);
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
   assert.ok(isXlsx(readFileSync(await d.path())));
   await page.selectOption("#csCamp", "-1");
   for (const k of ["mix", "cat", "cg"]) await page.click(`[data-cslv="${k}"]`);
@@ -653,7 +715,7 @@ test("Marketing calendar: campaign bars by TPC, drill to businesses, offer detai
   assert.equal(tipN, barN);
   await page.mouse.move(0, 0);
   await page.click('[data-mks="1"]'); await page.uncheck("#mkAlways"); await page.waitForTimeout(300);
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
   assert.ok(isXlsx(readFileSync(await d.path())));
   assert.doesNotMatch(await mainText(), /NaN|undefined/);
   assert.deepEqual(errors, []);
@@ -776,7 +838,7 @@ test("Marketing calendar: Summer / Winter toggle, this financial year vs last, o
   assert.ok(await page.$$eval(".mkbar.ly[data-mk]", b => b.length) > 0);
   assert.match(await page.$eval(".mkd", d => d.textContent), /^Wk 1 Sun 24 Jan · LY 25 Jan/);
   // the export names the season of each bar
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
   assert.ok(isXlsx(readFileSync(await d.path())));
   assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
   await page.click('[data-mks="1"]'); await pick("Summer");
@@ -827,7 +889,7 @@ test("Forward look: projected cover against a target band, with flags, export an
   await page.click('[data-fwdh="4"]'); await page.waitForTimeout(300);
   assert.match(await mainText(), /next 4 weeks/);
   assert.ok((await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()))).includes("L4 trend vs LY"));
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
   assert.ok(isXlsx(readFileSync(await d.path())));
   await page.click('[data-fwdh="6"]'); await page.fill("#fwdLo", "6"); await page.dispatchEvent("#fwdLo", "change"); await page.waitForTimeout(300);
   await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
@@ -844,7 +906,7 @@ test("Excel export name: Weekly Trade WkNN_tab_TPC_mix_category", async () => {
   const clean = s => s.replace(/[\\/:*?"<>|_]+/g, " ").replace(/\s+/g, " ").trim();
   await page.click('#tabs a[href="#category"]'); await page.waitForTimeout(300);
   const tpc = await pick("tpc", 1), mix = await pick("mix", 1), cat = await pick("cat", 1);
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
   assert.equal(d.suggestedFilename(), `Weekly Trade Wk18_Category report_${clean(tpc)}_${clean(mix)}_${clean(cat)}.xlsx`);
   await page.click("#resetAll"); await page.waitForTimeout(300);
 });
@@ -855,7 +917,7 @@ test("Excel exports style the label column like the rest of its row (fill, borde
   for (const id of pages) {
     await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);
     if (id === "summary" || !(await page.$("#xls"))) continue; // the summary's alert rows colour the severity cell on purpose
-    const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+    const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
     const s = readFileSync(await d.path()).toString("latin1");
     const xfs = [...s.slice(s.indexOf("<cellXfs")).matchAll(/<xf [^>]*fontId="(\d+)" fillId="(\d+)" borderId="(\d+)"/g)].map(m => m.slice(1, 4).join("/"));
     const sheet = s.slice(s.indexOf("<sheetData>"), s.indexOf("</sheetData>"));
@@ -870,7 +932,7 @@ test("Excel exports style the label column like the rest of its row (fill, borde
   assert.ok(checked > 100, `only ${checked} rows checked`);
   // WSSI: actualised weeks are shaded and the period rows styled, as on screen
   await page.click('#tabs a[href="#wssi"]'); await page.waitForTimeout(300);
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
   const s = readFileSync(await d.path()).toString("latin1");
   assert.match(s, /<i\/>/); assert.match(s, /FFF3F5F6/);
 });
@@ -1521,7 +1583,7 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
       const ci2 = await salesCol();
       assert.equal(num(await page.$eval("table.asri tbody tr.total", (t, ci) => t.cells[ci].textContent, ci2)), tot, "total unchanged with the styles hidden");
       await page.click('[data-asrleaf="1"]'); await page.waitForTimeout(400);
-      const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+      const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
       const buf = readFileSync(await d.path()); assert.ok(isXlsx(buf));
       assert.ok(buf.includes(Buffer.from(" total")), "subtotal rows in the export");
     }

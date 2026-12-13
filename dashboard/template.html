@@ -575,10 +575,12 @@ function optionsFor(f) {
 // ---------- pages ----------
 // ---------- MFP: Category report, WSSI, Swing report ----------
 const MF = META.mfp || null;
-let MFD = null;
-const MFK = MF ? MF.measures : []; const MFN = MFK.length;
-const MF_STOCK = MFK.map(k => MF && MF.stock.includes(k));
 const MFV = ["ly", "bd", "cp", "ty"];
+let MFD = null;
+// cs_* (cost of sales of stock-holding class groups) are worked out on load from sales, 2nd GP and deals, for Sell Thru %
+const MF_CS = MF ? MFV.filter(v => ["s", "gp", "dl", "st"].every(m => MF.measures.includes(m + "_" + v))) : [];
+const MFK = MF ? [...MF.measures, ...MF_CS.map(v => "cs_" + v)] : []; const MFN = MFK.length;
+const MF_STOCK = MFK.map(k => MF && MF.stock.includes(k));
 const MFVL = { ly: "LY", bd: "BD", cp: "CP", ty: "TY" };
 let mfScope = "all", mfVs = "ly", mfPer = "wk";
 // Category report and WSSI: which comparison values and which variances to show (each toggles on its own)
@@ -591,10 +593,19 @@ function decodeMFP(raw) {
   const rc = raw.slice(off, off + n); off += n;
   const cg = new Uint16Array(raw.buffer.slice(raw.byteOffset + off, raw.byteOffset + off + 2 * n)); off += 2 * n;
   const mets = [];
-  for (let j = 0; j < MFN; j++) {
+  for (let j = 0; j < MF.measures.length; j++) {
     const a = new Int32Array(n), p0 = off, p1 = off + n, p2 = off + 2 * n, p3 = off + 3 * n;
     for (let i = 0; i < n; i++) a[i] = raw[p0 + i] | (raw[p1 + i] << 8) | (raw[p2 + i] << 16) | (raw[p3 + i] << 24);
     mets.push(a); off += 4 * n;
+  }
+  // cost of sales = sales - (2nd GP - deals), as on the Forward look. Only for class groups that hold stock in some week
+  // (TY or LY): concessions have sales but no stock at cost, so their sales would read as 100% sell through.
+  const col = k => mets[MF.measures.indexOf(k)], holds = new Uint8Array(65536);
+  for (const k of ["st_ty", "st_ly"]) if (MF.measures.includes(k)) { const a = col(k); for (let i = 0; i < n; i++) if (a[i] > 0) holds[cg[i]] = 1; }
+  for (const v of MF_CS) {
+    const s = col("s_" + v), gp = col("gp_" + v), dl = col("dl_" + v), a = new Int32Array(n);
+    for (let i = 0; i < n; i++) if (holds[cg[i]]) a[i] = s[i] - gp[i] + dl[i];
+    mets.push(a);
   }
   return { n, wk, rc, cg, mets };
 }
@@ -657,7 +668,10 @@ function mfCols(pre = "", only = null, grpPre = "", show = null) {
     for (const v of vals) out.push({ grp: grpPre + grp, id: P(id + "_" + v), label: MFVL[v], f: a => div(a[P(num + "_" + v)], a[P(den + "_" + v)]), t: "pct" });
     for (const vs of vars) out.push({ grp: grpPre + grp, id: P(id + "_v" + (show ? "_" + vs : "")), label: "Var vs " + MFVL[vs], f: a => { const x = div(a[P(num + "_ty")], a[P(den + "_ty")]), y = div(a[P(num + "_" + vs)], a[P(den + "_" + vs)]); return x === null || y === null ? null : x - y; }, t: "pts", c: id === "gpp" ? 1 : -1 });
   };
-  const all = [["s", () => val("s", "Sales $", 1)], ["mdp", () => ratio("mdp", "Markdown %", "md", "s")], ["dl", () => val("dl", "Deals $", 0)],
+  // Sell Thru % = cost of sales / (closing stock at cost + cost of sales), from summed cost values. Every version (LY,
+  // Budget, CP, TY) whatever the show toggles, and no variances. Null (–) where there's no stock or cost of sales.
+  const sellThru = () => { for (const v of MF_CS) out.push({ grp: grpPre + "Sell Thru %", id: P("str_" + v), label: MFVL[v], f: a => { const c = a[P("cs_" + v)], t = c + a[P("st_" + v)]; return t > 0 ? c / t : null; }, t: "pct", ly: v !== "ty" }); };
+  const all = [["s", () => val("s", "Sales $", 1)], ["str", sellThru], ["mdp", () => ratio("mdp", "Markdown %", "md", "s")], ["dl", () => val("dl", "Deals $", 0)],
     ["gp", () => val("gp", "2nd GP $", 1)], ["gpp", () => ratio("gpp", "GP %", "gp", "s")], ["in", () => val("in", "Intake (purchases) at cost", 1)], ["st", () => val("st", "Stock at cost", 1)]];
   for (const [k, fn] of all) if (!only || only.includes(k)) fn();
   return out;
@@ -708,7 +722,7 @@ function wireMfp(st) {
   $$("[data-mvs]").forEach(b => b.onclick = () => { mfVs = b.dataset.mvs; renderPage(); });
   $$("[data-mper]").forEach(b => b.onclick = () => { mfPer = b.dataset.mper; renderPage(); });
 }
-const mfNote = () => `<p class="note" style="padding:8px 12px 12px">MFP extract, as at ${esc(mfWeekLabel(MF_A))} (${esc(MF.weeks[MF_A].code)}). TY is the working plan: actuals up to the as-at week, forecast after it. BD is budget and CP is the current plan (latest forecast). Markdown % and GP % use each column's own sales. Stock is closing stock at cost for the last week of the period. Intake is purchases at cost.</p>`;
+const mfNote = () => `<p class="note" style="padding:8px 12px 12px">MFP extract, as at ${esc(mfWeekLabel(MF_A))} (${esc(MF.weeks[MF_A].code)}). TY is the working plan: actuals up to the as-at week, forecast after it. BD is budget and CP is the current plan (latest forecast). Markdown % and GP % use each column's own sales. Stock is closing stock at cost for the last week of the period. Intake is purchases at cost. Sell Thru % is cost of sales / (closing stock at cost + cost of sales) for the week, or for the period on total rows, with cost of sales = sales − (2nd GP − deals); totals are from summed cost values. Concession class groups (no stock held) are left out of it, so a row of concessions only shows –.</p>`;
 function mfMissing(main) { main.innerHTML = `<div class="empty">The MFP data isn't in this build${MF && MF_A === null ? " (the as-at week isn't set)" : ""}.</div>`; }
 
 // rows for a hierarchy view, values per block of weeks

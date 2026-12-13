@@ -1512,13 +1512,43 @@ test("Category report and WSSI: six show toggles, variances to LY, Budget and CP
     // default: TY plus the three variances, in the order LY, Budget, CP, and no LY / BD / CP value columns
     const sales = h.slice(1, 8);
     assert.deepEqual(sales, ["TY", "Var $ vs LY", "Var % vs LY", "Var $ vs BD", "Var % vs BD", "Var $ vs CP", "Var % vs CP"], `${tab}: ${sales}`);
-    assert.ok(!h.includes("LY") && !h.includes("BD") && !h.includes("CP"));
+    // only Sell Thru % has LY / BD / CP value columns (it always shows all four)
+    assert.ok(["LY", "BD", "CP"].every(v => h.filter(x => x === v).length === 1));
     // each toggle works on its own
     await page.click('[data-mval="bd"]'); await page.waitForTimeout(300);
     h = await heads(); assert.deepEqual(h.slice(1, 3), ["BD", "TY"]);
     await page.click('[data-mvar="ly"]'); await page.waitForTimeout(300);
     h = await heads(); assert.ok(!h.includes("Var $ vs LY") && h.includes("Var $ vs CP"));
     await page.click('[data-mval="bd"]'); await page.click('[data-mvar="ly"]'); await page.waitForTimeout(300);
+    assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("Category report and WSSI: Sell Thru % for LY, BD, CP and TY between Sales and Markdown, no variances, from summed cost values", async () => {
+  for (const tab of ["category", "wssi"]) {
+    await page.click(`#tabs a[href="#${tab}"]`); await page.waitForTimeout(500);
+    const grps = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent.trim()).filter(Boolean));
+    assert.match(grps[0], /^Sales \$/); assert.deepEqual(grps.slice(1, 3), ["Sell Thru %", "Markdown %"], `${tab}: ${grps}`);
+    if (await page.$('[data-unit="$"]')) { await page.click('[data-unit="$"]'); await page.waitForTimeout(300); }
+    // every column as "group|label", and the figures of the total row and the first few rows
+    const T = await page.$eval("#main table", t => {
+      const ids = [];
+      for (const th of t.querySelectorAll("thead tr.g th:not(.first)")) for (let n = 0; n < (+th.getAttribute("colspan") || 1); n++) ids.push(th.textContent.trim().replace(/ \(\$000\)$|\$000$/, "").trim());
+      const labs = [...t.querySelectorAll("thead tr.c th:not(.first)")].map(x => x.textContent.trim().replace(/ \(\$000\)$/, ""));
+      const num = x => { const s = x.textContent.trim().replace(/[$,%]/g, ""); return s === "–" || s === "" ? null : (s.startsWith("(") ? -1 : 1) * parseFloat(s.replace(/[()−]/g, m => m === "−" ? "-" : "")); };
+      const rows = [...t.querySelectorAll("tbody tr")].slice(0, 12).map(tr => [...tr.querySelectorAll("td:not(.first)")].map(num));
+      return { ids: ids.map((g, i) => g + "|" + labs[i]), rows };
+    });
+    const at = k => T.ids.indexOf(k);
+    assert.deepEqual(T.ids.filter(i => i.startsWith("Sell Thru")), ["LY", "BD", "CP", "TY"].map(v => "Sell Thru %|" + v), `${tab}: all four values whatever the toggles`);
+    // the fixture's class groups all hold stock, so Sell Thru % TY = (sales - 2nd GP + deals) / (stock + that), per row and on the total
+    const sales = T.ids.find(i => /^Sales \$/.test(i) && i.endsWith("|TY"));
+    for (const r of T.rows) {
+      const cs = r[at(sales)] - r[at("2nd GP $|TY")] + r[at("Deals $|TY")], want = 100 * cs / (cs + r[at("Stock at cost|TY")]);
+      assert.ok(Math.abs(r[at("Sell Thru %|TY")] - want) < 0.06, `${tab}: ${r[at("Sell Thru %|TY")]} vs ${want}`);
+    }
+    assert.ok(T.rows[1][at("Sell Thru %|TY")] > 0 && T.rows[1][at("Sell Thru %|TY")] < 100);
     assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
   }
   assert.deepEqual(errors, []);

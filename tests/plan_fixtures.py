@@ -30,9 +30,9 @@ def main(fx, out):
     w = lambda df, name: df.to_excel(f"{out}/{name}", index=False)
     loc = pd.read_excel(f"{fx}/LOCATION INFO.xlsx", header=2)
     loc = loc.drop(columns=["Location DESC", "Class Group DESC", "Avg Sales Un L4Wks", "Online Sales Un", "Online Sales $", "Online Sales $ HTD"], errors="ignore")
-    # NCV ID is replaced by Clearance Cycle: "No Clearance Cycle" = full price, a colour = that clearance cycle
+    # NCV ID is replaced by the clearance cycle (headed Clearance Cycle Label ID): "No Clearance Cycle" = full price, a colour = that clearance cycle
     cyc = loc.pop("NCV ID").map(lambda v: "No Clearance Cycle" if str(v) in ("No NCV", "nan") else str(v).rsplit("-", 1)[-1].strip().title())
-    loc.insert(4, "Clearance Cycle", cyc)
+    loc.insert(4, "Clearance Cycle Label ID", cyc)  # the heading as the BigQuery view names it
     w(loc, "LOCATION INFO.xlsx")
 
     sty = pd.read_excel(f"{fx}/STYLE INFO.xlsx", header=2)

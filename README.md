@@ -204,6 +204,10 @@ The live site rebuilds itself from the dashboard's **Data refresh** page (passwo
   Day, Class Group, Week, Customer Spend $, Customer Spend $ POS (B&M) and Customer Spend $ ORDERS (online) headings on
   row 1, with the class group name in the unheaded column after Class Group; the older B&M / Online Spend headings still
   work; warned when the optional Parent Brand column, after Weekday, is missing).
+- **Deleting uploads.** Each saved upload has a Delete button (click twice); a report saved in several files lists
+  each file with its own Delete, plus one for the whole report. Deleting changes nothing live until the next rebuild,
+  and a rebuild waits until every required file is uploaded again (optional files can just go). Files dropped but not
+  yet uploaded have a Remove button. Uploads that stopped part-way are counted, with a button to delete them.
 - **A report in several files.** A weekly report too big for one export can be dropped as several files at once (up
   to 20; the index files stay one file). Each part is checked, the parts must share one layout (the same headings on
   the same row), and they upload as one report. The refresh function keeps the parts in order (`more` on the

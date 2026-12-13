@@ -104,3 +104,12 @@ class SkuKeyTest(unittest.TestCase):
         r = upload_rules()
         self.assertIn("Style Colour|SKU|Style", r["style"]["alt"][0]["cols"])
         self.assertEqual(r["asr"]["cols"][0], "Style|SKU")
+
+
+class ClearanceCycleHeadingTest(unittest.TestCase):
+    def test_upload_check_takes_clearance_cycle_label_id(self):
+        from dashboard.build_dashboard import upload_rules, CYCLE_COLS
+        self.assertIn("Clearance Cycle Label ID", CYCLE_COLS)
+        for alt in upload_rules()["location"]["alt"]:
+            cyc = next(c for c in alt["cols"] if "Clearance Cycle" in c)
+            self.assertIn("Clearance Cycle Label ID", cyc.split("|"))

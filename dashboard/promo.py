@@ -75,9 +75,17 @@ def read_promo(path):
         return s
     d["business_name"] = d["business_name"].map(canon)
     d["Season"] = d["Season"].astype(str).str.strip()
-    d["wk"] = d["Week"].astype(str).str.extract(r"(\d+)")[0].astype(int)
-    d["start_date"] = pd.to_datetime(d["start_date"]).dt.normalize()
-    d["end_date"] = pd.to_datetime(d["end_date"]).dt.normalize()
+    # blank or unreadable weeks and dates don't stop the build: offers with no end date are ignored (and counted),
+    # as are ones with no week number; a missing start date is the end date (a one-day offer)
+    d["wk"] = pd.to_numeric(d["Week"].astype(str).str.extract(r"(\d+)")[0], errors="coerce")
+    d["start_date"] = pd.to_datetime(d["start_date"], errors="coerce").dt.normalize()
+    d["end_date"] = pd.to_datetime(d["end_date"], errors="coerce").dt.normalize()
+    d["start_date"] = d["start_date"].fillna(d["end_date"])
+    bad = d["wk"].isna() | d["end_date"].isna()
+    if bad.any():
+        print(f"promo: {int(bad.sum()):,} offers ignored (no end date, or no week number)")
+    d = d[~bad].copy()
+    d["wk"] = d["wk"].astype(int)
     epoch = pd.Timestamp("1970-01-01")
     day = lambda s: ((s - epoch).dt.days).astype(int)
     # season start = Sunday on or before the earliest week-1 start date

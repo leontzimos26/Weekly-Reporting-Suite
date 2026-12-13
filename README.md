@@ -28,7 +28,7 @@ Keep the password out of this repository.
 
 **Upload layouts (BigQuery plan).** Each weekly upload is one BigQuery view at the same grain as today's file, with
 the headings on row 1 and only the columns the build reads (the Data refresh page's "Download template" gives each one):
-location sales and stock (location x class group x brand x product type x NCV, IDs only), style sales and stock (style
+location sales and stock (location x class group x brand x product type x clearance cycle, IDs only), style sales and stock (style
 colour, national, read by heading: Class Group ID, Brand, Supplier, Clearance Cycle, Style Colour, Style Colour
 description, ...), ASR (style colour x location x quintile, no names), OOS by location (no names), MFP (Week, Class
 Group ID, Regular or clearance, then the measures, one value per cell), customer spend, promo (13 columns) and aged
@@ -37,6 +37,12 @@ merchandise hierarchy come from the Class Group Index and Store Index; descripti
 data. The older cube export layouts (title rows, names beside the IDs) still build, and the page checks a dropped file
 against whichever layout it is in. The Store Index can be the current ten columns or the plan's eight (Location ID,
 Location name, Store type, Region ID, Region, Store cluster, Fulfilment type, David Jones index).
+
+**Clearance cycle.** The location upload carries a Clearance Cycle column in place of NCV ID: "No Clearance Cycle" is
+full price, and every other cycle is clearance, named by its colour (the part after the dash of an "NCV OCT 2026-Orange"
+style value); a blank cycle is clearance too, shown as "(blank)". Older files with NCV ID still build ("No NCV" = full
+price). The style data reads its Clearance Cycle the same way. Pages, filters and columns say "Clearance cycle" (the
+Clearance cycle colour page, the Clearance cycle colour and Clearance cycle filters); full price shows as "No clearance cycle".
 
 **GM Departments.** The level above TPC: Cosmetics (B15), Apparel (B20, B25, B30, B40, B45), Hardgoods (B50, B55) and
 Marketplace & Services (B75, B77, B78), from the class group's TPC code. An optional "GM Department" column in the Class
@@ -71,7 +77,7 @@ and this repository is public.
 | Newness | The Brand report (this year only) for new styles: 4 Weeks New (ranged 1–4 weeks) or 8 Weeks New (1–8 weeks), from the `# of wks ranged` column of the style info export. Rows by brand, product type or class group; new styles, % of sales and % of SOH cost against every style in the row, ASP $ inc GST and online mix. "Show styles" lists each row's new styles underneath (their % of sales and % of SOH cost are against every style in that row). National (the style extract has no location). Shows a note until the export has the column |
 | Product type | Product type, with aged stock over 6 months at cost and its % of SOH cost |
 | Brand | Brand, with aged stock over 6 months at cost and its % of SOH cost |
-| NCV cycle colour | Full price (No NCV) vs clearance (NCV colours), by colour or full cycle. This year only, with aged stock |
+| Clearance cycle colour | Full price (no clearance cycle) vs clearance (clearance cycle colours), by colour or full cycle. This year only, with aged stock |
 | Location | Location subtotalled by store type (B&M etc.) then region; by region; or stores listed under cluster, store type, DJ index or fulfilment type. Fulfilment type adds fulfilment units (demand − sales) and % of demand, ranked by fulfilment units |
 | Merchandise | Class group subtotalled by TPC, merchandise mix and category; or TPC, major category, category, merchandise mix |
 | Top 10 styles (hidden for now; set `hidden: false` on the page in `template.html` to switch it back on) | Cards for the top 10 styles with a "Find on Myer" link (myer.com.au search on the style code) and, when a SerpApi key is set, the first Google Images result for Myer + style code + supplier colour |
@@ -88,21 +94,21 @@ and this repository is public.
 
 Filters across the top of every page: GM Department, TPC, major category, category, class group,
 merchandise mix and remit (Class Group Index); region, store type, store cluster, fulfilment type,
-David Jones index and location (Store Index); brand, product type, NCV colour and NCV cycle.
+David Jones index and location (Store Index); brand, product type, clearance cycle colour and clearance cycle.
 Merchandise and store filters cascade, so picking a TPC narrows the category lists.
 
 Remit is read from an optional column headed "Remit" in the Class Group Index (any position after the
 first nine columns). Class groups with a blank remit, or every class group when the file has no Remit column,
 show as "Unmapped". Remit is a filter, a "Rows by" view on Merchandise, Category report, Swing report and
-Aged health, a "Remit, then ..." view on Brand, Product type and NCV (rows subtotalled by remit), a Remit
+Aged health, a "Remit, then ..." view on Brand, Product type and Clearance cycle colour (rows subtotalled by remit), a Remit
 filter on the Executive summary, a column in Top 100 styles, and a column in the MFP and aged health bridge downloads. The MFP
 bridge overrides workbook can also carry a Remit column.
 
-### Column order (Product type, Brand, NCV, Location, Merchandise)
+### Column order (Product type, Brand, Clearance cycle colour, Location, Merchandise)
 
 A Week / HTD switch on every page sets the period for the sales, markdown and GP columns.
 Hide LY removes the last-year columns. Subtotals / Flat switches subtotal rows on the Location,
-Merchandise and NCV pages; click a subtotal row to collapse it.
+Merchandise and Clearance cycle colour pages; click a subtotal row to collapse it.
 
 1. Sales units: LY, sell-thru LY, TY, sell-thru TY, var, var %
 2. Sales $: LY, TY, var, var %
@@ -123,18 +129,18 @@ All source data is ex GST. GST (× 1.1) is added only to ASP $ inc GST (Merchand
 - GP % = 2nd GP $ ÷ sales $ for the same period.
 - SOH at cost = `SOH WAC $`. SOH $ at retail appears only on the Top 100 styles page, straight from the style extract.
 - HTD and stock dollar values are stored to the whole dollar.
-- NCV: No NCV = full price; any NCV colour = clearance, each colour a clearance cycle.
-- Aged stock = `Aged >6Mth SOH WAC $` from the style extract, national only: by brand, product type and NCV colour, and per style on Top 100. Aged % = aged ÷ `SOH WAC $`.
+- Clearance cycle: "No Clearance Cycle" = full price; every other cycle (and a blank one) = clearance, each colour a clearance cycle.
+- Aged stock = `Aged >6Mth SOH WAC $` from the style extract, national only: by brand, product type and clearance cycle colour, and per style on Top 100. Aged % = aged ÷ `SOH WAC $`.
 - Top 100 OOS % = `OOS Count` ÷ `Sku/Loc Count` for the style across all quintiles in the ASR extract. Online units come from `Online Sales Un`, which the style extract has for the week only.
-- The Top 100 page uses the style extract, which has no location, so store and NCV cycle filters are hidden there.
+- The Top 100 page uses the style extract, which has no location, so store and clearance cycle filters are hidden there.
 
 ### Export
 
-Merchandise (class group view), Product type and Brand have a toggle that lists brands (or product types, on the Brand page) under each row with more than one. Location, Brand, NCV and Product type carry a stock-to-sales block: % of stock (SOH cost), % of sales $, alignment (pts) and an index.
+Merchandise (class group view), Product type and Brand have a toggle that lists brands (or product types, on the Brand page) under each row with more than one. Location, Brand, Clearance cycle colour and Product type carry a stock-to-sales block: % of stock (SOH cost), % of sales $, alignment (pts) and an index.
 
 Dollar values default to $000 (whole thousands) on every page except style-level data; the $ / $000 toggle switches back.
 
-The **executive email** ("MYER Department Store Weekly Dashboard", with a "Total MYER" table) covers topline performance to forecast with one comment per TPC, an aged inventory aside, top 10 product types and brands (with MD % LY and sell-thru LY), NCV, regions, and the DJs combat plan (stores flagged `2026 Closure` in the Store Index's David Jones Index vs all B&M stores, plus the categories beating their national trend there season to date). At total level the topline is one Sales and GP table, TY plus the variance $ and % to LY, CP and budget, with rows in this order and no subtotals: Total apparel, National Brands, MEBs, Concessions, the remits (once the Class Group Index has a Remit column), then the TPCs; its commentary covers the mixes and remits too. The executive summary headlines and the email add a remit performance line vs LY and vs the forecast or budget picked on the summary.
+The **executive email** ("MYER Department Store Weekly Dashboard", with a "Total MYER" table) covers topline performance to forecast with one comment per TPC, an aged inventory aside, top 10 product types and brands (with MD % LY and sell-thru LY), clearance cycle, regions, and the DJs combat plan (stores flagged `2026 Closure` in the Store Index's David Jones Index vs all B&M stores, plus the categories beating their national trend there season to date). At total level the topline is one Sales and GP table, TY plus the variance $ and % to LY, CP and budget, with rows in this order and no subtotals: Total apparel, National Brands, MEBs, Concessions, the remits (once the Class Group Index has a Remit column), then the TPCs; its commentary covers the mixes and remits too. The executive summary headlines and the email add a remit performance line vs LY and vs the forecast or budget picked on the summary.
 
 Every page has **Export to Excel** (a real .xlsx workbook of the page as filtered, built in the
 browser with no library: true number formats, column widths, subtotal shading, frozen headers, with group headers merged and centred) and **Print / PDF** (landscape print layout; pick

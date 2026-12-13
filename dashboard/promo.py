@@ -1,7 +1,8 @@
 """Promotional activity sheet -> compact JSON for the Promotions page.
 
-Keeps apparel offers only: TPCs B20, B25, B30, B40, B45, the apparel concession
-businesses under B70 (mapped to their apparel TPC) and cross-company offers.
+Keeps the offers of every TPC with a GM Department (Cosmetics B15; Apparel B20, B25, B30, B40, B45; Hardgoods
+B50, B55; Marketplace & Services B75, B77, B78), the apparel concession businesses under B70 (mapped to their
+apparel TPC) and cross-company offers. The page only shows TPCs that the Class Group Index holds.
 The latest season in the file is this year (TY); LY is the same half (Summer / Winter) of the financial year
 before. Every season of this financial year and last is kept, so the marketing calendar can show either half.
 """
@@ -10,7 +11,9 @@ import re
 import numpy as np
 import pandas as pd
 
-APPAREL = {"B20", "B25", "B30", "B40", "B45"}
+from build_dashboard import GM_DEPARTMENTS
+
+TPCS = set(GM_DEPARTMENTS)  # every TPC with a GM Department
 # B70 concession businesses that belong to an apparel TPC
 CONC = [("intimate", "B25"), ("children", "B30"), ("men's footwear", "B20"), ("women's footwear", "B20"),
         ("accessori", "B20"), ("women's", "B45"), ("men's", "B40"), ("apparel", "B45")]  # women's before men's: "women's" contains "men's"
@@ -19,7 +22,7 @@ DEPTH = re.compile(r"(\d{1,2})\s*%\s*off|save\s*(\d{1,2})\s*%|(\d{1,2})\s*%", re
 
 def _tpc(tpc_name, business):
     code = str(tpc_name)[:3]
-    if code in APPAREL:
+    if code in TPCS:
         return code
     if str(tpc_name).startswith("Cross Company"):
         return "XC"

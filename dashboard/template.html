@@ -466,9 +466,16 @@ const LOCS = META.locs, CGS = META.cgs, BRANDS = META.brands, PTS = META.pts, NC
 const remitOf = i => (CGS[i] && CGS[i].remit) || "Unmapped";
 // Remit views, columns and cards only show once at least one class group has a remit (the column is optional)
 const REMIT_ON = CGS.some((c, i) => remitOf(i) !== "Unmapped");
+// GM Department (Cosmetics, Apparel, Hardgoods, Marketplace & Services): the level above TPC, from the build
+const gmdOf = i => (CGS[i] && CGS[i].gmd) || "Unmapped";
+const GMD_ORDER = ["Cosmetics", "Apparel", "Hardgoods", "Marketplace & Services"];
+const GMDS = [...new Set(CGS.map((c, i) => gmdOf(i)))].sort((a, b) => ((GMD_ORDER.indexOf(a) + 1) || 99) - ((GMD_ORDER.indexOf(b) + 1) || 99) || a.localeCompare(b));
+// subtotals by GM Department only once the data holds more than one
+const GMD_MULTI = GMDS.filter(g => g !== "Unmapped").length > 1;
 
 // ---------- filters ----------
 const FILTERS = [
+  { key: "gmd", label: "GM Department", group: "Merchandise", ent: "cg", get: i => gmdOf(i) },
   { key: "tpc", label: "TPC", group: "Merchandise", ent: "cg", get: i => CGS[i].tpc },
   { key: "mcat", label: "Major category", group: "Merchandise", ent: "cg", get: i => CGS[i].mcat },
   { key: "cat", label: "Category", group: "Merchandise", ent: "cg", get: i => CGS[i].cat },
@@ -628,9 +635,11 @@ function mfCols(pre = "", only = null, grpPre = "", show = null) {
   for (const [k, fn] of all) if (!only || only.includes(k)) fn();
   return out;
 }
+const GMD_LV = GMD_MULTI ? [r => gmdOf(r)] : [], GMD_LN = GMD_MULTI ? "GM Department, " : "";
 const MF_VIEWS = [
-  { id: "cat", label: "Category", key: i => CGS[i].cat, levels: [r => CGS[r].tpc, r => CGS[r].mix], levelNames: "TPC and merchandise mix" },
-  { id: "cg", label: "Class group", key: i => CGS[i].id + " " + CGS[i].desc, levels: [r => CGS[r].tpc, r => CGS[r].mix, r => CGS[r].cat], levelNames: "TPC, merchandise mix and category" },
+  { id: "cat", label: "Category", key: i => CGS[i].cat, levels: [...GMD_LV, r => CGS[r].tpc, r => CGS[r].mix], levelNames: GMD_LN + "TPC and merchandise mix" },
+  { id: "cg", label: "Class group", key: i => CGS[i].id + " " + CGS[i].desc, levels: [...GMD_LV, r => CGS[r].tpc, r => CGS[r].mix, r => CGS[r].cat], levelNames: GMD_LN + "TPC, merchandise mix and category" },
+  { id: "gmd", label: "GM Department", key: i => gmdOf(i) },
   { id: "tpc", label: "TPC", key: i => CGS[i].tpc },
   { id: "mix", label: "Merchandise mix", key: i => CGS[i].mix },
   ...(REMIT_ON ? [{ id: "remit", label: "Remit", key: i => remitOf(i) }] : []),
@@ -1359,11 +1368,11 @@ function renderAsrLegacy(page, st, main) { // the ASR file's own overview, when 
   const charts = `<div class="charts boxed">${barSvg("Out of stock % by quintile", Q.map(r => ({ label: r.label, v: asrOos(r.a), tip: `${nf0.format(r.a.oos)} of ${nf0.format(r.a.skuloc)} sku/locs` })), v => fmt(v, "pct"), { ref: oos, refLabel: "total " + fmt(oos, "pct") })}
     ${barSvg("Weeks cover by quintile (SOH ÷ weekly forecast)", Q.map(r => ({ label: r.label, v: asrWc(r.a), tip: `${nf0.format(r.a.sohu)} units on hand` })), wcTxt, { ref: wc, refLabel: "total " + wcTxt(wc) })}
     ${barSvg("Share of last 13 wks sales by quintile", Q.map(r => ({ label: r.label, v: div(r.a.s13, Q.reduce((x, q) => x + q.a.s13, 0)) })), v => fmt(v, "pct"))}</div>`;
-  const qt = asrTable("By quintile", Q.map(r => ({ label: r.label, a: r.a, n: r.styles.size })), "Quintile", [{ label: "Styles", f: (a, r) => r ? r.n : null, t: "int" }]);
+  const qt = asrTable("By quintile", Q.map(r => ({ label: r.label, a: r.a, n: r.styles.size })), "Quintile", [{ label: styleKey().many, f: (a, r) => r ? r.n : null, t: "int" }]);
   const cats = asrByCat(styles).sort((a, b) => b.a.s13 - a.a.s13);
   const ct = asrTable("By category", cats, "Category");
   const sups = asrBySup(styles).sort((a, b) => b.a.s13 - a.a.s13);
-  const spt = asrTable("By supplier", sups, "Supplier", [{ label: "Styles", f: (a, r) => r ? r.n : null, t: "int" }]);
+  const spt = asrTable("By supplier", sups, "Supplier", [{ label: styleKey().many, f: (a, r) => r ? r.n : null, t: "int" }]);
   const locs = asrByLoc().sort((a, b) => (asrOos(b.a) ?? 0) - (asrOos(a.a) ?? 0));
   const lt = asrTable("By store (worst out of stock first)", locs, "Store");
   // style bridge: STD run rate vs stock holdings
@@ -1397,7 +1406,7 @@ function renderAsrLegacy(page, st, main) { // the ASR file's own overview, when 
     <h3 class="sec">${ct.title}</h3>${ct.html}<h3 class="sec">${spt.title}</h3>${spt.html}<h3 class="sec">${lt.title}</h3>${lt.html}</section>`;
   } else {
     lastTable = styleExport;
-    main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Style highlights and lowlights</h2><span class="note">${nf0.format(matched)} of ${nf0.format(enriched.length)} ASR styles matched to the style data. STD rate = season-to-date units ÷ ${W ?? "?"} weeks; sell rate = the higher of STD rate and last 4 weeks average, from the style data (all locations).</span></div>
+    main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>${styleKey().one} highlights and lowlights</h2><span class="note">${nf0.format(matched)} of ${nf0.format(enriched.length)} ASR ${styleKey().nouns} matched to the style data. STD rate = season-to-date units ÷ ${W ?? "?"} weeks; sell rate = the higher of STD rate and last 4 weeks average, from the style data (all locations).</span></div>
     <h3 class="sec">Highlights: opportunities selling faster than the forecast, with stock outs or under 4 weeks cover</h3>${sTable(opp, "opp", "Fcst gap (13 wks)")}
     <h3 class="sec">Lowlights: overages with over 26 weeks cover at both sell rate and forecast</h3>${sTable(over, "over", "Excess at retail")}
     <p class="note" style="padding:4px 12px 12px">Excess = SOH + inbound − 13 weeks at the higher of sell rate and forecast, valued at the style's average SOH retail per unit. Opportunity gap = (sell rate − forecast) × 13 weeks. Export to Excel downloads both lists.</p></section>`;
@@ -2309,7 +2318,7 @@ const asrFw = a => a.f13 ? a.f13 / 13 : null; // forecast units a week, next 13 
 const ASR_ICOLS = by => [
   ...(by === "style" ? [{ grp: "", label: "Description", f: r => r.desc, t: "txt" }, { grp: "", label: "Brand", f: r => r.brand, t: "txt" },
     { grp: "", label: "Product type", f: r => r.pt, t: "txt" }, { grp: "", label: "Supplier", f: r => r.sup, t: "txt" }, { grp: "", label: "Quintile", f: r => r.qs, t: "txt" }]
-    : [{ grp: "", label: META.skey === "Style colour" ? "Style colours" : "Styles", f: r => r.n, t: "int" }]),
+    : [{ grp: "", label: styleKey().many, f: r => r.n, t: "int" }]),
   { grp: "Last week", label: "Sales $", f: r => r.a.s, t: "$" }, { grp: "Last week", label: "Sales units", f: r => r.a.su, t: "int" },
   { grp: "Last week", label: "Online sales $", f: r => r.a.osd, t: "$" }, { grp: "Last week", label: "Sales $ vs LY %", f: r => varp(r.a.s, r.a.s_ly), t: "pct", v: 1 },
   { grp: "Season to date", label: "Units", f: r => r.a.suh, t: "int" }, { grp: "Season to date", label: "Units LY", f: r => r.a.suhly, t: "int" },
@@ -2330,7 +2339,7 @@ function asrInfoTable(rows, by, max = 1200, nLevels = 0) {
     if (c.t === "txt") return `<td class="txt" title="${esc(v ?? "")}">${esc(v ?? "")}</td>`;
     return `<td class="${c.v && v !== null ? cls(v) : ""}${c.flag && v !== null && c.flag(v) ? " neg flag" : ""}">${c.t === "wc" ? wcTxt(v) : c.v ? pctTxt(v) : fmt(v, c.t)}</td>`; };
   const groups = []; for (const c of cols) { const l = groups[groups.length - 1]; if (l && l.g === c.grp) l.n++; else groups.push({ g: c.grp, n: 1 }); }
-  const first = by === "style" ? (META.skey === "Style colour" ? "Style colour" : "Style") : ASR_DIM[by];
+  const first = by === "style" ? styleKey().one : ASR_DIM[by];
   const pad = d => d ? ` style="padding-left:${10 + d * 16}px"` : "";
   // subtotal rows: the figures for everything under them, with the count of style colours; leaves indented under them
   const rowHtml = r => r.sub
@@ -2395,7 +2404,7 @@ function asrStyleTable(rows, extra = null, max = 620) {
   const td = (c, r) => { const v = c.f(r); if (c.t === "txt") return `<td class="txt${c.cl ? " " + c.cl(v) : ""}" title="${esc(v ?? "")}">${esc(v ?? "")}</td>`;
     return `<td class="${c.v && v !== null ? cls(v) : ""}${c.flag && v !== null && c.flag(v) ? " neg flag" : ""}">${c.t === "wc" ? wcTxt(v) : c.v ? pctTxt(v) : fmt(v, c.t)}</td>`; };
   const rowHtml = r => `<tr><td class="first" title="${esc(r.code)}">${esc(r.code)}</td>${cols.map(c => td(c, r)).join("")}</tr>`;
-  return { cols, html: rows.length ? `<div class="tscroll" style="max-height:${max}px"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(META.skey === "Style colour" ? "Style colour" : "Style")}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${max > 700 ? firstBatch(rows, rowHtml, cols.length + 1) : rows.map(rowHtml).join("")}</tbody></table></div>` : `<p class="note" style="padding:0 12px">None for this selection.</p>` };
+  return { cols, html: rows.length ? `<div class="tscroll" style="max-height:${max}px"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(styleKey().one)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${max > 700 ? firstBatch(rows, rowHtml, cols.length + 1) : rows.map(rowHtml).join("")}</tbody></table></div>` : `<p class="note" style="padding:0 12px">None for this selection.</p>` };
 }
 // ---------- Alerts: out of stock vs LY and limits from the location file, then style opportunities and overages ----------
 function olAlerts() {
@@ -2476,7 +2485,7 @@ function renderAsr(page, st, main) {
       ${reg ? `<h3 class="sec">By region</h3>${locNote}${reg.html}` : ""}<h3 class="sec">By category</h3>${cats.html}<h3 class="sec">By supplier</h3>${sups.html}${stores ? `<h3 class="sec">By store</h3>${stores.html}` : ""}</section>`;
     return wire();
   }
-  const all = asrStyleRows(), noun = META.skey === "Style colour" ? "style colour" : "style";
+  const all = asrStyleRows(), SK = styleKey(), noun = SK.noun;
   const xcols = ASR_SCOLS();
   const exportOf = (rows, first) => ({ cols: xcols.map(c => ({ label: c.label, t: c.t === "wc" ? "dec" : c.t === "$full" ? "$" : c.t })), first, rows: rows.map(r => [r.code, ...xcols.map(c => c.f(r))]), total: ["", ...xcols.map(() => null)] });
   const joinNote = ASR.jk === "style" ? ` The ASR file is by style colour and the style data by style, so ASR figures are summed to the style.` : "";
@@ -2501,9 +2510,9 @@ function renderAsr(page, st, main) {
     main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Style info</h2><label class="note">View by</label>${mfSeg("asrby", asrBy, ASR_BY, "View by")}
       <input id="asrSq" type="search" placeholder="Find a ${noun}, description, brand, product type or supplier" value="${esc(asrSq)}" aria-label="Search">
       <label class="note">Subtotals</label>${subSeg}
-      <label class="note">${asrBy === "style" ? (META.skey === "Style colour" ? "Style colours" : "Styles") : "Rows"}</label><span class="seg" role="group" aria-label="Show the rows under the subtotals">${[["1", "Show"], ["0", "Hide"]].map(([k, l]) => `<button data-asrleaf="${k}" aria-pressed="${asrLeaves === (k === "1")}"${levels.length ? "" : " disabled title=\"Turn on a subtotal to hide the rows under it\""}>${l}</button>`).join("")}</span>
-      <label class="note">Sort by</label>${mfSeg("asrs", asrSort, ASR_SORTS, "Sort by")}<span class="spacer"></span><span class="note">${nf0.format(base.length)} ${noun}s${asrBy !== "style" ? ` in ${nf0.format(new Set(base.map(r => r[asrBy])).size)} ${{ brand: "brands", pt: "product types", sup: "suppliers" }[asrBy]}` : ""}</span></div>
-      <p class="note" style="padding:0 12px 8px">${noun[0].toUpperCase() + noun.slice(1)}s with a replenishment forecast in the OOS style file that are No NCV only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Weeks cover = SOH units ÷ forecast / wk; forward cover incl inbound = (SOH + in transit + on order units) ÷ forecast / wk.${joinNote}${mergeNote}</p>${t.html}</section>`;
+      <label class="note">${asrBy === "style" ? SK.many : "Rows"}</label><span class="seg" role="group" aria-label="Show the rows under the subtotals">${[["1", "Show"], ["0", "Hide"]].map(([k, l]) => `<button data-asrleaf="${k}" aria-pressed="${asrLeaves === (k === "1")}"${levels.length ? "" : " disabled title=\"Turn on a subtotal to hide the rows under it\""}>${l}</button>`).join("")}</span>
+      <label class="note">Sort by</label>${mfSeg("asrs", asrSort, ASR_SORTS, "Sort by")}<span class="spacer"></span><span class="note">${nf0.format(base.length)} ${SK.nouns}${asrBy !== "style" ? ` in ${nf0.format(new Set(base.map(r => r[asrBy])).size)} ${{ brand: "brands", pt: "product types", sup: "suppliers" }[asrBy]}` : ""}</span></div>
+      <p class="note" style="padding:0 12px 8px">${SK.many} with a replenishment forecast in the OOS style file that are No NCV only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Weeks cover = SOH units ÷ forecast / wk; forward cover incl inbound = (SOH + in transit + on order units) ÷ forecast / wk.${joinNote}${mergeNote}</p>${t.html}</section>`;
     $$("[data-asrby]").forEach(b => b.onclick = () => { asrBy = b.dataset.asrby; renderPage(); });
     $$("[data-asrleaf]").forEach(b => b.onclick = () => { asrLeaves = b.dataset.asrleaf === "1"; renderPage(); });
     $$("[data-asrsub]").forEach(b => b.onclick = () => { const k = b.dataset.asrsub; asrSubs.has(k) ? asrSubs.delete(k) : asrSubs.add(k); renderPage(); });
@@ -2514,15 +2523,15 @@ function renderAsr(page, st, main) {
   const opp = all.filter(r => r.flag === "Opportunity").sort((a, b) => b.gapU - a.gapU).slice(0, 40);
   const over = all.filter(r => r.flag === "Overage").sort((a, b) => b.excess - a.excess).slice(0, 40);
   const oT = asrStyleTable(opp, { label: "Fcst gap (13 wks)", f: r => r.gapU, t: "int" }), vT = asrStyleTable(over, { label: "Excess at retail", f: r => r.excess, t: "$full" });
-  lastTable = { ...exportOf([...opp, ...over], noun === "style" ? "Style" : "Style colour") };
+  lastTable = { ...exportOf([...opp, ...over], SK.one) };
   const by = d => A.filter(a => a.dim === d);
   const list = d => { const L = by(d); return L.length ? `<div class="mini"><h4>${esc(d)}</h4><ul class="alist">${L.map(a => `<li><span class="chip ${a.sev}">${a.sev === "high" ? "High" : "Watch"}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("")}</ul></div>` : ""; };
   const dims = ["Quintile", "Region", "Store", "Category", "Supplier", "Product type", "Location"];
   main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Out of stock alerts</h2><span class="chip high">${A.filter(a => a.sev === "high").length} high</span><span class="chip med">${A.filter(a => a.sev === "med").length} watch</span><span class="spacer"></span>
       <span class="note">Over the OOS limit (A and B ${fmt(OOS_LIMIT.A, "pct")}, others and locations ${fmt(OOS_LIMIT.loc, "pct")}) or up 1 pt or more on LY. High = both.${ASR.ol ? " Regions and stores with 500+ sku/locs, categories and suppliers with 1,000+." : ""}</span></div>
       ${A.length ? `<div class="minis">${dims.map(list).join("")}</div>` : `<p class="note" style="padding:0 12px 12px">No out of stock alerts for this selection.</p>`}</section>
-    <section class="card"><div class="toolbar"><h2>${noun === "style" ? "Style" : "Style colour"} opportunities</h2><span class="note">Selling over 10% faster than the forecast with 10%+ out of stock or under 4 weeks cover; biggest forecast gap first (top 40).</span></div>${oT.html}</section>
-    <section class="card"><div class="toolbar"><h2>${noun === "style" ? "Style" : "Style colour"} overages</h2><span class="note">Over 26 weeks forward cover; biggest excess at retail first (top 40). Excess = SOH + inbound − 13 weeks at the higher of STD rate and forecast, at the ASR average SOH retail per unit.${joinNote}</span></div>${vT.html}</section>`;
+    <section class="card"><div class="toolbar"><h2>${SK.one} opportunities</h2><span class="note">Selling over 10% faster than the forecast with 10%+ out of stock or under 4 weeks cover; biggest forecast gap first (top 40).</span></div>${oT.html}</section>
+    <section class="card"><div class="toolbar"><h2>${SK.one} overages</h2><span class="note">Over 26 weeks forward cover; biggest excess at retail first (top 40). Excess = SOH + inbound − 13 weeks at the higher of STD rate and forecast, at the ASR average SOH retail per unit.${joinNote}</span></div>${vT.html}</section>`;
   wire();
 }
 
@@ -2530,28 +2539,29 @@ function renderAsr(page, st, main) {
 // Uploads go in 4 MB chunks to /api/refresh (Netlify function -> private Blobs), then "commit" points the
 // build at them and triggers a rebuild. Files not dropped keep their last upload.
 const RF_CHUNK = 4 * 1024 * 1024;
-// Layout templates for the weekly files: the sheet name, the rows above the data and the exact headings
-// the build reads, in order. Blank heading cells are the description columns that sit next to an ID.
-const RF_MEAS = ["Avg Sales Un L4Wks", "Online Sales Un", "Sales Un", "Sales Un Comp LY", "Sales Un HTD", "Sales Un HTD LY", "2nd GP $", "2nd GP $ Comp LY", "2nd GP $ HTD", "2nd GP $ HTD LY",
-  "MD $", "MD $ LY", "MD $ HTD", "MD $ HTD LY", "Online Sales $", "Online Sales $ HTD", "Sales $", "Sales $ Comp LY", "Sales $ HTD", "Sales $ HTD LY", "SOH Un", "SOH Un Comp LY", "SOH WAC $", "SOH WAC $ Comp LY"];
+// Layout templates for the weekly files, as the BigQuery views (see the BigQuery table plan) give them: one view per
+// upload at the same grain, headings on row 1, only the columns the build reads. IDs only: names, regions and the
+// merchandise hierarchy come from the index files. Style data and ASR are keyed on style colour (SKU for Cosmetics,
+// Hardgoods and Marketplace & Services, in the same column). The older cube export layouts still build.
+const RF_SALES = ["Sales Un", "Sales Un Comp LY", "Sales Un HTD", "Sales Un HTD LY"];
 const RF_TEMPLATES = {
-  location: { sheet: "Location Detail", rows: [["Location Detail"], []], head: ["Location ID", "Location DESC", "Class Group ID", "Class Group DESC", "Brand ID", "Product Type ID", "NCV ID", ...RF_MEAS, "Demand Un", "Demand Un Comp LY", "Demand Un HTD", "Demand Un HTD LY"] },
-  style: { sheet: "Location Detail", rows: [["Location Detail"], []], head: ["Class Group", "", "Brand", "Supplier", "", "Clearance Cycle Label", "Style", "", "Product Type", "Primary Colour", "Supplier Colour", "Replen-Quintile", "Replenishment Ind", ...RF_MEAS, "SOH $", "SOH $ Comp LY", "Aged <6Mth SOH $", "Aged >6Mth SOH WAC $"] },
-  mfp: { sheet: "99.All Measures_1", rows: [["Australia"]], head: ["Label|Label", "Label|Label", "Label|Label", ...["Sls inc Conc R", "2nd GP inc Conc $", "Deals in 2nd GP $"].flatMap(m => ["WP", "LY", "BD", "CP"].map(v => `BU ${v} ${m}`)),
+  location: { sheet: "Location sales and stock", rows: [], head: ["Location ID", "Class Group ID", "Brand ID", "Product Type ID", "NCV ID", ...RF_SALES,
+    "2nd GP $", "2nd GP $ Comp LY", "2nd GP $ HTD", "2nd GP $ HTD LY", "MD $", "MD $ LY", "MD $ HTD", "MD $ HTD LY", "Sales $", "Sales $ Comp LY", "Sales $ HTD", "Sales $ HTD LY",
+    "SOH Un", "SOH Un Comp LY", "SOH WAC $", "SOH WAC $ Comp LY", "Demand Un", "Demand Un Comp LY", "Demand Un HTD", "Demand Un HTD LY"] },
+  style: { sheet: "Style sales and stock", rows: [], head: ["Class Group ID", "Brand", "Supplier", "Clearance Cycle", "Style Colour", "Style Colour description", "Product Type",
+    "Primary Colour", "Supplier Colour", "Replen-Quintile", "Replenishment Ind", "Avg Sales Un L4Wks", "Online Sales Un", ...RF_SALES, "2nd GP $", "2nd GP $ HTD", "MD $", "MD $ HTD",
+    "Online Sales $", "Online Sales $ HTD", "Sales $", "Sales $ Comp LY", "Sales $ HTD", "Sales $ HTD LY", "SOH Un", "SOH Un Comp LY", "SOH WAC $", "SOH $", "Aged >6Mth SOH WAC $"] },
+  mfp: { sheet: "MFP", rows: [], head: ["Week", "Class Group ID", "Regular or clearance", ...["Sls inc Conc R", "2nd GP inc Conc $", "Deals in 2nd GP $"].flatMap(m => ["WP", "LY", "BD", "CP"].map(v => `BU ${v} ${m}`)),
     "BU WP Ttl MD R", "BU LY Ttl MD R", "BU CP Ttl MD R", "BU BD Ttl MD R", "BU WP Int C", "BU LY Int C", "BU CP Int C", "BU BD Int C", "BU WP CSOH C", "BU LY CSOH C", "BU BD CSOH C", "BU CP CSOH C"] },
-  aged: { sheet: "Data Cube Aged Stock WLCG - (L", rows: [["Class Group", "", "Aged Stock Over 6Mths", "", "", "", "Aged Stock Mix % (WAC)", "", "", "Full Priced", "", "", "", "Clearance"]],
-    head: ["", "", "LY", "TY", "var $", "var %", "LY Mix %", "TY Mix %", "var", "TY", "var $", "var %", "TY mix %", "TY", "var $", "var %", "TY mix %"] },
-  asr: { sheet: "Cube OOS Quintile LW Detail", rows: [], head: ["Style Colour", "", "Quintile", "Class Group", "SOH $", "SOH Un", "SIT Un", "SOA Un", "SOO Un", "Sales Gross Un Last 13 Wks", "Repl Fcst Un (Next 13 Wk)", "Sku/Loc Count", "OOS Count"] },
-  oos_loc: { sheet: "Cube OOS Quintile Trend Summary", rows: [], head: ["Class Group ID", "Class Group DESC", "Supplier ID", "Supplier DESC", "Brand ID", "Quintile SHORT_DESC",
-    "Sku Count", "Sku/Loc Count", "SKU Count LY", "Sku/Loc Count LY", "OOS Count", "OOS %", "OOS Count LY", "OOS % LY", "13 Wk Avg Gross Sales (inc GST) $", "Sales Gross $ (inc GST)", "Sales Gross Un", "2nd GP $",
-    "SOH $", "SOH Un", "SIT Un", "SOO Un", "SOA Un", "SOH WAC $", "SOH WAC Margin %", "13 Wk Avg Gross Sales Un / Sku Loc", "Repl Avg SOH Un per SKU/Loc", "13 Wk Avg WksCover",
-    "Aged SOH Un (>=26Wks)", "Aged SOH Un (>= 26Wks) %", "Aged SOH Un (>=52Wks)", "Aged SOH Un (>= 52Wks) %", "Aged SOH WAC $ (>=26Wks)", "Aged SOH WAC $ (>=26Wks) %", "Aged SOH WAC $ (>=52Wks)", "Aged SOH WAC $ (>=52Wks) %"] },
-  promo: { sheet: "Sheet1", rows: [], head: ["Season", "Week", "Campaign", "Event Description", "Offer ID", "event_id", "OFFER name", "tpc_name", "business_name", "duration", "start_date", "end_date", "Offer status",
-    "run_in_store_if_not_external", "external_medium", "approval_only_in_store", "approval_selected_external", "add_item_required", "new_offer", "online", "exception", "store_availability", "store_distribution", "exclusions",
-    "terms_and_conditions", "three_pl_availability", "ndc_availability", "is_locked", "marketing_medium", "promo_id", "comp_id", "promo_load_by_date", "promo_loaded_by_user", "promo_approved_by_user", "submitted_by_user",
-    "submitted_by_role", "user_comments", "pricing_comments", "created_by", "created_at", "modified_by", "modified_at", "perc_est_sales_mix_offer_to_event", "perc_est_gp_mix_offer_to_event"] },
+  aged: { sheet: "Aged health", rows: [], head: ["Class Group", "Aged Stock Over 6Mths LY $", "Aged Stock Over 6Mths TY $", "Aged Stock Mix % LY", "Aged Stock Mix % TY",
+    "Full Priced aged TY $", "Full Priced aged var $", "Full Priced TY mix %", "Clearance aged TY $", "Clearance aged var $", "Clearance TY mix %"] },
+  asr: { sheet: "ASR", rows: [], head: ["Style Colour", "Location", "Quintile", "Class Group", "SOH $", "SOH Un", "SIT Un", "SOA Un", "SOO Un", "Sales Gross Un Last 13 Wks", "Repl Fcst Un (Next 13 Wk)", "Sku/Loc Count", "OOS Count"] },
+  oos_loc: { sheet: "OOS by location", rows: [], head: ["Location ID", "Class Group ID", "Supplier DESC", "Brand ID", "Quintile SHORT_DESC", "Sku Count", "Sku/Loc Count", "SKU Count LY", "Sku/Loc Count LY",
+    "OOS Count", "OOS Count LY", "Sales Gross Un", "SOH $", "SOH Un", "SIT Un", "SOO Un", "SOA Un", "SOH WAC $", "13 Wk Avg Gross Sales Un / Sku Loc", "Aged SOH WAC $ (>=26Wks)"] },
+  promo: { sheet: "Promo", rows: [], head: ["Season", "Week", "Campaign", "Event Description", "OFFER name", "tpc_name", "business_name", "start_date", "end_date", "Offer status",
+    "online", "store_availability", "perc_est_sales_mix_offer_to_event"] },
+  cs: { sheet: "Customer spend", rows: [], head: ["Day", "Class Group", "Week", "Customer Spend $", "B&M", "Online Spend", "Parent Brand"] },
 };
-RF_TEMPLATES.cs = { sheet: "Data CUBE DNCG_Brand_ProdType_", rows: [], head: ["Day", "Class Group", "", "Half Year", "Week", "Weekday", "Parent Brand", "Sales $", "1st GP $", "Sales Un", "Customer Spend $", "Customer Spend $ POS", "Customer Spend $ ORDERS"] };
 function rfTemplate(id, name) {
   const T = RF_TEMPLATES[id]; if (!T) return;
   const cell = (v, r) => v === "" ? null : { v, t: "txt", r };
@@ -2665,14 +2675,15 @@ async function xlsxSheet(file, dir, name) { // the named sheet, else the first o
 const rfHdr = s => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 const rfLevel = items => items.some(i => i[0] === "fail") ? "fail" : items.some(i => i[0] === "warn") ? "warn" : "pass";
 async function rfCheckFile(id, file) {
-  const rule = (META.rfreq || {})[id] || {}, items = [], res = { items };
+  let rule = (META.rfreq || {})[id] || {}; const items = [], res = { items };
+  const alts = rule.alt || [rule]; // layouts the build accepts, the BigQuery view first
   const fail = m => items.push(["fail", m]), warn = m => items.push(["warn", m]), ok = m => items.push(["pass", m]);
   let dir; try { dir = await zipDir(file); } catch (e) { fail(e.message); return res; }
   const sh = await xlsxSheet(file, dir, rule.sheet);
   if (!sh.ent) { fail(rule.sheet ? `There's no sheet called "${rule.sheet}" (found: ${sh.sheets.map(s => s.name).join(", ") || "none"}).` : "The workbook has no sheets."); return res; }
   // the top rows, plus (for the location file) every row's location and class group IDs
-  const hr = rule.row || 1, top = [], meta = {}, ids = rule.ids && Array.isArray(rule.ids) ? rule.ids : null;
-  const idSets = ids ? ids.map(() => new Map()) : null; let last = 0, dataRows = 0;
+  let hr = Math.max(...alts.map(a => a.row || 1)); const top = [], meta = {};
+  let last = 0, dataRows = 0;
   const idx0 = new Map(); // index files: every ID in column A
   for await (const row of xlsxRows(file, sh.ent, meta)) {
     last = row.r;
@@ -2686,6 +2697,14 @@ async function rfCheckFile(id, file) {
   top.forEach(r => (r || []).forEach(x => x && x.t === "s" && want.add(x.v)));
   idx0.forEach(x => x.t === "s" && want.add(x.v));
   const SS = await xlsxStrings(file, dir, want), txt = x => !x ? "" : x.t === "s" ? (SS.get(x.v) ?? "") : String(x.v);
+  // the layout: the first whose headings are all on its heading row, else the one with the most of them (ties: the
+  // first), to report against
+  const hOf = a => (top[(a.row || 1) - 1] || []).map(txt);
+  const fits = a => { const h = hOf(a);
+    return (!a.cols || a.cols.every(c => c.split("|").some(x => h.includes(x)))) && (!a.min || h.length >= a.min) && h.some(Boolean); };
+  const near = a => { const h = hOf(a).map(rfHdr); return (a.cols || []).filter(c => c.split("|").some(x => h.includes(rfHdr(x)))).length; };
+  if (rule.alt) { rule = alts.find(fits) || alts.reduce((b, a) => near(a) > near(b) ? a : b, alts[0]); hr = rule.row || 1; }
+  const ids = rule.ids && Array.isArray(rule.ids) ? rule.ids : null, idSets = ids ? ids.map(() => new Map()) : null;
   const head = (top[hr - 1] || []).map(txt), headN = head.map(rfHdr);
   res.rows = Math.max(last, meta.dimRows || 0) - hr;
   if (rule.ids === 0) res.rows = last - hr;
@@ -3028,10 +3047,10 @@ const PAGES = [
   { id: "summary", label: "Executive summary", summary: true },
   { id: "category", label: "Category report", mfp: "cat", views: MF_VIEWS, hidden: !MF },
   { id: "wssi", label: "WSSI", mfp: "wssi", hidden: !MF },
-  { id: "merchandise", label: "Merchandise", dim: "cg", views: ["cg:Class group", "tpc:TPC", "mcat:Major category", "cat:Category", "mix:Merchandise mix", ...(REMIT_ON ? ["remit:Remit"] : [])].map(s => {
+  { id: "merchandise", label: "Merchandise", dim: "cg", views: ["cg:Class group", "gmd:GM Department", "tpc:TPC", "mcat:Major category", "cat:Category", "mix:Merchandise mix", ...(REMIT_ON ? ["remit:Remit"] : [])].map(s => {
       const [id, label] = s.split(":");
       if (id === "cg") return { id, label, lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")"),
-        levels: [i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: "TPC, merchandise mix and category" };
+        levels: [...GMD_LV, i => CGS[i].tpc, i => CGS[i].mix, i => CGS[i].cat], levelNames: GMD_LN + "TPC, merchandise mix and category" };
       return groupView(id, label, CGS, c => id === "remit" ? c.remit || "Unmapped" : c[id]); }) },
   { id: "brand", label: "Brand", dim: "brand", aged: true, views: [{ id: "brand", label: "Brand", lookup: () => null, names: () => BRANDS, agedField: "brand", agedKey: b => b }, ...(REMIT_ON ? [remitView(() => BRANDS, "brand")] : [])] },
   { id: "newness", label: "Newness", dim: "brand", newness: true, tyOnly: true, views: [
@@ -3415,7 +3434,7 @@ const NEW_COLS = [
 ];
 
 // ---------- executive summary ----------
-const SUMMARY_KEYS = new Set(["tpc", "mix", "cat", "remit"]);
+const SUMMARY_KEYS = new Set(["gmd", "tpc", "mix", "cat", "remit"]);
 function filterApplies(f) {
   if (f.ent === "sup") return !!(current && current.asr && ASR && ASR.suppliers);
   if (f.ent === "rep") return !!(current && current.styles && S && S.reps);
@@ -3688,7 +3707,7 @@ function renderSummary(page, st, main) {
   const mini = (title, rows) => `<div class="mini"><h4>${title}</h4>${rows.length ? `<table class="t sm"><thead><tr><th class="first">Name</th><th>Sales $</th><th>Var $</th><th>Var %</th><th>GP %</th><th>GP % LY</th></tr></thead><tbody>${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td><td>${fmt(r.p.s, "$")}</td><td class="${cls(r.p.v)}">${fmt(r.p.v, "$")}</td><td class="${cls(r.p.vp)}">${fmt(r.p.vp, "pct")}</td><td>${fmt(div(r.p.gp, r.p.s), "pct")}</td><td>${fmt(div(r.p.gply, r.p.sly), "pct")}</td></tr>`).join("")}</tbody></table>` : `<p class="note">None</p>`}</div>`;
   main.innerHTML = kpiHtml(D.t) + mfSummaryHtml() + tradeHtml() + `
   <section class="card">
-    <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by TPC, merchandise mix, category${REMIT_ON ? " and remit" : ""} above.</span><span class="spacer"></span><button class="btn pri" id="email" title="Build the weekly executive email with pictures and commentary">Generate executive email</button>${perSeg()}${unitSeg()}${exportBtns()}</div>
+    <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by GM Department, TPC, merchandise mix, category${REMIT_ON ? " and remit" : ""} above.</span><span class="spacer"></span><button class="btn pri" id="email" title="Build the weekly executive email with pictures and commentary">Generate executive email</button>${perSeg()}${unitSeg()}${exportBtns()}</div>
     <div class="sumgrid">
       <div class="hl"><h3>Highlights</h3><ul>${D.H.map(h => `<li>${esc(h)}</li>`).join("")}</ul>${D.K ? otAlertsHtml(D.K) : ""}</div>
       <div class="alerts"><h3>Alerts <span class="chip high">${D.counts.high} high</span> <span class="chip med">${D.counts.med} watch</span></h3>
@@ -3815,9 +3834,10 @@ function emailForecast() {
   const mixes = EMAIL_MIXES.map(([lbl, re]) => { const m = byView("mix", n => re.test(n)); if (!m.length) return null;
     const w = {}, st = {}; m.forEach(r => { addInto(w, r.w); addInto(st, r.s); }); return { n: lbl, w, s: st }; }).filter(Boolean);
   const remits = REMIT_ON ? byView("remit", n => n !== "Unmapped").sort((a, b) => b.w.s_ty - a.w.s_ty) : [];
+  const gmds = GMD_MULTI ? byView("gmd", n => n !== "Unmapped") : []; // GM Departments, in GMDS order
   const imgs = byCat ? [tbl(MS.slice(0, 2), "sales and GP"), tbl(MS.slice(2), "stock and intake")]
     : [tablePng(`Total apparel sales and GP · ${mfWeekLabel(MF_A)} · TY vs LY, CP and budget`, totCols,
-      [{ kind: "total", cells: totCells(T) }, ...[...mixes, ...remits, ...rows].map(r => ({ cells: totCells(r) }))])];
+      [{ kind: "total", cells: totCells(T) }, ...[...gmds, ...mixes, ...remits, ...rows].map(r => ({ cells: totCells(r) }))])];
   // Commentary calls out material overs and unders to the plan only (forecast or budget, per the toggle).
   // Material = at least 3% and at least $50k (or 0.5% of the total, if larger) away from plan.
   const XW = X === "cp" ? "forecast" : "budget";
@@ -4509,7 +4529,7 @@ function ensureStyles() {
 }
 const needsStyles = p => !!(p.styles || p.top10 || p.newness);
 function renderPage() {
-  renderTabs(); renderFilters();
+  applyStyleKey(); renderTabs(); renderFilters();
   const page = current; const st = pageState[page.id];
   const main = $("#main");
   if (needsStyles(page) && !S) {
@@ -4604,7 +4624,7 @@ function renderPage() {
       <span class="spacer"></span>
       ${page.newness ? `<span class="seg" role="group" aria-label="Newness window" title="Styles by # of weeks ranged"><button data-nw="4" aria-pressed="${newWks === 4}">4 Weeks New</button><button data-nw="8" aria-pressed="${newWks === 8}">8 Weeks New</button></span>` : ""}${brandSeg}${subSeg}${perSeg()}${tyOnly ? "" : `<span class="seg" role="group" aria-label="Last year columns"><button data-ly="0" aria-pressed="${!hideLY}">Show LY</button><button data-ly="1" aria-pressed="${hideLY}">Hide LY</button></span>`}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}
-      <span class="note">${leaves.length} of ${rows.length} rows${page.newness ? `. New = styles ranged 1–${newWks} weeks (# of wks ranged in the style info export), national; % of sales and % of SOH cost are against every style in the row (a style's, against every style in its ${esc(view.label.toLowerCase())})` : ""}${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : `. Aged stock shows in the ${page.views.filter(v => v.agedKey).map(v => v.label).join(" and ")} view${page.views.filter(v => v.agedKey).length > 1 ? "s" : ""}`) : ""}</span></div>
+      <span class="note">${leaves.length} of ${rows.length} rows${page.newness ? `. New = ${styleKey().nouns} ranged 1–${newWks} weeks (# of wks ranged in the style info export), national; % of sales and % of SOH cost are against every style in the row (a style's, against every style in its ${esc(view.label.toLowerCase())})` : ""}${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : `. Aged stock shows in the ${page.views.filter(v => v.agedKey).map(v => v.label).join(" and ")} view${page.views.filter(v => v.agedKey).length > 1 ? "s" : ""}`) : ""}</span></div>
     <div class="tscroll"><table class="t">${headerHtml(cols, view.label, st)}<tbody>
       <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
       ${firstBatch(shown, rowHtml, cols.length + 1)}
@@ -4640,18 +4660,18 @@ function renderStyles(page, st, main) {
   lastTable = { cols: STYLE_COLS, first: "Rank", rows: shown.map(r => [r.rank, ...STYLE_COLS.map(c => c.f(r))]), total: ["Top " + rows.length, ...STYLE_COLS.map(c => c.id === "style" ? "" : c.t === "txt" || c.t === "sw" ? "" : c.f(total))] };
   const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
   main.innerHTML = `<section class="kpis" aria-label="Top styles totals">${[
-      tile(`Top ${rows.length} sales $`, fmtBig(sg(total, "s"), "$"), `of ${nf0.format(universe)} ${RANK_NOUN[st.rank] || "selling"} styles${q ? ` matching "${esc(q)}"` : ""}`),
+      tile(`Top ${rows.length} sales $`, fmtBig(sg(total, "s"), "$"), `of ${nf0.format(universe)} ${RANK_NOUN[st.rank] || "selling"} ${styleKey().nouns}${q ? ` matching "${esc(q)}"` : ""}`),
       tile("Sales units", fmtBig(sg(total, "su")), `ST ${fmt(div(sg(total, "wsu"), sg(total, "wsu") + t.wsohu), "pct")}`),
       tile("Markdown %", fmt(div(sg(total, "md"), sg(total, "s")), "pct"), "of sales"),
       tile("2nd GP $", fmtBig(sg(total, "gp"), "$"), `GP ${fmt(div(sg(total, "gp"), sg(total, "s")), "pct")}`),
       tile("SOH $ retail", fmtBig(t.sohr, "$"), `${fmtBig(t.sohu)} units · cost ${fmtBig(t.wac, "$")}`),
     ].join("")}</section>
   <section class="card">
-    <div class="toolbar"><h2>Top ${st.topN} styles</h2>
+    <div class="toolbar"><h2>Top ${st.topN} ${styleKey().nouns}</h2>
       <label class="note" for="rankBy">Ranked by</label>
       <select id="rankBy">${RANK_BY.map(([k, l]) => `<option value="${k}" ${st.rank === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       <select id="topN" aria-label="Number of styles">${[50, 100, 200, 500, 1000, 2000].map(n => `<option value="${n}" ${st.topN === n ? "selected" : ""}>Top ${n}</option>`).join("")}</select>
-      <input type="search" id="q" placeholder="Find style or brand" value="${esc(st.q)}" aria-label="Find a style">
+      <input type="search" id="q" placeholder="Find ${styleKey().noun} or brand" value="${esc(st.q)}" aria-label="Find a style">
       <span class="spacer"></span>
       ${perSeg()}${unitSeg()}
       <button class="btn" id="copy">Copy table</button>${exportBtns()}
@@ -4746,12 +4766,23 @@ function route() {
 window.addEventListener("hashchange", route);
 
 function periodLabel() { return [META.season, META.week || META.weekLabel].filter(Boolean).join(" · "); }
-// a style colour export (heading "Style Colour") names the style pages and columns after it
+// What a style row is called. A style colour export (heading "Style Colour") names the style pages and columns after
+// it, and Cosmetics, Hardgoods and Marketplace & Services are by SKU, not style colour: so the name follows the GM
+// Departments in the filters. Apparel only: "Style colour"; only non-apparel departments: "SKU"; both: "Style colour / SKU".
+function styleKey() {
+  if (META.skey !== "Style colour") return { one: "Style", many: "Styles", noun: "style", nouns: "styles" };
+  const d = new Set(); CGS.forEach((c, i) => { if ((!masks || !masks.cg || masks.cg[i]) && c.gmd && c.gmd !== "Unmapped") d.add(c.gmd); });
+  const app = d.has("Apparel"), sku = [...d].some(x => x !== "Apparel");
+  if (sku && !app) return { one: "SKU", many: "SKUs", noun: "SKU", nouns: "SKUs" };
+  if (sku && app) return { one: "Style colour / SKU", many: "Style colours / SKUs", noun: "style colour / SKU", nouns: "style colours / SKUs" };
+  return { one: "Style colour", many: "Style colours", noun: "style colour", nouns: "style colours" };
+}
 function applyStyleKey() {
-  if (META.skey !== "Style colour") return;
-  const tp = PAGES.find(p => p.id === "top-styles"); if (tp) tp.label = "Top 100 style colours";
-  for (const c of [...STYLE_COLS, ...TOP10_COLS]) if (c.id === "style") c.label = "Style colour";
-  for (const c of NEW_COLS) if (c.id === "nst") c.label = "New style colours";
+  const k = styleKey();
+  const tp = PAGES.find(p => p.id === "top-styles"); if (tp) tp.label = "Top 100 " + k.nouns;
+  for (const c of [...STYLE_COLS, ...TOP10_COLS]) if (c.id === "style") c.label = k.one;
+  for (const c of NEW_COLS) if (c.id === "nst") c.label = "New " + k.nouns;
+  for (const b of ASR_BY) if (b[0] === "style") b[1] = k.one;
 }
 async function boot() {
   applyStyleKey();

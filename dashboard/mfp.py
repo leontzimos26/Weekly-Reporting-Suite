@@ -37,15 +37,34 @@ def read_calendar(path):
     return weeks
 
 
+def _norm(v):
+    return re.sub(r"[^a-z0-9]", "", str(v).lower()) if not pd.isna(v) else ""
+
+
 def read_upload(path):
-    hdr = pd.read_excel(path, header=None, nrows=2, engine="calamine").iloc[1].tolist()
-    u = pd.read_excel(path, header=None, skiprows=2, engine="calamine")
-    u.columns = ["wk", "cg", "rc"] + [str(c).strip() for c in hdr[3:]]
+    """MFP upload, two layouts: the BigQuery view (headings on row 1: Week, Class Group ID, Regular or clearance, then
+    the measures; one value per cell) and the cube export (a title row, headings on row 2, week and class group
+    ("1234 NAME") filled down only on their first row)."""
+    top = pd.read_excel(path, header=None, nrows=2, engine="calamine")
+    first = [_norm(v) for v in top.iloc[0]]
+    if "week" in first and any(h.startswith("classgroup") for h in first):
+        u = pd.read_excel(path, engine="calamine")
+        u.columns = [str(c).strip() for c in u.columns]
+        n = [_norm(c) for c in u.columns]
+        pick = lambda *ks: u.columns[next(i for i, h in enumerate(n) if h in ks)]
+        u = u.rename(columns={pick("week"): "wk", pick("classgroupid", "classgroup"): "cg",
+                              pick("regularorclearance", "regularclearance", "label", "type"): "rc"})
+        hdr = None
+    else:
+        hdr = top.iloc[1].tolist()
+        u = pd.read_excel(path, header=None, skiprows=2, engine="calamine")
+        u.columns = ["wk", "cg", "rc"] + [str(c).strip() for c in hdr[3:]]
     u[["wk", "cg"]] = u[["wk", "cg"]].ffill()
     u["wk"] = u["wk"].astype(str).str.strip()
-    u["rc"] = u["rc"].astype(str).str.strip()
+    u["rc"] = u["rc"].astype(str).str.strip().str.title()
+    u = u[u["cg"].astype(str).str.match(r"^\s*\d+")].copy()
     u["cgid"] = u["cg"].astype(str).str.extract(r"^\s*(\d+)")[0].astype(int)
-    u["cgdesc"] = u["cg"].astype(str).str.replace(r"^\s*\d+\s*", "", regex=True).str.strip()
+    u["cgdesc"] = u["cg"].astype(str).str.replace(r"^\s*\d+(\.0)?\s*", "", regex=True).str.strip()
     for _, col, _k in MEASURES:
         u[col] = _num(u[col])
     return u
@@ -53,7 +72,12 @@ def read_upload(path):
 
 # Class groups missing from the Class Group Index are reported as Unmapped rather than given a guessed hierarchy.
 def unmapped(src):
-    return {"tpc": "Unmapped", "mcat": f"Unmapped ({src} only)", "cat": f"Unmapped ({src} only)", "mix": "Unmapped", "remit": "Unmapped"}
+    return {"gmd": "Unmapped", "tpc": "Unmapped", "mcat": f"Unmapped ({src} only)", "cat": f"Unmapped ({src} only)", "mix": "Unmapped", "remit": "Unmapped"}
+
+
+def _gmd(tpc, explicit=None):
+    from build_dashboard import gm_department
+    return gm_department(tpc, explicit)
 
 
 def bridge(u, cgs, overrides=None):
@@ -68,7 +92,8 @@ def bridge(u, cgs, overrides=None):
             cid = pd.to_numeric(r["Class Group ID"], errors="coerce")
             if pd.isna(cid):  # blank or text rows in the override workbook
                 continue
-            ov[int(cid)] = {"tpc": str(r["TPC"]), "mcat": str(r["Major category"]),
+            ov[int(cid)] = {"gmd": _gmd(r["TPC"], r["GM Department"] if "GM Department" in r else None),
+                                            "tpc": str(r["TPC"]), "mcat": str(r["Major category"]),
                                             "cat": str(r["Category"]), "mix": str(r["Merchandise mix"]),
                                             "remit": str(r["Remit"]) if "Remit" in r and pd.notna(r["Remit"]) else "Unmapped"}
     rows = []
@@ -85,9 +110,9 @@ def bridge(u, cgs, overrides=None):
             if cid in known:
                 known[cid].update(h); c = known[cid]
             else:
-                c = {"id": int(cid), "desc": desc, **h}; cgs.append(c); known[cid] = c
-        rows.append({"Class Group ID": int(cid), "MFP description": desc, "Bridged by": how,
-                     "TPC": c["tpc"], "Major category": c["mcat"], "Category": c["cat"], "Merchandise mix": c["mix"], "Remit": c.get("remit", "Unmapped")})
+                c = {"id": int(cid), "desc": desc or str(cid), **h}; cgs.append(c); known[cid] = c
+        rows.append({"Class Group ID": int(cid), "MFP description": desc or c.get("desc", ""), "Bridged by": how,
+                     "GM Department": c.get("gmd", "Unmapped"), "TPC": c["tpc"], "Major category": c["mcat"], "Category": c["cat"], "Merchandise mix": c["mix"], "Remit": c.get("remit", "Unmapped")})
     return cgs, pd.DataFrame(rows).sort_values("Class Group ID")
 
 
@@ -111,10 +136,36 @@ def build_mfp(upload_path, index_path, cgs, asat, overrides=None):
     return cgs, meta, raw, table, u
 
 
+# Aged health, BigQuery view layout (one heading row, class group ID only): heading -> column of the cube export layout
+AGED_COLS = [(0, "Class Group"), (2, "Aged Stock Over 6Mths LY $"), (3, "Aged Stock Over 6Mths TY $"), (6, "Aged Stock Mix % LY"),
+             (7, "Aged Stock Mix % TY"), (9, "Full Priced aged TY $"), (10, "Full Priced aged var $"), (12, "Full Priced TY mix %"),
+             (13, "Clearance aged TY $"), (14, "Clearance aged var $"), (16, "Clearance TY mix %")]
+
+
+def _aged_frame(path):
+    """The aged health file as the cube export's 17 positional columns (0 class group, 1 name, 2 aged LY, 3 aged TY,
+    6 / 7 aged mix LY / TY, 9 / 10 / 12 full price TY / var $ / mix, 13 / 14 / 16 clearance TY / var $ / mix).
+    The BigQuery view has the eleven kept columns by name on row 1; the cube export has two heading rows."""
+    top = pd.read_excel(path, header=None, nrows=1, engine="calamine")
+    first = [_norm(v) for v in top.iloc[0]]
+    if _norm("Aged Stock Over 6Mths TY $") in first:
+        v = pd.read_excel(path, engine="calamine")
+        n = {_norm(c): c for c in v.columns}
+        a = pd.DataFrame({i: 0.0 for i in range(17)}, index=v.index)
+        a[1] = ""
+        for i, h in AGED_COLS:
+            k = _norm(h) if _norm(h) in n else (_norm("Class Group ID") if i == 0 else None)
+            if k is None or k not in n:
+                raise SystemExit(f"Aged Health: no '{h}' column")
+            a[i] = v[n[k]]
+        return a
+    return pd.read_excel(path, header=None, skiprows=2, engine="calamine")
+
+
 def read_aged(path, cgs):
     """Aged Health extract (class group level): aged >6 months at cost, mix %, full price / clearance split.
     Total stock is implied from each row's aged mix % so mixes can be re-aggregated."""
-    a = pd.read_excel(path, header=None, skiprows=2, engine="calamine")
+    a = _aged_frame(path)
     a = a[pd.to_numeric(a[0], errors="coerce").notna() & (a[0].astype(str).str.strip() != "Total")].copy()
     a[0] = a[0].astype(float).astype(int)
     for c in range(2, 17):
@@ -123,18 +174,19 @@ def read_aged(path, cgs):
     known = {c["id"]: i for i, c in enumerate(cgs)}
     rows, bridge_rows = [], []
     for k, r in enumerate(a.itertuples(index=False)):
-        cid, desc = int(r[0]), str(r[1]).strip()
+        cid, desc = int(r[0]), ("" if pd.isna(r[1]) else str(r[1]).strip())
         if cid not in known or cgs[known[cid]]["tpc"] == "Unmapped":
             h = unmapped("aged")
             if cid in known:
                 cgs[known[cid]].update(h)
             else:
-                cgs.append({"id": cid, "desc": desc, **h}); known[cid] = len(cgs) - 1
+                cgs.append({"id": cid, "desc": desc or str(cid), **h}); known[cid] = len(cgs) - 1
             how = "Not in Class Group Index (unmapped)"
         else:
             how = "Class Group Index"
         c = cgs[known[cid]]
-        bridge_rows.append({"Class Group ID": cid, "Aged health description": desc, "Bridged by": how, "TPC": c["tpc"],
+        bridge_rows.append({"Class Group ID": cid, "Aged health description": desc or c.get("desc", ""), "Bridged by": how,
+                            "GM Department": c.get("gmd", "Unmapped"), "TPC": c["tpc"],
                             "Major category": c["mcat"], "Category": c["cat"], "Merchandise mix": c["mix"], "Remit": c.get("remit", "Unmapped")})
         rows.append(known[cid])
     out = {"cg": rows,
@@ -262,7 +314,7 @@ def read_oos_location(path, cgs):
     df = raw.iloc[body:]
     has_loc = has("Location ID")  # without it the file is national (class group x supplier x brand x quintile)
     out = pd.DataFrame({"loc": pd.to_numeric(df[col("Location ID")], errors="coerce") if has_loc else 0,
-                        "locname": df[col("Location DESC")].fillna("").astype(str).str.strip() if has_loc else "National",
+                        "locname": (df[col("Location DESC")].fillna("").astype(str).str.strip() if has("Location DESC") else "") if has_loc else "National",
                         "cg": pd.to_numeric(df[col("Class Group ID")], errors="coerce"),
                         "sup": df[col("Supplier DESC")].fillna("").astype(str).str.strip().replace("", "Unknown supplier"),
                         "brand": df[col("Brand ID")].fillna("").astype(str).str.strip() if has("Brand ID") else "",

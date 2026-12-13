@@ -26,6 +26,27 @@ file with AES-256-GCM, using a key derived from the password (PBKDF2-SHA256). Th
 for the password before it shows anything, and the numbers can't be read from the file without it.
 Keep the password out of this repository.
 
+**Upload layouts (BigQuery plan).** Each weekly upload is one BigQuery view at the same grain as today's file, with
+the headings on row 1 and only the columns the build reads (the Data refresh page's "Download template" gives each one):
+location sales and stock (location x class group x brand x product type x NCV, IDs only), style sales and stock (style
+colour, national, read by heading: Class Group ID, Brand, Supplier, Clearance Cycle, Style Colour, Style Colour
+description, ...), ASR (style colour x location x quintile, no names), OOS by location (no names), MFP (Week, Class
+Group ID, Regular or clearance, then the measures, one value per cell), customer spend, promo (13 columns) and aged
+health (Class Group plus ten measures; the variances and stock are worked out by the dashboard). Names, regions and the
+merchandise hierarchy come from the Class Group Index and Store Index; descriptions on the ASR tab come from the style
+data. The older cube export layouts (title rows, names beside the IDs) still build, and the page checks a dropped file
+against whichever layout it is in. The Store Index can be the current ten columns or the plan's eight (Location ID,
+Location name, Store type, Region ID, Region, Store cluster, Fulfilment type, David Jones index).
+
+**GM Departments.** The level above TPC: Cosmetics (B15), Apparel (B20, B25, B30, B40, B45), Hardgoods (B50, B55) and
+Marketplace & Services (B75, B77, B78), from the class group's TPC code. An optional "GM Department" column in the Class
+Group Index overrides it; TPCs not listed are "Unmapped". GM Department is a filter, a "Rows by" view on Merchandise,
+Category report, WSSI, Swing, Forward look and Aged health, a subtotal level above TPC once the data holds more than one
+department, and rows in the email's total table. Promotions keep every TPC above plus the B70 apparel concessions and
+cross-company offers. Cosmetics, Hardgoods and Marketplace & Services are by SKU: on the style pages (Top 100, Newness,
+ASR) the style column reads "Style colour" for Apparel only, "SKU" when only the other departments are in the filters,
+and "Style colour / SKU" for a mix.
+
 **Style colour.** The style info and ASR OOS exports can carry **Style Colour** in place of Style
 (same position: code then description). The build picks it up from the heading, joins the two files on
 it, and the style pages show style colours: "Top 100 style colours", a "Style colour" column and "New
@@ -65,7 +86,7 @@ and this repository is public.
 | Swing report | Sales for the last 4 weeks and STD against the next 4 weeks and BTA (rest of the season), with the swing in variance %, the BTA sales risk at the STD run rate, and the swing by quarter for quarters not yet started (like for like, Winter week 27 left out) |
 | Top 100 styles | Top 50 to 2000 styles, with each style's Replen Ind (`Replenishment Ind`) and Replen quintile (A–E-Replen from `Replen-Quintile`), each also a filter on this page only (the table draws 200 rows at a time; copy and export take them all), ranked by sales $, units or 2nd GP $ for the chosen period, or by SOH units, SOH cost or aged stock cost (styles that hold stock but did not sell are included). Sales units with online units and online mix % (week only), LY and var %; sales $ vs LY; SOH units vs LY; aged stock over 6 months at cost and its % of SOH cost; OOS % from the ASR extract where the style is on it |
 
-Filters across the top of every page: TPC, major category, category, class group,
+Filters across the top of every page: GM Department, TPC, major category, category, class group,
 merchandise mix and remit (Class Group Index); region, store type, store cluster, fulfilment type,
 David Jones index and location (Store Index); brand, product type, NCV colour and NCV cycle.
 Merchandise and store filters cascade, so picking a TPC narrows the category lists.

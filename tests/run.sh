@@ -23,6 +23,13 @@ python3 dashboard/build_dashboard.py "${NO_ARGS[@]}" --out "$OUT/no-oos-loc.html
 # national OOS file (no locations): stores and regions come from the ASR style file
 NA_ARGS=("${ARGS[@]}"); for i in "${!NA_ARGS[@]}"; do case "${NA_ARGS[$i]}" in "$F/MYER OOS LOCATION.xlsx") NA_ARGS[$i]="$OUT/sc/MYER OOS Data.xlsx";; esac; done
 python3 dashboard/build_dashboard.py "${NA_ARGS[@]}" --out "$OUT/national.html"
+# BigQuery view layouts (the plan): headings on row 1, IDs only, style colour keys, new TPCs and GM Departments
+mkdir -p "$OUT/plan"; python3 tests/plan_fixtures.py "$F" "$OUT/plan"
+P=$OUT/plan
+python3 dashboard/build_dashboard.py --location "$P/LOCATION INFO.xlsx" --style "$P/STYLE INFO.xlsx" --class-index "$P/Class Group Index.xlsx" --store-index "$P/Store Index.xlsx" \
+  --season Summer --week "Week 18" --mfp "$P/MFP Upload.xlsx" --mfp-index "$F/Index MFP.xlsx" --mfp-bridge-out "$OUT/plan_mfp_bridge.xlsx" \
+  --aged "$P/Aged Health.xlsx" --aged-bridge-out "$OUT/plan_aged_bridge.xlsx" --asr "$P/ASR OOS.xlsx" --oos-loc "$P/MYER OOS LOCATION.xlsx" --promo "$P/Promo.xlsx" --cs "$P/Customer Spend Report.xlsx" \
+  --out "$OUT/plan.html"
 # split builds: the style data in its own file, loaded when a style tab opens (as on Netlify)
 mkdir -p "$OUT/split" "$OUT/split-locked"
 python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/split/index.html" --style-out "$OUT/split/styles.bin"

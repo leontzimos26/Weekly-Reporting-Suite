@@ -5316,6 +5316,8 @@ async function decodeFact() {
 }
 async function boot() {
   applyStyleKey();
+  // always open on the executive summary, even when the address still names the page last looked at
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   route();
   // the data unpacks while the TPCs are being picked
   const factP = decodeFact(); factP.catch(() => {});

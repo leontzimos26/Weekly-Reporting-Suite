@@ -2580,7 +2580,7 @@ const RF_TEMPLATES = {
     "2nd GP $", "2nd GP $ Comp LY", "2nd GP $ HTD", "2nd GP $ HTD LY", "MD $", "MD $ LY", "MD $ HTD", "MD $ HTD LY", "Sales $", "Sales $ Comp LY", "Sales $ HTD", "Sales $ HTD LY",
     "SOH Un", "SOH Un Comp LY", "SOH WAC $", "SOH WAC $ Comp LY", "Demand Un", "Demand Un Comp LY", "Demand Un HTD", "Demand Un HTD LY"] },
   style: { sheet: "Style sales and stock", rows: [], head: ["Class Group ID", "Brand", "Supplier", "Clearance Cycle", "Style Colour", "Style Colour description", "Product Type",
-    "Primary Colour", "Supplier Colour", "Replen-Quintile", "Replenishment Ind", "Avg Sales Un L4Wks", "Online Sales Un", ...RF_SALES, "2nd GP $", "2nd GP $ HTD", "MD $", "MD $ HTD",
+    "Primary Colour", "Supplier Colour", "Replen-Quintile", "Replenishment Ind", "# Weeks Ranged", "Avg Sales Un L4Wks", "Online Sales Un", ...RF_SALES, "2nd GP $", "2nd GP $ HTD", "MD $", "MD $ HTD",
     "Online Sales $", "Online Sales $ HTD", "Sales $", "Sales $ Comp LY", "Sales $ HTD", "Sales $ HTD LY", "SOH Un", "SOH Un Comp LY", "SOH WAC $", "SOH $", "Aged >6Mth SOH WAC $"] },
   mfp: { sheet: "MFP", rows: [], head: ["Week", "Class Group ID", "Regular or clearance", ...["Sls inc Conc R", "2nd GP inc Conc $", "Deals in 2nd GP $"].flatMap(m => ["WP", "LY", "BD", "CP"].map(v => `BU ${v} ${m}`)),
     "BU WP Ttl MD R", "BU LY Ttl MD R", "BU CP Ttl MD R", "BU BD Ttl MD R", "BU WP Int C", "BU LY Int C", "BU CP Int C", "BU BD Int C", "BU WP CSOH C", "BU LY CSOH C", "BU BD CSOH C", "BU CP CSOH C"] },
@@ -2761,9 +2761,10 @@ async function rfCheckFile(id, file) {
   // optional headings: the build runs without them, but a feature waits on them ([heading, expected after, what it's for])
   for (const [h, after, why] of rule.opt || []) {
     // "A|B": either heading
-    const hit = h.split("|").find(x => head.includes(x)), i = hit ? head.indexOf(hit) : -1, a = after ? head.indexOf(after) : -1;
-    if (i < 0) warn(`No "${h.split("|").join('" or "')}" column${after ? ` (expected right after ${after})` : ""}: ${why}`);
-    else ok(`"${hit}" found${after && a >= 0 && i !== a + 1 ? ` (expected right after ${after}; it's read by name, so this is fine)` : ""}.`);
+    const hit = h.split("|").find(x => head.includes(x)), i = hit ? head.indexOf(hit) : -1;
+    const aft = after ? after.split("|").find(x => head.includes(x)) || after.split("|")[0] : null, a = aft ? head.indexOf(aft) : -1;
+    if (i < 0) warn(`No "${h.split("|").join('" or "')}" column${aft ? ` (expected right after ${aft})` : ""}: ${why}`);
+    else ok(`"${hit}" found${aft && a >= 0 && i !== a + 1 ? ` (expected right after ${aft}; it's read by name, so this is fine)` : ""}.`);
   }
   if (rule.min) { const n = Math.max(head.length, ...top.map(r => (r || []).length)); if (n < rule.min) fail(`Only ${n} columns; the build reads the first ${rule.min} by position.`); else if (!rule.cols) ok(`${n} columns.`); }
   if (!dataRows && !res.rows) fail(`No data under the headings on row ${hr}.`);

@@ -46,7 +46,9 @@ Clearance cycle colour page, the Clearance cycle colour and Clearance cycle filt
 
 **Style colour or SKU.** The style data and the ASR file key on a "Style Colour" or "SKU" column (Cosmetics, Hardgoods and
 Marketplace & Services are by SKU), or an older "Style" column. The cube exports with headings on row 3 are read by position,
-whatever their columns are headed.
+whatever their columns are headed. A file can have both columns, with each row filled in one of them: SKU joins to Style
+Colour, and SKU description to Style Colour description, so Apparel and the SKU departments sit in one style table.
+In the style upload, "# Weeks Ranged" comes right after "Replenishment Ind"; the Newness tab reads it.
 
 **GM Departments.** The level above TPC: Cosmetics (B15), Apparel (B20, B25, B30, B40, B45), Hardgoods (B50, B55) and
 Marketplace & Services (B75, B77, B78), from the class group's TPC code. An optional "GM Department" column in the Class

@@ -491,13 +491,15 @@ const FILTERS = [
   { key: "brand", label: "Brand", group: "Product", ent: "brand", get: i => BRANDS[i] },
   { key: "pt", label: "Product type", group: "Product", ent: "pt", get: i => PTS[i] },
   { key: "price", label: "Full price / clearance", group: "Product", ent: "colour", get: i => priceStatus(COLOURS[i]) },
-  { key: "colour", label: "NCV colour", group: "Product", ent: "colour", get: i => COLOURS[i] },
-  { key: "ncv", label: "NCV cycle", group: "Product", ent: "ncv", get: i => NCVS[i].name },
+  { key: "colour", label: "Clearance cycle colour", group: "Product", ent: "colour", get: i => COLOURS[i] },
+  { key: "ncv", label: "Clearance cycle", group: "Product", ent: "ncv", get: i => NCVS[i].name },
   { key: "sup", label: "Supplier", group: "Product", ent: "sup", get: i => ASR.suppliers[i] }, // ASR tab only: supplier from the style data
   { key: "ri", label: "Replen Ind", group: "Product", ent: "ri", get: i => S.ris[i] }, // Top 100 styles only: Replenishment Ind from the style data
   { key: "rep", label: "Replen quintile", group: "Product", ent: "rep", get: i => S.reps[i] }, // Top 100 styles only: Replen-Quintile (else Replenishment Ind)
 ];
-function priceStatus(colour) { return colour === "No NCV" ? "Full price" : "Clearance"; }
+// the full price "colour" (no clearance cycle); older builds called it "No NCV"
+const NO_CYCLE = COLOURS.includes("No NCV") ? "No NCV" : "No clearance cycle";
+function priceStatus(colour) { return colour === NO_CYCLE ? "Full price" : "Clearance"; }
 const ENT_SIZE = { cg: CGS.length, loc: LOCS.length, brand: BRANDS.length, pt: PTS.length, colour: COLOURS.length, ncv: NCVS.length };
 const sel = {}; // key -> Set of values, absent = all
 let masks = {};
@@ -2228,7 +2230,7 @@ const ASR_DIM = { brand: "Brand", pt: "Product type", sup: "Supplier" };
 let asrNoNcv = null;
 function noNcvOnly() {
   if (asrNoNcv && asrNoNcv.src === S) return asrNoNcv.ok;
-  const { u, n } = styleIds(), ok = new Uint8Array(n).fill(1), nn = COLOURS.indexOf("No NCV");
+  const { u, n } = styleIds(), ok = new Uint8Array(n).fill(1), nn = COLOURS.indexOf(NO_CYCLE);
   for (let i = 0; i < S.n; i++) if (S.colour[i] !== nn) ok[u[i]] = 0;
   asrNoNcv = { src: S, ok }; return ok;
 }
@@ -2512,7 +2514,7 @@ function renderAsr(page, st, main) {
       <label class="note">Subtotals</label>${subSeg}
       <label class="note">${asrBy === "style" ? SK.many : "Rows"}</label><span class="seg" role="group" aria-label="Show the rows under the subtotals">${[["1", "Show"], ["0", "Hide"]].map(([k, l]) => `<button data-asrleaf="${k}" aria-pressed="${asrLeaves === (k === "1")}"${levels.length ? "" : " disabled title=\"Turn on a subtotal to hide the rows under it\""}>${l}</button>`).join("")}</span>
       <label class="note">Sort by</label>${mfSeg("asrs", asrSort, ASR_SORTS, "Sort by")}<span class="spacer"></span><span class="note">${nf0.format(base.length)} ${SK.nouns}${asrBy !== "style" ? ` in ${nf0.format(new Set(base.map(r => r[asrBy])).size)} ${{ brand: "brands", pt: "product types", sup: "suppliers" }[asrBy]}` : ""}</span></div>
-      <p class="note" style="padding:0 12px 8px">${SK.many} with a replenishment forecast in the OOS style file that are No NCV only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Weeks cover = SOH units ÷ forecast / wk; forward cover incl inbound = (SOH + in transit + on order units) ÷ forecast / wk.${joinNote}${mergeNote}</p>${t.html}</section>`;
+      <p class="note" style="padding:0 12px 8px">${SK.many} with a replenishment forecast in the OOS style file that are full price only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Weeks cover = SOH units ÷ forecast / wk; forward cover incl inbound = (SOH + in transit + on order units) ÷ forecast / wk.${joinNote}${mergeNote}</p>${t.html}</section>`;
     $$("[data-asrby]").forEach(b => b.onclick = () => { asrBy = b.dataset.asrby; renderPage(); });
     $$("[data-asrleaf]").forEach(b => b.onclick = () => { asrLeaves = b.dataset.asrleaf === "1"; renderPage(); });
     $$("[data-asrsub]").forEach(b => b.onclick = () => { const k = b.dataset.asrsub; asrSubs.has(k) ? asrSubs.delete(k) : asrSubs.add(k); renderPage(); });
@@ -3089,7 +3091,7 @@ const PAGES = [
       { id: "pt", label: "Product type", field: "pt", lookup: () => null, names: () => PTS },
       { id: "cg", label: "Class group", field: "cg", lookup: () => null, names: () => CGS.map(c => c.desc + " (" + c.id + ")") }] },
   { id: "product-type", label: "Product type", dim: "pt", aged: true, views: [{ id: "pt", label: "Product type", lookup: () => null, names: () => PTS, agedField: "pt", agedKey: p => p }, ...(REMIT_ON ? [remitView(() => PTS, "product type")] : [])] },
-  { id: "ncv", label: "NCV cycle colour", dim: "ncv", tyOnly: true, aged: true, views: [
+  { id: "ncv", label: "Clearance cycle colour", dim: "ncv", tyOnly: true, aged: true, views: [
       { id: "colour", label: "Colour", lookup: () => Int32Array.from(NCVS, n => n.colour), names: () => COLOURS, swatch: true, agedKey: c => c,
         levels: [i => priceStatus(COLOURS[i])], levelNames: "full price and clearance" },
       { id: "cycle", label: "Cycle", lookup: () => null, names: () => NCVS.map(n => n.name), swatch: true,
@@ -3136,7 +3138,7 @@ const WHOLESALE_MIX = new Set(["MEBs", "National Brand"]);
 const WS_CG = Uint8Array.from(CGS, c => WHOLESALE_MIX.has(c.mix) ? 1 : 0);
 const WS_KEYS = ["su", "su_ly", "su_h", "su_h_ly", "sohu", "sohu_ly"];
 const WSI = WS_KEYS.map(k => MI[k]); const NW = WSI.length;
-// Aged stock (>6 months, at cost) from the style extract, by NCV colour, brand or product type. National: store filters can't apply.
+// Aged stock (>6 months, at cost) from the style extract, by clearance cycle colour, brand or product type. National: store filters can't apply.
 const AGED_N = { colour: () => COLOURS.length, brand: () => BRANDS.length, pt: () => PTS.length };
 function agedBy(field) {
   const A = META.aged, F_ = A[field], out = new Float64Array(AGED_N[field]() * 2);
@@ -3311,7 +3313,7 @@ const STYLE_COLS = [
   { grp: "Style", id: "ri", label: "Replen Ind", f: r => S.ris && r.ri !== undefined ? S.ris[r.ri] : "", t: "txt", txt: 1 },
   { grp: "Style", id: "rep", label: "Replen quintile", f: r => S.reps && r.rp !== undefined ? S.reps[r.rp] : "", t: "txt", txt: 1 },
   { grp: "Style", id: "sup", label: "Supplier", f: r => S.suppliers ? S.suppliers[r.sup] : "", t: "txt", txt: 1 },
-  { grp: "Style", id: "colour", label: "NCV colour", f: r => COLOURS[r.colour], t: "sw", txt: 1 },
+  { grp: "Style", id: "colour", label: "Clearance cycle colour", f: r => COLOURS[r.colour], t: "sw", txt: 1 },
   { grp: "Style", id: "scol", label: "Supplier colour", f: r => supplierColour(r), t: "txt", txt: 1 },
   { grp: "Style", id: "pcol", label: "Colour", f: r => S.pcols[r.pcol], t: "txt", txt: 1 },
   { grp: "Style", id: "ucost", label: "Unit Cost $", f: r => r.a.sohu > 0 ? r.a.wac / r.a.sohu : null, t: "$2" },
@@ -4725,9 +4727,9 @@ function defsHtml() {
     <li>Stock to sales: % of stock = the row's SOH at cost ÷ total SOH at cost; % of sales = the row's sales $ ÷ total sales $ for the chosen period. Alignment = % of stock − % of sales (positive, in red, means more stock than its share of sales: overstocked; negative means understocked). Index = % of stock ÷ % of sales (1.0 = aligned). Concessions hold no stock, so they show 0% of stock.</li>
     <li>Stock to demand (Location page): % of SOH units = the location's SOH units ÷ total SOH units; % of demand units = its demand units ÷ total demand units for the chosen period. Alignment = % of SOH units − % of demand units (positive: more stock than its share of demand). Index = % of SOH units ÷ % of demand units (above 1: stock heavy).</li>
     <li>Fulfilment units = demand units − sales units, for the chosen period. % of demand = fulfilment units ÷ demand units. Shown on the Location page's Fulfilment type view, ranked by fulfilment units.</li>
-    <li>NCV: from the Clearance Cycle column (NCV ID in older uploads). No clearance cycle (No NCV) is full price; every other cycle is clearance, and each colour is a clearance cycle (when clearance was taken). The NCV page shows this year only, because last year's sales sit under this year's NCV labels.</li>
-    <li>Aged stock = SOH at cost aged over 6 months (Aged >6Mth SOH WAC $), from the style extract. % of SOH cost uses the style extract's SOH cost. It is national, so it shows only when no store filter is on, and only by colour or full price / clearance (the style extract has no NCV month).</li>
-    <li>Subtotals (NCV: full price / clearance; Location: store type, then region; Merchandise: TPC, then merchandise mix, then category) can be switched off with Flat. Click a subtotal row to collapse or expand it.</li>
+    <li>Clearance cycle: from the Clearance Cycle column (NCV ID in older uploads). No clearance cycle is full price; every other cycle, and a blank one, is clearance, and each colour is a clearance cycle (when clearance was taken). The Clearance cycle colour page shows this year only, because last year's sales sit under this year's clearance cycle labels.</li>
+    <li>Aged stock = SOH at cost aged over 6 months (Aged >6Mth SOH WAC $), from the style extract. % of SOH cost uses the style extract's SOH cost. It is national, so it shows only when no store filter is on, and only by colour or full price / clearance (the style extract has no clearance month).</li>
+    <li>Subtotals (Clearance cycle: full price / clearance; Location: store type, then region; Merchandise: TPC, then merchandise mix, then category) can be switched off with Flat. Click a subtotal row to collapse or expand it.</li>
     <li>Var = TY − LY. Var % = (TY − LY) ÷ |LY|; shown as – when LY is zero.</li>
     <li>MD % = markdown $ ÷ sales $ for the same period, shown for TY and LY.</li>
     <li>Hide LY removes every last-year column (LY values, sell-thru LY, MD % LY, GP % LY). Variances to LY stay.</li>

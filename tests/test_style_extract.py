@@ -49,8 +49,11 @@ class PlanLayoutTest(unittest.TestCase):
 class ClearanceCycleTest(unittest.TestCase):
     def test_no_clearance_cycle_is_full_price_every_other_cycle_is_clearance(self):
         from dashboard.build_dashboard import cycle_colour, NO_COLOUR
-        for v in ("No Clearance Cycle", "No Clearance Cycle Label", "", None, "No NCV"):
+        for v in ("No Clearance Cycle", "No Clearance Cycle Label", "No NCV"):
             self.assertEqual(cycle_colour(v), NO_COLOUR, v)
+        for v in ("", None):  # a blank cycle is clearance
+            self.assertEqual(cycle_colour(v), "(blank)")
+        self.assertEqual(NO_COLOUR, "No clearance cycle")
         self.assertEqual(cycle_colour("Orange"), "Orange")
         self.assertEqual(cycle_colour("pink"), "Pink")
         self.assertEqual(cycle_colour("NCV OCT 2026-Orange"), "Orange")

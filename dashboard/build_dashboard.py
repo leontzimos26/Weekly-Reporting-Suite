@@ -34,7 +34,7 @@ except ImportError:  # imported as dashboard.build_dashboard (tests)
     from dashboard.books import read_excel, paths_of
 
 HERE = pathlib.Path(__file__).resolve().parent
-NO_COLOUR = "No NCV"
+NO_COLOUR = "No clearance cycle"  # the full price "colour"
 
 # Metric order inside the binary fact table. $ values are stored in cents.
 FACT_METRICS = [
@@ -179,12 +179,14 @@ def read_style_extract(path):
 
 
 def cycle_colour(label):
-    """Full price or the clearance colour of a location row's cycle. Clearance Cycle (the location upload's column from
-    now on): "No Clearance Cycle" (or "No Clearance Cycle Label", or blank) is full price; every other cycle is
-    clearance, named by its colour ("Orange", or the part after the dash of "NCV OCT 2026-Orange"). The older NCV ID
-    column keeps its own reading (ncv_colour: "No NCV" = full price)."""
+    """Full price or the clearance colour of a cycle (the location upload's Clearance Cycle column, and the style
+    data's): "No Clearance Cycle" (or "No Clearance Cycle Label") is full price; every other cycle is clearance,
+    named by its colour ("Orange", or the part after the dash of "NCV OCT 2026-Orange"). A blank cycle is clearance
+    too, as "(blank)". The older NCV ID column keeps its own reading (ncv_colour: "No NCV" = full price)."""
     s = clean_str(label, "")
-    if not s or s.lower().startswith(("no clearance", "no ncv")):
+    if not s:
+        return "(blank)"
+    if s.lower().startswith(("no clearance", "no ncv")):
         return NO_COLOUR
     return ncv_colour(s) if "-" in s else s.title()
 
@@ -385,7 +387,7 @@ def build(args):
     if cyc is None:
         raise SystemExit("LOCATION INFO: no Clearance Cycle (or NCV ID) column")
     loc = loc.rename(columns={cyc: "ncv"})
-    blank_cycle = "No NCV" if cyc == "NCV ID" else "No Clearance Cycle"
+    blank_cycle = "No NCV" if cyc == "NCV ID" else "(blank)"  # a blank Clearance Cycle is clearance
     loc["brand"] = loc["brand"].map(clean_str)
     loc["pt"] = loc["pt"].map(clean_str)
     loc["ncv"] = loc["ncv"].map(lambda v: clean_str(v, blank_cycle))
@@ -463,7 +465,7 @@ def build(args):
 
     # ---- aged stock (NCV page) -------------------------------------------
     # Only the style extract carries ageing, and it has no location, so it is
-    # summarised nationally by class group x brand x product type x NCV colour.
+    # summarised nationally by class group x brand x product type x clearance cycle colour.
     ag = sty.groupby(["cg", "brand", "pt", "colour"])[["Aged >6Mth SOH WAC $", "SOH WAC $"]].sum()
     ag = ag[ag.abs().sum(axis=1) > 0].reset_index()
     aged = {

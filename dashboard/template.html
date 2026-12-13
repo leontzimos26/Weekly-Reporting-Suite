@@ -1,4 +1,4 @@
-<title>Apparel Weekly Trading Dashboard</title>
+<title>MYER Department Store Weekly Dashboard</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -371,7 +371,7 @@ body:has(#tabs:empty) .pgbtn, body:has(#tabs:empty) .ftog { display: none !impor
   <div class="wrap">
     <div class="mast-top">
       <img class="logo logo-d" src="__LOGO_DARK__" alt="Myer"><img class="logo logo-l" src="__LOGO_LIGHT__" alt="Myer">
-      <h1>Apparel Weekly Trading Dashboard</h1>
+      <h1>MYER Department Store Weekly Dashboard</h1>
       <span class="period" id="period" hidden></span>
       <span class="sub" id="sub">Loading data…</span>
       <button class="pgbtn mob-only" id="pgBtn" aria-haspopup="dialog" aria-controls="pgSheet">&#9776; Pages</button>
@@ -1071,7 +1071,7 @@ function renderAged(page, st, main) {
 }
 
 // ---------- Promotions ----------
-// Offers from the promotional activity sheet (apparel TPCs only). TY = latest season in the file, LY = the one before.
+// Offers from the promotional activity sheet (TPCs with a GM Department). TY = latest season in the file, LY = the one before.
 // A business is "on offer" on a day when any of its offers runs that day (start and end inclusive).
 const PR = META.promo || null;
 let prWk = null, prBy = "bus";
@@ -1156,7 +1156,7 @@ function renderPromo(page, st, main) {
     ${offers.map(i => { const s = PR.stats[R.st[i]]; return `<tr><td class="first" title="${esc(R.name[i])}">${esc(R.name[i])}</td><td class="txt">${esc(PR.bus[R.bus[i]])}</td><td class="txt">${esc(PR.camps[R.camp[i]])}</td><td>${prDate(R.a[i])}</td><td>${prDate(R.b[i])}</td><td>${R.b[i] - R.a[i] + 1}</td><td>${R.dep[i] > 0 ? R.dep[i] + "%" : "–"}</td><td class="txt">${esc(PR.avails[R.av[i]])}${R.on[i] ? " + online" : ""}</td><td class="txt">${PR_LIVE.has(s) ? esc(s) : `<span class="chip high">${esc(s)}</span>`}</td></tr>`; }).join("")}</tbody></table></div>`;
   // summary bullets for the week
   const H = [];
-  H.push(`${PR.ty} week ${wk} (${prDate(wa)} to ${prDate(wb)}): ${ty.length} apparel offers live vs ${ly.length} in the same week LY, across ${new Set(ty.map(i => R.bus[i])).size} businesses.`);
+  H.push(`${PR.ty} week ${wk} (${prDate(wa)} to ${prDate(wb)}): ${ty.length} offers live vs ${ly.length} in the same week LY, across ${new Set(ty.map(i => R.bus[i])).size} businesses.`);
   const campCount = new Map(); ty.forEach(i => campCount.set(PR.camps[R.camp[i]], (campCount.get(PR.camps[R.camp[i]]) || 0) + 1));
   const topC = [...campCount].sort((a, b) => b[1] - a[1]).slice(0, 3);
   if (topC.length) H.push(`Main campaigns: ${topC.map(([c, n]) => `${c} (${n} offers)`).join(", ")}.`);
@@ -1218,7 +1218,7 @@ function renderPromo(page, st, main) {
   lastTable = { cols: [{ label: "TPC", t: "txt" }, { label: "Offers TY", t: "int" }, { label: "Offers LY", t: "int" }, { label: "Days on offer TY", t: "int" }, { label: "Days on offer LY", t: "int" }, { label: "Gap (days)", t: "int" }, { label: "Depth TY", t: "pct" }, { label: "Depth LY", t: "pct" }, { label: "Campaigns TY", t: "txt" }, { label: "Flags", t: "txt" }],
     first: prBy === "bus" ? "Business" : "TPC", rows: rows.map(r => [r.label, r.tpc, r.oT, r.oL, r.dt, r.dl, r.gap, r.depT, r.depL, r.camps.join(", "), r.flags.map(f => f[1]).join(", ")]),
     total: ["Total", "", ty.length, ly.length, sum(dTy), sum(dLy), sum(dTy) - sum(dLy), prDepth(ty), prDepth(ly), "", ""] };
-  main.innerHTML = `<section class="card"><div class="toolbar"><h2>Promotions</h2><label class="note" for="prwk">${esc(PR.ty)} vs ${esc(PR.ly || "LY")}</label><select id="prwk">${wkOpts}</select><label class="note">Group by</label>${bySeg}<span class="spacer"></span><span class="note">Apparel offers only. Follows the TPC filter.</span>${exportBtns()}</div></section>`
+  main.innerHTML = `<section class="card"><div class="toolbar"><h2>Promotions</h2><label class="note" for="prwk">${esc(PR.ty)} vs ${esc(PR.ly || "LY")}</label><select id="prwk">${wkOpts}</select><label class="note">Group by</label>${bySeg}<span class="spacer"></span><span class="note">Offers for the TPCs in the Class Group Index. Follows the GM Department and TPC filters.</span>${exportBtns()}</div></section>`
     + kp + `<section class="card"><div class="toolbar"><h2>Offer summary · week ${wk}</h2><span class="note">${prDate(wa)} to ${prDate(wb)}, compared with the same week of ${esc(PR.ly || "LY")}.</span></div>
     <div class="hl" style="padding:4px 16px"><ul>${H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div>
     <h3 class="sec">Days on offer vs LY</h3>${sumTable}
@@ -2021,7 +2021,7 @@ function renderMk(page, st, main) {
       <div class="mkhead"><div class="mkh mkg" style="width:${GW}px">Week / day</div>${head}</div>
       <div class="mkbody" style="height:${nd * MK_RH}px"><div class="mkgut" style="width:${GW}px">${gut}</div>${lines}<div class="mkcols">${colHtml}</div></div>
     </div></div>
-    <p class="note" style="padding:8px 12px 12px">Each bar is one event (from the event description) in that ${mkTpc ? "business" : "TPC"}, headed by its overall campaign, running from the first to the last day any of its offers run (offers on back-to-back days join up). Colour is the event type and its tone the deepest % off among its offers (light under 30%, mid 30–49%, deep 50%+); badges give the offer count, M-One where any offer reads MYER one, and the range of % off across its offers;  the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(P.ty.code)} comes first, then ${esc(P.ly.code)} on the same retail week and weekday (Wk 13 Monday level with Wk 13 Monday LY), in hatched, dashed bars; its own dates show on hover.` : ""}${tyNone ? ` The promo file has no ${esc(P.ty.code)} offers yet; its weeks are laid out from the season dates.` : ""} Pick Summer or Winter to see that half of this financial year${P.ly ? ` against the same half last financial year (${esc(P.ly.code)})` : ""}; it opens on the season today falls in. ${nowK >= 0 && nowK < nd ? "The red line is today; the teal line is the day the data runs to. " : ""}${mkTpc ? (mkBus !== null ? "Only this business's offers are shown, beside the TPC-wide offers that cover it; consumer spend stays at TPC level. " : "Pick a business to see only its offers. ") : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}Apparel TPCs and apparel concessions only; the TPC filter applies.${CSs.some(Boolean) ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday${both ? `; ${esc(P.ly.code)}'s own spend leads the ${esc(P.ly.code)} columns` : ""}. Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend (one button opens both seasons).` : ""}</p>
+    <p class="note" style="padding:8px 12px 12px">Each bar is one event (from the event description) in that ${mkTpc ? "business" : "TPC"}, headed by its overall campaign, running from the first to the last day any of its offers run (offers on back-to-back days join up). Colour is the event type and its tone the deepest % off among its offers (light under 30%, mid 30–49%, deep 50%+); badges give the offer count, M-One where any offer reads MYER one, and the range of % off across its offers;  the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(P.ty.code)} comes first, then ${esc(P.ly.code)} on the same retail week and weekday (Wk 13 Monday level with Wk 13 Monday LY), in hatched, dashed bars; its own dates show on hover.` : ""}${tyNone ? ` The promo file has no ${esc(P.ty.code)} offers yet; its weeks are laid out from the season dates.` : ""} Pick Summer or Winter to see that half of this financial year${P.ly ? ` against the same half last financial year (${esc(P.ly.code)})` : ""}; it opens on the season today falls in. ${nowK >= 0 && nowK < nd ? "The red line is today; the teal line is the day the data runs to. " : ""}${mkTpc ? (mkBus !== null ? "Only this business's offers are shown, beside the TPC-wide offers that cover it; consumer spend stays at TPC level. " : "Pick a business to see only its offers. ") : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}TPCs in the Class Group Index, apparel concessions and cross company; the GM Department and TPC filters apply.${CSs.some(Boolean) ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday${both ? `; ${esc(P.ly.code)}'s own spend leads the ${esc(P.ly.code)} columns` : ""}. Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend (one button opens both seasons).` : ""}</p>
   </section>`;
   $$("[data-mks]").forEach(b => b.onclick = () => { mkSeason = +b.dataset.mks; renderPage(); });
   $$("[data-mkh]").forEach(b => b.onclick = () => { if (mkHalf === b.dataset.mkh) return; mkHalf = b.dataset.mkh; renderPage(); });
@@ -3810,7 +3810,7 @@ function emailForecast() {
   const tv = MF_VIEWS.find(v => v.id === L.view), G = mfGroups(tv), cube = mfCube(G.groupOf, G.names.length, "all");
   const tc = mfCube(() => 0, 1, "all"), wk = mfWeeks("wk"), std = mfWeeks("std");
   const rows = G.names.map((n, gi) => ({ n, w: mfVal(cube, gi, wk), s: mfVal(cube, gi, std) })).filter(r => Math.abs(r.w.s_ty) + Math.abs(r.w.s_cp) + Math.abs(r.w.s_ly) >= 1000).sort((a, b) => b.w.s_ty - a.w.s_ty);
-  const T = { n: byCat ? solo + " total" : "Total apparel", w: mfVal(tc, 0, wk), s: mfVal(tc, 0, std) };
+  const T = { n: byCat ? solo + " total" : "Total MYER", w: mfVal(tc, 0, wk), s: mfVal(tc, 0, std) };
   const gpp = (o, k) => div(o["gp_" + k], o["s_" + k]);
   // week only: Sales, 2nd GP, closing stock and intake, each TY / plan / var $ / var %, plan = CP or budget per the summary toggle
   const X = sumVs, XL = MFVL[X], XN = X === "cp" ? "forecast" : "budget";
@@ -3821,13 +3821,13 @@ function emailForecast() {
   const cellsFor = ms => r => [{ text: r.n }, ...ms.flatMap(([m]) => { const ty = r.w[m + "_ty"], ly = r.w[m + "_ly"], x = r.w[m + "_" + X], tone = m === "s" || m === "gp";
     return [cellV(ty, "$"), cellV(ly, "$"), ...vCells(ty, ly, tone), cellV(x, "$"), ...vCells(ty, x, tone)]; })];
   const colsFor = ms => [{ label: gl }, ...ms.flatMap(([, l]) => [{ label: l + " TY" }, { label: "LY" }, { label: "TY vs LY $" }, { label: "TY vs LY %" }, { label: XL }, { label: `TY vs ${XL} $` }, { label: `TY vs ${XL} %` }])];
-  const tbl = (ms, what) => tablePng(`${byCat ? solo : "Total apparel"} ${what} · ${mfWeekLabel(MF_A)} · TY vs LY and ${XN} (${XL})`, colsFor(ms), [...rows.map(r => ({ cells: cellsFor(ms)(r) })), { kind: "total", cells: cellsFor(ms)(T) }]);
+  const tbl = (ms, what) => tablePng(`${byCat ? solo : "Total MYER"} ${what} · ${mfWeekLabel(MF_A)} · TY vs LY and ${XN} (${XL})`, colsFor(ms), [...rows.map(r => ({ cells: cellsFor(ms)(r) })), { kind: "total", cells: cellsFor(ms)(T) }]);
   // at total level, one table in the Category report's default layout: Sales and GP, each TY then the variance $ and %
   // to LY, CP and budget. A single category or TPC keeps the two tables against LY and the toggle's plan.
   const totCells = r => [{ text: r.n }, ...MS.slice(0, 2).flatMap(([m]) => { const ty = r.w[m + "_ty"];
     return [cellV(ty, "$"), ...["ly", "cp", "bd"].flatMap(k => vCells(ty, r.w[m + "_" + k], true))]; })];
   const totCols = [{ label: gl }, ...MS.slice(0, 2).flatMap(([, l]) => [{ label: l + " TY" }, ...["ly", "cp", "bd"].flatMap(k => [{ label: `vs ${k === "bd" ? "Budget" : MFVL[k]} $` }, { label: `vs ${k === "bd" ? "Budget" : MFVL[k]} %` }])])];
-  // rows: Total apparel, National Brands, MEBs, Concessions, the remits (once mapped), then the TPCs; no subtotals
+  // rows: Total MYER, National Brands, MEBs, Concessions, the remits (once mapped), then the TPCs; no subtotals
   const byView = (id, keep) => { const v = MF_VIEWS.find(x => x.id === id); if (!v) return [];
     const g = mfGroups(v), cb = mfCube(g.groupOf, g.names.length, "all");
     return g.names.map((n, gi) => ({ n, w: mfVal(cb, gi, wk), s: mfVal(cb, gi, std) })).filter(r => keep(r.n)); };
@@ -3836,7 +3836,7 @@ function emailForecast() {
   const remits = REMIT_ON ? byView("remit", n => n !== "Unmapped").sort((a, b) => b.w.s_ty - a.w.s_ty) : [];
   const gmds = GMD_MULTI ? byView("gmd", n => n !== "Unmapped") : []; // GM Departments, in GMDS order
   const imgs = byCat ? [tbl(MS.slice(0, 2), "sales and GP"), tbl(MS.slice(2), "stock and intake")]
-    : [tablePng(`Total apparel sales and GP · ${mfWeekLabel(MF_A)} · TY vs LY, CP and budget`, totCols,
+    : [tablePng(`Total MYER sales and GP · ${mfWeekLabel(MF_A)} · TY vs LY, CP and budget`, totCols,
       [{ kind: "total", cells: totCells(T) }, ...[...gmds, ...mixes, ...remits, ...rows].map(r => ({ cells: totCells(r) }))])];
   // Commentary calls out material overs and unders to the plan only (forecast or budget, per the toggle).
   // Material = at least 3% and at least $50k (or 0.5% of the total, if larger) away from plan.
@@ -3997,14 +3997,14 @@ function buildEmail() {
     sections.forEach(s => { if (!s.imgs) s.imgs = [s.img]; });
 
     const pl = periodLabel(), filt = activeFilterText();
-    const subject = `Total Apparel weekly trading${pl ? " · " + pl : ""}`;
+    const subject = `MYER Department Store Weekly Dashboard${pl ? " · " + pl : ""}`;
     return { subject, sections, filt };
   } finally { per = keepPer; unit = keepUnit; }
 }
 function emailHtml(E, cid) {
   const p = s => `<p style="margin:0 0 10px;font:14px ${EMAIL_FONT};color:#17222b">${s}</p>`;
   let h = `<div style="font:14px ${EMAIL_FONT};color:#17222b">` + p("Hi All,") + p("Trust that you enjoyed your weekend,") +
-    p("Please see attached the total apparel dashboard for the week.") +
+    p("Please see attached the MYER Department Store Weekly Dashboard for the week.") +
     p(`Link to the dashboard <a href="${DASH_URL}">${DASH_URL}</a>`);
   let n = 0;
   E.sections.forEach(s => {
@@ -4133,11 +4133,11 @@ function zipStore(files) {
   e.setUint32(0, 0x06054b50, true); e.setUint16(8, Object.keys(files).length, true); e.setUint16(10, Object.keys(files).length, true); e.setUint32(12, csz, true); e.setUint32(16, off, true);
   return new Blob([...parts, ...central, new Uint8Array(e.buffer)]);
 }
-// Export file name: Weekly Trade WkNN_<tab>_<TPC>_<mix>_<category>. TPC is "Apparel" unless exactly one TPC is
+// Export file name: Weekly Trade WkNN_<tab>_<TPC>_<mix>_<category>. TPC is "MYER" unless exactly one TPC is
 // selected; the mix and category parts appear only when filtered (one value: its name, more: "Multiple").
 function exportName(tab) {
   const one = k => sel[k] && filterApplies(FILTERS.find(f => f.key === k)) ? (sel[k].size === 1 ? [...sel[k]][0] : "Multiple") : null;
-  const tpc = sel.tpc && sel.tpc.size === 1 ? [...sel.tpc][0] : "Apparel";
+  const tpc = sel.tpc && sel.tpc.size === 1 ? [...sel.tpc][0] : "MYER";
   const wk = +((META.week || "").match(/\d+/) || [0])[0];
   const parts = [`Weekly Trade${wk ? " Wk" + String(wk).padStart(2, "0") : ""}`, tab, tpc, one("mix"), one("cat")].filter(Boolean);
   return parts.map(p => String(p).replace(/[\\/:*?"<>|_]+/g, " ").replace(/\s+/g, " ").trim()).join("_");
@@ -4146,7 +4146,7 @@ function exportExcel() {
   if (framed) toast("Downloads may be blocked in the preview. If nothing downloads, use the Netlify site or the HTML file.");
   const page = current; const perLabel = per === "wk" ? "Week" : "HTD";
   const C = (v, t = "txt", r = "") => ({ v, t, r });
-  const rows = [[C(`Apparel Weekly Trading Dashboard · ${page.label} · ${perLabel}`, "txt", "title")], [C(activeFilterText(), "txt", "note")],
+  const rows = [[C(`MYER Department Store Weekly Dashboard · ${page.label} · ${perLabel}`, "txt", "title")], [C(activeFilterText(), "txt", "note")],
     [C(`${periodLabel() ? periodLabel() + " · " : ""}Data built ${META.built}`, "txt", "note")], []];
   let widths = [], freezeRow = 0, freezeCol = 0; const merges = [];
   if (page.summary && lastMfSum) {

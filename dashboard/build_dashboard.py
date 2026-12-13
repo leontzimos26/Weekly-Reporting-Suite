@@ -347,7 +347,7 @@ def upload_rules():
     alt = layouts the build accepts, newest (the BigQuery view) first: the page checks the file against the first
     one whose headings it finds, else reports against the first."""
     from mfp import MEASURES, ASR_COLS, AGED_COLS
-    loc_cols = ["Location ID", "Class Group ID", "Brand ID", "Product Type ID", "Clearance Cycle|NCV ID|Clearance Cycle Label"] + [c for _, c, _ in FACT_METRICS]
+    loc_cols = ["Location ID", "Class Group ID", "Brand ID", "Product Type ID", "Clearance Cycle|Clearance Cycle Label ID|Clearance Cycle Label|Clearance Cycle ID|NCV ID"] + [c for _, c, _ in FACT_METRICS]
     sty_cols = [c for _, c, _ in STYLE_METRICS]
     sc = [["Style Colour|SKU", "Clearance Cycle", "the style pages key on style colour (or SKU); a Style column still builds, at style level."]]
     return {
@@ -386,11 +386,13 @@ def build(args):
     loc = loc.rename(columns={"Location ID": "loc", "Class Group ID": "cg", "Brand ID": "brand",
                               "Product Type ID": "pt"})
     # the cycle: Clearance Cycle (no clearance cycle = full price, any other cycle = clearance), or the older NCV ID
-    cyc = next((c for c in CYCLE_COLS if c in loc.columns), None)
+    # headings compared on letters only, so "Clearance Cycle Label ID", "clearance cycle label id" and the like all count
+    lett = lambda c: re.sub(r"[^a-z]", "", str(c).lower())
+    cyc = next((c for want in CYCLE_COLS for c in loc.columns if lett(c) == lett(want)), None)
     if cyc is None:
         raise SystemExit("LOCATION INFO: no Clearance Cycle (or NCV ID) column")
     loc = loc.rename(columns={cyc: "ncv"})
-    blank_cycle = "No NCV" if cyc == "NCV ID" else "(blank)"  # a blank Clearance Cycle is clearance
+    blank_cycle = "No NCV" if lett(cyc) == "ncvid" else "(blank)"  # a blank Clearance Cycle is clearance
     loc["brand"] = loc["brand"].map(clean_str)
     loc["pt"] = loc["pt"].map(clean_str)
     loc["ncv"] = loc["ncv"].map(lambda v: clean_str(v, blank_cycle))

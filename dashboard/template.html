@@ -263,6 +263,11 @@ details.defs ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; 
 .rf-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; background: var(--surface); min-width: 0 }
 .rf-card h4 { margin: 0; font-size: 13.5px; display: flex; gap: 6px; align-items: center; justify-content: space-between }
 .rf-cur { font-size: 12px; color: var(--muted) }
+.rf-parts { list-style: none; margin: 0; padding: 0; font-size: 12px; color: var(--muted); display: grid; gap: 2px }
+.rf-parts li { display: flex; gap: 6px; align-items: center; justify-content: space-between }
+.rf-x { font: inherit; font-size: 12px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--ink); cursor: pointer; white-space: nowrap }
+.rf-x.sure { border-color: var(--bad); color: var(--bad); font-weight: 600 }
+.rf-x:disabled { opacity: .5; cursor: default }
 .rf-drop { border: 1.5px dashed var(--line); border-radius: 6px; padding: 14px 10px; text-align: center; color: var(--muted); font-size: 12.5px; cursor: pointer; background: var(--surface-2) }
 .rf-drop:hover, .rf-drop.over { border-color: var(--accent); color: var(--ink); background: var(--accent-soft) }
 .rf-drop.picked { border-style: solid; border-color: var(--accent); color: var(--ink) }
@@ -2596,7 +2601,7 @@ function rfTemplate(id, name) {
   a.href = URL.createObjectURL(xlsxBlob(T.sheet, rows, { widths: T.head.map(h => Math.max(12, Math.min(34, h.length + 2))), freezeRow: rows.length }));
   a.download = name.replace(/\.xlsx$/i, "") + " - template.xlsx"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-const RF = { status: null, loading: false, err: "", picks: {}, prog: {}, msgs: {}, busy: false, phase: "", total: 0, note: "", season: null, week: null, checks: {} };
+const RF = { status: null, loading: false, err: "", picks: {}, prog: {}, msgs: {}, busy: false, phase: "", total: 0, note: "", season: null, week: null, checks: {}, sure: "" };
 async function rfKey() {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("weekly-dashboard-refresh:" + (REFRESH_PW || "")));
   return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -2860,6 +2865,15 @@ function rfRunCheck(id, fs) {
   const tok = {}; RF.checks[id] = { pending: true, tok };
   rfCheckFiles(id, fs).then(r => { if (RF.checks[id] && RF.checks[id].tok === tok && RF.picks[id] === fs) { RF.checks[id] = r; RF.msgs[id] = undefined; RF.prog[id] = 0; if (current && current.id === "refresh") renderPage(); } });
 }
+// a saved upload's delete buttons: the whole upload, and each file of a report uploaded in several
+function rfDelHtml(id, c) {
+  const btn = (k, what) => `<button class="rf-x${RF.sure === k ? " sure" : ""}" data-rfdel="${k}" ${RF.busy ? "disabled" : ""} title="Delete ${esc(what)} from the saved upload (the live dashboard changes at the next rebuild)">${RF.sure === k ? "Click again to delete" : "Delete"}</button>`;
+  const more = c.more || [];
+  if (!more.length) return `<ul class="rf-parts"><li><span>Saved upload</span>${btn(id, c.name)}</li></ul>`;
+  const first = c.size - more.reduce((a, x) => a + x.size, 0);
+  return `<ul class="rf-parts">${[{ name: c.name, size: first }, ...more].map((x, i) => `<li><span>${i + 1}. ${esc(x.name)} · ${rfSize(x.size)}</span>${btn(id + ":" + i, x.name)}</li>`).join("")}
+    <li><span>Whole report</span>${btn(id, "every file of this report")}</li></ul>`;
+}
 function renderRefresh(page, st, main) {
   $("#filters").innerHTML = "";
   if (!RF.status && !RF.loading && !RF.err) {
@@ -2879,17 +2893,20 @@ function renderRefresh(page, st, main) {
   const cross = rfCross(), lv = id => RF.checks[id] && !RF.checks[id].pending ? rfLevel([...RF.checks[id].items, ...(cross[id] || [])]) : null;
   const card = (id, f) => { const c = cur[id], p = RF.picks[id], m = RF.msgs[id], L = f.weekly ? null : latest(id);
     return `<div class="rf-card"><h4><span>${esc(f.name)}</span>${f.weekly ? `<span class="chip med">Weekly</span>` : `<span class="chip">Index${f.optional ? ", optional" : ""}</span>`}</h4>
-      <div class="rf-cur">${L ? `Current: ${esc(L.name)} · ${rfSize(L.size)} · ${L.live ? "used by the live build of" : "uploaded"} ${esc(rfWhen(L.when))}` : c ? `Current: ${esc(c.name)}${c.more && c.more.length ? ` + ${c.more.length} more file${c.more.length > 1 ? "s" : ""}` : ""} · ${rfSize(c.size)} · uploaded ${esc(rfWhen(c.uploaded))}` : "Not uploaded yet"}</div>
+      <div class="rf-cur">${L ? `Current: ${esc(L.name)} · ${rfSize(L.size)} · ${L.live ? "used by the live build of" : "uploaded"} ${esc(rfWhen(L.when))}` : c ? `Current: ${esc(c.name)}${c.more && c.more.length ? ` + ${c.more.length} more file${c.more.length > 1 ? "s" : ""}` : ""} · ${rfSize(c.size)} · uploaded ${esc(rfWhen(c.uploaded))}` : `Not uploaded yet${f.optional ? " (optional)" : ""}`}</div>
+      ${c ? rfDelHtml(id, c) : ""}
       <label class="rf-drop${p ? " picked" : ""}" data-rfdrop="${id}"><input type="file" accept=".xlsx" data-rfin="${id}" ${f.weekly ? "multiple" : ""} ${RF.busy ? "disabled" : ""}>${p ? (p.length > 1 ? `${p.length} files · ${rfSize(rfTotal(p))}<br>${p.map(x => esc(x.name)).join("<br>")}` : `${esc(p[0].name)} · ${rfSize(p[0].size)}`) : f.weekly ? "Drop the file here or click to choose<br>(several files if the report is split)" : "Drop the file here or click to choose"}</label>
       <div class="rf-bar" data-rfbar="${id}"><i style="width:${Math.round((RF.prog[id] || 0) * 100)}%"></i></div>
       <div class="rf-st ${m ? m[1] : ""}" data-rfmsg="${id}">${m ? esc(m[0]) : ""}</div>${p ? rfChecksHtml(id, cross) : ""}
+      ${p && !RF.busy ? `<button class="rf-x" data-rfclear="${id}" title="Take ${p.length > 1 ? "these files" : "this file"} off the upload">Remove ${p.length > 1 ? `these ${p.length} files` : "this file"}</button>` : ""}
       ${L ? `<button class="btn" data-rfdl="${id}" title="Download the latest version to edit and upload again">Download latest</button>` : ""}
       ${f.weekly && RF_TEMPLATES[id] ? `<button class="btn" data-rftpl="${id}" title="The exact sheet name, rows and headings this file must have">Download template</button>` : ""}</div>`; };
   const ids = Object.keys(files), weekly = ids.filter(i => files[i].weekly), index = ids.filter(i => !files[i].weekly);
   const stale = weekly.filter(i => !RF.picks[i]).map(i => files[i].name);
   const n = Object.keys(RF.picks).length, nFiles = Object.values(RF.picks).reduce((a, fs) => a + fs.length, 0);
   const pend = Object.keys(RF.picks).filter(i => !RF.checks[i] || RF.checks[i].pending), bad = Object.keys(RF.picks).filter(i => lv(i) === "fail");
-  const warns = Object.keys(RF.picks).filter(i => lv(i) === "warn"), blocked = pend.length > 0 || bad.length > 0;
+  const needed = ids.filter(i => !files[i].optional && !cur[i] && !RF.picks[i]).map(i => files[i].name);
+  const warns = Object.keys(RF.picks).filter(i => lv(i) === "warn"), blocked = pend.length > 0 || bad.length > 0 || needed.length > 0;
   const chkLine = !n ? "" : pend.length ? `<div class="rf-st">Checking ${pend.length} file${pend.length > 1 ? "s" : ""} before upload…</div>`
     : bad.length ? `<div class="rf-st neg">✕ ${esc(bad.map(i => files[i].name).join(", "))} failed the checks, so the rebuild is blocked. Fix the file${bad.length > 1 ? "s" : ""} and drop ${bad.length > 1 ? "them" : "it"} again.</div>`
     : warns.length ? `<div class="rf-st warn">! Checks passed with warnings on ${esc(warns.map(i => files[i].name).join(", "))}. You can still rebuild.</div>`
@@ -2906,6 +2923,8 @@ function renderRefresh(page, st, main) {
         <span class="note">Live now: ${esc(periodLabel() || "not set")}${RF.status.committed ? ` · last refresh ${esc(rfWhen(RF.status.committed))}` : ""}</span></div>
       ${stale.length && n ? `<div class="rf-st warn">Not replaced, so last week's version will be used: ${esc(stale.join(", "))}.</div>` : ""}
       ${chkLine}
+      ${needed.length ? `<div class="rf-st neg">Upload ${esc(needed.join(", "))} before rebuilding: ${needed.length > 1 ? "they were" : "it was"} deleted or never uploaded.</div>` : ""}
+      ${RF.status.loose && !RF.busy ? `<div class="rf-st warn">${RF.status.loose} upload${RF.status.loose > 1 ? "s" : ""} stopped part-way and ${RF.status.loose > 1 ? "are" : "is"} taking up storage. <button class="rf-x" id="rfLoose" title="Only removes uploads that were never saved; the current files stay">Delete unfinished uploads</button></div>` : ""}
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn pri" id="rfGo" ${RF.busy || blocked ? "disabled" : ""}>${n ? `Upload ${nFiles} file${nFiles > 1 ? "s" : ""} and rebuild` : "Rebuild with the current files"} for ${esc(RF.season)} week ${RF.week}</button>
         ${RF.phase === "live" ? `<button class="btn" id="rfReload">Reload the dashboard</button>` : ""}</div>
       <div class="rf-bar big" data-rfbar="all"><i style="width:${Math.round((RF.prog.all || 0) * 100)}%"></i></div>
@@ -2924,6 +2943,25 @@ function renderRefresh(page, st, main) {
     renderPage();
   };
   $$("[data-rfin]").forEach(inp => inp.onchange = () => pick(inp.dataset.rfin, inp.files));
+  $$("[data-rfclear]").forEach(b => b.onclick = () => { const id = b.dataset.rfclear; delete RF.picks[id]; delete RF.checks[id]; RF.msgs[id] = undefined; RF.prog[id] = 0; renderPage(); });
+  // delete a saved upload (or one file of a split report): first click arms the button, the second deletes
+  $$("[data-rfdel]").forEach(b => b.onclick = async () => {
+    const k = b.dataset.rfdel; if (RF.sure !== k) { RF.sure = k; renderPage(); return; }
+    const [id, part] = k.split(":"), f = files[id];
+    RF.sure = ""; RF.busy = true; renderPage();
+    try {
+      const r = await rfApi("delete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(part === undefined ? { file: id } : { file: id, part: +part }) });
+      const j = await r.json(); RF.status = null;
+      RF.msgs[id] = [`Deleted ${j.removed.join(", ")}. ${j.left ? `${j.left} file${j.left > 1 ? "s" : ""} left in this report. ` : j.needed ? `Upload a new ${f.name} before the next rebuild. ` : ""}The live dashboard doesn't change until the next rebuild.`, j.needed ? "warn" : "pos"];
+    } catch (e) { RF.msgs[id] = ["Couldn't delete: " + e.message, "neg"]; }
+    RF.busy = false; renderPage();
+  });
+  if ($("#rfLoose")) $("#rfLoose").onclick = async () => {
+    RF.busy = true; renderPage();
+    try { const j = await (await rfApi("cleanup", { method: "POST" })).json(); toast(`Deleted ${j.removed} unfinished upload${j.removed === 1 ? "" : "s"}`); RF.status = null; }
+    catch (e) { toast("Couldn't delete: " + e.message); }
+    RF.busy = false; renderPage();
+  };
   $$("[data-rfdrop]").forEach(z => {
     z.ondragover = e => { e.preventDefault(); z.classList.add("over"); };
     z.ondragleave = () => z.classList.remove("over");

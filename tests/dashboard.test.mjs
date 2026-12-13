@@ -28,6 +28,9 @@ after(async () => { await browser?.close(); });
 
 const tabs = async () => page.$$eval("#tabs a", as => as.map(a => ({ id: a.getAttribute("href").slice(1), label: a.textContent })));
 const mainText = () => page.$eval("#main", m => m.innerText);
+const mainTextOf = p => p.$eval("#main", m => m.innerText);
+// Data refresh mocks: files already saved by an earlier refresh (every required file must be, or the rebuild is blocked)
+const saved = (...ids) => Object.fromEntries(ids.map(id => [id, { name: id + ".xlsx", size: 10, uploaded: "2026-11-01T00:00:00Z" }]));
 const isXlsx = buf => buf[0] === 0x50 && buf[1] === 0x4b && buf.includes(Buffer.from("xl/worksheets/sheet1.xml"));
 
 test("every tab renders without errors or broken numbers", async () => {
@@ -1175,6 +1178,64 @@ test("Data refresh offers the latest index files, including ones only in the liv
   await p.close();
 });
 
+test("Data refresh deletes saved uploads, one file of a split report, picked files and unfinished uploads", async () => {
+  const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  const html = readFileSync(`${OUT}/locked.html`, "utf8"), posts = [];
+  const F = { location: { name: "LOCATION INFO.xlsx", weekly: true }, oos_loc: { name: "MYER OOS LOCATION.xlsx", weekly: true, optional: true },
+    class_index: { name: "Class Group Index.xlsx", weekly: false } };
+  const cur = { location: { v: "a-location", name: "LOCATION INFO (1).xlsx", size: 3000, uploaded: "2026-12-01T00:00:00Z", more: [{ v: "b-location", name: "LOCATION INFO (2).xlsx", size: 1000 }] },
+    oos_loc: { v: "c-oos", name: "MYER OOS LOCATION.xlsx", size: 500, uploaded: "2026-12-01T00:00:00Z" },
+    class_index: { v: "d-ci", name: "Class Group Index.xlsx", size: 100, uploaded: "2026-12-01T00:00:00Z" } };
+  let loose = 2;
+  await p.route("https://dash.test/**", async r => {
+    const u = new URL(r.request().url());
+    if (u.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });
+    if (u.pathname === "/api/refresh/status") return r.fulfill({ json: { files: F, outputs: {}, season: "Summer", week: "Week 18", current: cur, loose, live: { built: "2026-12-01T00:00:00Z", files: {} } } });
+    if (u.pathname === "/api/refresh/delete") {
+      const b = JSON.parse(r.request().postData()); posts.push(b);
+      if (b.file === "location" && b.part === 1) { delete cur.location.more; cur.location.size = 2000; return r.fulfill({ json: { ok: true, removed: ["LOCATION INFO (2).xlsx"], left: 1, needed: false } }); }
+      if (b.file === "location") { delete cur.location; return r.fulfill({ json: { ok: true, removed: ["LOCATION INFO (1).xlsx"], left: 0, needed: true } }); }
+      delete cur[b.file]; return r.fulfill({ json: { ok: true, removed: [F[b.file].name], left: 0, needed: !F[b.file].optional } });
+    }
+    if (u.pathname === "/api/refresh/cleanup") { posts.push("cleanup"); loose = 0; return r.fulfill({ json: { ok: true, removed: 2 } }); }
+    return r.fulfill({ status: 404, body: "" });
+  });
+  await p.goto("https://dash.test/");
+  await p.fill("#gpw", PASSWORD); await p.click("#gate button");
+  await p.waitForSelector('#tabs a[href="#refresh"]', { timeout: 60000 });
+  await p.click('#tabs a[href="#refresh"]'); await p.waitForSelector("[data-rfdel]");
+  const card = id => p.$eval(`[data-rfdrop="${id}"]`, d => d.closest(".rf-card").innerText);
+  // the split report lists its files, each with its own delete, plus the whole report
+  assert.deepEqual(await p.$$eval('[data-rfdel^="location"]', b => b.map(x => x.dataset.rfdel)), ["location:0", "location:1", "location"]);
+  assert.match(await card("location"), /1\. LOCATION INFO \(1\)\.xlsx[\s\S]*2\. LOCATION INFO \(2\)\.xlsx/);
+  // first click arms, the second deletes
+  await p.click('[data-rfdel="location:1"]');
+  assert.equal(await p.$eval('[data-rfdel="location:1"]', b => b.textContent), "Click again to delete");
+  assert.equal(posts.length, 0);
+  await p.click('[data-rfdel="location:1"]'); await p.waitForFunction(() => document.querySelectorAll('[data-rfdel^="location"]').length === 1);
+  assert.deepEqual(posts[0], { file: "location", part: 1 });
+  assert.match(await card("location"), /Deleted LOCATION INFO \(2\)\.xlsx\. 1 file left[\s\S]*doesn't change until the next rebuild/);
+  // the whole location upload: the rebuild is blocked until a new one is dropped
+  await p.click('[data-rfdel="location"]'); await p.click('[data-rfdel="location"]'); await p.waitForFunction(() => !document.querySelector('[data-rfdel="location"]'));
+  assert.deepEqual(posts[1], { file: "location" });
+  assert.match(await card("location"), /Not uploaded yet[\s\S]*Upload a new LOCATION INFO\.xlsx before the next rebuild/);
+  assert.ok(await p.$eval("#rfGo", b => b.disabled)); assert.match(await mainTextOf(p), /Upload LOCATION INFO\.xlsx before rebuilding/);
+  // an optional file can go and the rebuild isn't asked for it
+  await p.click('[data-rfdel="oos_loc"]'); await p.click('[data-rfdel="oos_loc"]'); await p.waitForFunction(() => !document.querySelector('[data-rfdel="oos_loc"]'));
+  assert.match(await card("oos_loc"), /Not uploaded yet \(optional\)/);
+  // a picked file can be taken off again; picking the location file unblocks the rebuild
+  await p.setInputFiles('[data-rfin="location"]', `${OUT}/fixtures/LOCATION INFO.xlsx`); await p.waitForSelector('[data-rfclear="location"]');
+  await p.waitForFunction(() => !/before rebuilding/.test(document.querySelector("#main").innerText));
+  await p.click('[data-rfclear="location"]'); await p.waitForFunction(() => !document.querySelector('[data-rfclear="location"]'));
+  assert.match(await card("location"), /Drop the file here/);
+  // unfinished uploads
+  assert.match(await mainTextOf(p), /2 uploads stopped part-way/);
+  await p.click("#rfLoose"); await p.waitForFunction(() => !document.querySelector("#rfLoose"));
+  assert.equal(posts.at(-1), "cleanup");
+  assert.deepEqual(errs, []);
+  await p.close();
+});
+
 test("Data refresh checks each dropped file and blocks the rebuild only on failures", async () => {
   // broken copies of the fixtures: a heading with a stray space, and a style file whose headings moved to row 2
   // (row 1 is the BigQuery view layout, row 3 the cube export)
@@ -1197,7 +1258,7 @@ wb = openpyxl.load_workbook(src + "/Customer Spend Report.xlsx"); ws = wb.active
     const u = new URL(r.request().url());
     if (u.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });
     if (u.pathname === "/api/refresh/status") return r.fulfill({ json: { files: F, outputs: {}, season: "Summer", week: "Week 18",
-      current: { location: { name: "LOCATION INFO.xlsx", size: 10, uploaded: "2026-11-01T00:00:00Z", rows: 100000 } }, live: { built: "2026-12-01T00:00:00Z", files: {} } } });
+      current: { location: { name: "LOCATION INFO.xlsx", size: 10, uploaded: "2026-11-01T00:00:00Z", rows: 100000 }, ...saved("style", "class_index", "store_index", "cs") }, live: { built: "2026-12-01T00:00:00Z", files: {} } } });
     return r.fulfill({ status: 404, body: "" });
   });
   await p.goto("https://dash.test/");
@@ -1257,7 +1318,7 @@ test("Data refresh takes a report in several files: checks every part, then uplo
     const u = new URL(r.request().url());
     if (u.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });
     if (u.pathname === "/api/refresh/status") return r.fulfill({ json: { files: F, outputs: {}, season: "Summer", week: "Week 18",
-      current: { location: { name: "LOCATION INFO.xlsx", size: 10, uploaded: "2026-11-01T00:00:00Z", more: [{ name: "LOCATION INFO (2).xlsx", size: 5 }] } }, live: { built: "2026-12-01T00:00:00Z", files: {} } } });
+      current: { location: { name: "LOCATION INFO.xlsx", size: 10, uploaded: "2026-11-01T00:00:00Z", more: [{ name: "LOCATION INFO (2).xlsx", size: 5 }] }, ...saved("style", "class_index") }, live: { built: "2026-12-01T00:00:00Z", files: {} } } });
     if (u.pathname === "/api/refresh/upload") { ups.add(u.searchParams.get("file") + ":" + u.searchParams.get("v")); return r.fulfill({ json: { ok: true } }); }
     if (u.pathname === "/api/refresh/commit") { commit = JSON.parse(r.request().postData()); return r.fulfill({ json: { ok: true, batch: "b1", built: false } }); }
     return r.fulfill({ status: 404, body: "" });
@@ -1275,7 +1336,8 @@ test("Data refresh takes a report in several files: checks every part, then uplo
   await p.setInputFiles('[data-rfin="location"]', [`${S}/LOCATION INFO (2).xlsx`, `${S}/LOCATION INFO (1).xlsx`]); await settle();
   let txt = await card("location");
   assert.match(txt, /2 files/); assert.match(txt, /2 files with the same layout; the build joins them/);
-  assert.ok(txt.indexOf("LOCATION INFO (1).xlsx") < txt.indexOf("LOCATION INFO (2).xlsx"), "parts in name order");
+  const drop = await p.$eval('[data-rfdrop="location"]', d => d.innerText); // the picked files (the saved ones are listed above)
+  assert.ok(drop.indexOf("LOCATION INFO (1).xlsx") < drop.indexOf("LOCATION INFO (2).xlsx"), "parts in name order");
   assert.match(txt, /Every class group is in the Class Group Index|not in the Class Group Index/);
   // a part in another layout blocks the rebuild
   await p.setInputFiles('[data-rfin="location"]', [`${S}/LOCATION INFO (1).xlsx`, `${OUT}/plan/LOCATION INFO.xlsx`]); await settle();

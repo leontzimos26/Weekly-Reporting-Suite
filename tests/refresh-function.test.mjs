@@ -128,3 +128,47 @@ test("a weekly report can be committed as several files; index files can't", asy
   const p1 = await upload("promo", Buffer.from("0123456789"), "ffffffff1"), p2 = await upload("promo", Buffer.from("0123456789"), "ffffffff2"); p2.parts = 3;
   assert.equal((await call("commit", { method: "POST", json: { season: "Summer", week: "Week 21", files: { promo: [p1, p2] } } })).status, 409);
 });
+
+test("delete: one file of a split report, a whole upload, and chunks of unfinished uploads", async () => {
+  const blobsOf = async v => (await (await import("@netlify/blobs")).getStore({ name: "refresh-data", consistency: "strong" }).list({ prefix: `v/${v}/` })).blobs.length;
+  const a = await upload("location", Buffer.from("loc-one"), "gggggggg1"), b = await upload("location", Buffer.from("loc-two!!"), "gggggggg2"), c = await upload("location", Buffer.from("loc-3"), "gggggggg3");
+  a.rows = 99;
+  assert.equal((await call("commit", { method: "POST", json: { season: "Summer", week: "Week 22", files: { location: [a, b, c] } } })).status, 200);
+  // the middle file goes; the others stay in order with the right total size
+  let r = await call("delete", { method: "POST", json: { file: "location", part: 1 } });
+  assert.equal(r.status, 200); let j = await r.json();
+  assert.deepEqual(j.removed, ["location.xlsx"]); assert.equal(j.left, 2);
+  let e = (await (await call("status")).json()).current.location;
+  assert.equal(e.v, "gggggggg1-location"); assert.equal(e.size, a.size + c.size); assert.equal(e.rows, 99);
+  assert.deepEqual(e.more.map(x => x.v), ["gggggggg3-location"]);
+  assert.equal(await blobsOf("gggggggg2-location"), 0); assert.ok(await blobsOf("gggggggg1-location") > 0);
+  // the first file goes: the next one heads the entry (no row count: it came from the first file)
+  j = await (await call("delete", { method: "POST", json: { file: "location", part: 0 } })).json();
+  e = (await (await call("status")).json()).current.location;
+  assert.equal(e.v, "gggggggg3-location"); assert.equal(e.size, c.size); assert.equal(e.rows, undefined); assert.equal(e.more, undefined);
+  // the last file: the whole upload goes, and a rebuild then asks for it
+  j = await (await call("delete", { method: "POST", json: { file: "location", part: 0 } })).json();
+  assert.equal(j.left, 0); assert.equal(j.needed, true);
+  assert.equal((await (await call("status")).json()).current.location, undefined);
+  r = await call("commit", { method: "POST", json: { season: "Summer", week: "Week 22", files: {} } });
+  assert.equal(r.status, 409); assert.match((await r.json()).error, /LOCATION INFO/);
+  // an optional file can go without blocking the rebuild
+  const o = await upload("oos_loc", Buffer.from("oos"), "hhhhhhhh1");
+  assert.equal((await call("commit", { method: "POST", json: { season: "Summer", week: "Week 22", files: { oos_loc: o, location: await upload("location", Buffer.from("back"), "hhhhhhhh2") } } })).status, 200);
+  j = await (await call("delete", { method: "POST", json: { file: "oos_loc" } })).json();
+  assert.equal(j.needed, false);
+  assert.equal((await call("commit", { method: "POST", json: { season: "Summer", week: "Week 22", files: {} } })).status, 200);
+  // bad asks
+  assert.equal((await call("delete", { method: "POST", json: { file: "oos_loc" } })).status, 404);
+  assert.equal((await call("delete", { method: "POST", json: { file: "../x" } })).status, 400);
+  assert.equal((await call("delete", { method: "POST", json: { file: "location", part: 5 } })).status, 400);
+  assert.equal((await call("delete", { method: "POST", json: { file: "location" }, key: "0".repeat(64) })).status, 401);
+  // an upload that stopped part-way: counted in status, removed by cleanup; committed files stay
+  await upload("style", Buffer.from("half-an-upload"), "iiiiiiii1");
+  const s = await (await call("status")).json();
+  assert.ok(s.loose >= 1);
+  j = await (await call("cleanup", { method: "POST" })).json();
+  assert.ok(j.removed >= 1); assert.equal(await blobsOf("iiiiiiii1-style"), 0);
+  assert.equal((await (await call("status")).json()).loose, 0);
+  assert.ok(await blobsOf("hhhhhhhh2-location") > 0);
+});

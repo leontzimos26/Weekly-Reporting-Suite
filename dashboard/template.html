@@ -78,6 +78,17 @@ table.t.asr tr.total td.first { top: auto }
 .gate input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); min-width: 0 }
 .gate button { font: inherit; font-weight: 600; padding: 8px 12px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer }
 .gate .err { color: var(--bad); min-height: 1.2em }
+.gate.tpcpick { max-width: 620px; margin: 6vh auto }
+.tpcpick .tpcall { font-weight: 600; display: flex; gap: 8px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--line) }
+.tpcpick .tpclist { max-height: 52vh; overflow: auto; display: grid; gap: 12px }
+.tpcpick fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 16px }
+.tpcpick legend { grid-column: 1 / -1; font-weight: 600; font-size: 13px; padding: 0 0 4px }
+.tpcpick label { display: flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer }
+.tpcpick legend label { font-size: 13px }
+.tpcpick .acts { display: flex; gap: 8px; align-items: center }
+.tpcpick .acts .ghost { background: transparent; color: var(--ink); border: 1px solid var(--line) }
+.mast .tpcbtn { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--ink); cursor: pointer; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+@media print { .mast .tpcbtn { display: none } }
 nav.tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 nav.tabs a { flex: none; padding: 8px 12px 9px; color: var(--muted); text-decoration: none; font-weight: 500; border-bottom: 2px solid transparent; white-space: nowrap }
 nav.tabs a:hover { color: var(--ink) }
@@ -374,6 +385,7 @@ body:has(#tabs:empty) .pgbtn, body:has(#tabs:empty) .ftog { display: none !impor
       <h1>MYER Department Store Weekly Dashboard</h1>
       <span class="period" id="period" hidden></span>
       <span class="sub" id="sub">Loading data…</span>
+      <button class="tpcbtn" id="tpcBtn" hidden title="Change the TPCs loaded">TPCs: All</button>
       <button class="pgbtn mob-only" id="pgBtn" aria-haspopup="dialog" aria-controls="pgSheet">&#9776; Pages</button>
     </div>
     <nav class="tabs" id="tabs" aria-label="Dashboard pages"></nav>
@@ -502,6 +514,11 @@ const NO_CYCLE = COLOURS.includes("No NCV") ? "No NCV" : "No clearance cycle";
 function priceStatus(colour) { return colour === NO_CYCLE ? "Full price" : "Clearance"; }
 const ENT_SIZE = { cg: CGS.length, loc: LOCS.length, brand: BRANDS.length, pt: PTS.length, colour: COLOURS.length, ncv: NCVS.length };
 const sel = {}; // key -> Set of values, absent = all
+// TPCs picked when the dashboard opens: 1 per class group in a picked TPC, or null for every TPC.
+// Class groups outside it are left out of every mask (so every page, filter list and export) and out of F.
+let scope = null;
+const TPCS = [...new Set(CGS.map(c => c.tpc))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+const tpcCode = t => String(t).split(" ")[0];
 let masks = {};
 // Results that depend only on the data and the filters are kept until the filters change (each filter change
 // builds a new masks object), so going back to a tab doesn't recalculate it.
@@ -514,7 +531,7 @@ function memo(key, fn) {
 }
 
 function entityMask(ent, skipKey) {
-  const n = ENT_SIZE[ent]; const m = new Uint8Array(n).fill(1);
+  const n = ENT_SIZE[ent]; const m = ent === "cg" && scope ? scope.slice() : new Uint8Array(n).fill(1);
   for (const f of FILTERS) {
     if (f.ent !== ent || f.key === skipKey || !sel[f.key] || !filterApplies(f)) continue;
     const set = sel[f.key];
@@ -1081,7 +1098,7 @@ const PR_LIVE = new Set(["Approved", "Closed"]);
 const prTpcName = code => code === "XC" ? "Cross company" : ((CGS.find(c => c.tpc.startsWith(code)) || {}).tpc || code);
 function prScope() { // TPC codes in view under the TPC filter
   const s = new Set(); CGS.forEach((c, i) => { if (masks.cg[i]) s.add(c.tpc.slice(0, 3)); });
-  const all = !sel.tpc; if (all) s.add("XC");
+  const all = !sel.tpc && !scope; if (all) s.add("XC"); // cross-category offers: only with every TPC in view
   return s;
 }
 const prWeekDays = (season, wk) => { const a = PR.s0[season] + (wk - 1) * 7; return [a, a + 6]; };
@@ -4091,6 +4108,7 @@ function wireExport() {
 }
 function activeFilterText() {
   const fs = FILTERS.filter(f => sel[f.key] && filterApplies(f)).map(f => `${f.label}: ${[...sel[f.key]].join(", ")}`);
+  if (scope && !sel.tpc) fs.unshift(`TPCs loaded: ${scopeTpcs().join(", ")}`);
   return fs.length ? fs.join(" | ") : "No filters (all data)";
 }
 // Real .xlsx export (no library): builds the Office Open XML parts and zips them (stored, with CRC32).
@@ -4817,14 +4835,117 @@ function applyStyleKey() {
   for (const c of NEW_COLS) if (c.id === "nst") c.label = "New " + k.nouns;
   for (const b of ASR_BY) if (b[0] === "style") b[1] = k.one;
 }
+// ---------- TPC picker ----------
+// Asked each time the dashboard opens (after the password): only the TPCs picked are loaded. The last choice is
+// ticked to start with. A link can skip it: ?tpc=all, or TPC codes such as ?tpc=B20,B30.
+const TPC_KEY = "wtd-tpcs";
+let F_ALL = null;
+const scopeTpcs = () => scope ? TPCS.filter(t => CGS.some((c, i) => scope[i] && c.tpc === t)) : TPCS.slice();
+function setScope(tpcs) {
+  const want = new Set(tpcs);
+  scope = want.size && want.size < TPCS.length ? Uint8Array.from(CGS, c => want.has(c.tpc) ? 1 : 0) : null;
+}
+function savedTpcs() { try { const v = JSON.parse(localStorage.getItem(TPC_KEY) || "null"); return Array.isArray(v) ? v.filter(t => TPCS.includes(t)) : []; } catch { return []; } }
+function linkTpcs() {
+  const q = new URLSearchParams(location.search).get("tpc") ?? (typeof window.WTD_TPC === "string" ? window.WTD_TPC : null);
+  if (q == null) return null;
+  if (/^all$/i.test(q.trim())) return TPCS.slice();
+  const codes = new Set(q.split(",").map(x => x.trim().toUpperCase()).filter(Boolean));
+  const t = TPCS.filter(x => codes.has(tpcCode(x).toUpperCase()) || codes.has(x.toUpperCase()));
+  return t.length ? t : null;
+}
+// keep only the location rows of the picked TPCs
+function scopeFact() {
+  const A = F_ALL;
+  if (!scope) { F = A; return; }
+  let n = 0; const keep = new Int32Array(A.n);
+  for (let i = 0; i < A.n; i++) if (scope[A.cg[i]]) keep[n++] = i;
+  const take = a => { const b = new a.constructor(n); for (let r = 0; r < n; r++) b[r] = a[keep[r]]; return b; };
+  F = { n, loc: take(A.loc), cg: take(A.cg), brand: take(A.brand), pt: take(A.pt), ncv: take(A.ncv), mets: A.mets.map(take) };
+}
+function tpcPickHtml(ticked, changing) {
+  const on = new Set(ticked);
+  const groups = GMDS.map(g => [g, TPCS.filter(t => CGS.some((c, i) => c.tpc === t && gmdOf(i) === g))]).filter(x => x[1].length);
+  const box = t => `<label><input type="checkbox" name="tpc" value="${esc(t)}"${on.has(t) ? " checked" : ""}> ${esc(t)}</label>`;
+  return `<form class="gate tpcpick" id="tpcPick"><h2>Which TPCs would you like to view?</h2>
+    <p>Only the TPCs you tick are loaded. You can change them at any time with the TPCs button at the top.</p>
+    <label class="tpcall"><input type="checkbox" id="tpcAll"> Select all (${TPCS.length} TPCs)</label>
+    <div class="tpclist">${groups.map(([g, ts]) => groups.length > 1
+      ? `<fieldset><legend><label><input type="checkbox" class="tpcgmd" data-gmd="${esc(g)}"> ${esc(g)}</label></legend>${ts.map(box).join("")}</fieldset>`
+      : `<fieldset>${ts.map(box).join("")}</fieldset>`).join("")}</div>
+    <div class="acts"><button type="submit" id="tpcGo">Open dashboard</button>${changing ? `<button type="button" class="ghost" id="tpcCancel">Cancel</button>` : ""}<span class="note" id="tpcN"></span></div>
+    <div class="err" id="tpcErr" role="alert"></div></form>`;
+}
+// shows the picker in place of the page; resolves with the TPCs ticked (or null on Cancel)
+function askTpcs(ticked, changing) {
+  const main = $("#main"); main.innerHTML = tpcPickHtml(ticked, changing);
+  const form = $("#tpcPick"), boxes = [...form.querySelectorAll('input[name="tpc"]')], all = $("#tpcAll");
+  const sync = () => {
+    const n = boxes.filter(b => b.checked).length;
+    all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length;
+    form.querySelectorAll(".tpcgmd").forEach(g => { const bs = [...g.closest("fieldset").querySelectorAll('input[name="tpc"]')], k = bs.filter(b => b.checked).length;
+      g.checked = k === bs.length; g.indeterminate = k > 0 && k < bs.length; });
+    $("#tpcN").textContent = n === boxes.length ? "All TPCs" : `${n} of ${boxes.length} TPCs`;
+    if (n) $("#tpcErr").textContent = "";
+  };
+  all.onchange = () => { boxes.forEach(b => { b.checked = all.checked; }); sync(); };
+  form.querySelectorAll(".tpcgmd").forEach(g => { g.onchange = () => { g.closest("fieldset").querySelectorAll('input[name="tpc"]').forEach(b => { b.checked = g.checked; }); sync(); }; });
+  boxes.forEach(b => { b.onchange = sync; });
+  sync();
+  return new Promise(resolve => {
+    form.onsubmit = e => {
+      e.preventDefault(); const t = boxes.filter(b => b.checked).map(b => b.value);
+      if (!t.length) { $("#tpcErr").textContent = "Tick at least one TPC, or Select all."; return; }
+      try { localStorage.setItem(TPC_KEY, JSON.stringify(t)); } catch {}
+      resolve(t);
+    };
+    const c = $("#tpcCancel"); if (c) c.onclick = () => resolve(null);
+  });
+}
+function tpcButton() {
+  const b = $("#tpcBtn"); if (!b) return;
+  b.hidden = TPCS.length < 2;
+  const t = scopeTpcs();
+  b.textContent = !scope ? "TPCs: All" : t.length === 1 ? "TPC: " + t[0] : `TPCs: ${t.length} of ${TPCS.length}`;
+  b.title = (scope ? "Loaded: " + t.join(", ") + "\n" : "") + "Change the TPCs loaded";
+}
+// filter choices on class group levels that are no longer loaded are dropped
+function pruneScopedFilters() {
+  for (const f of FILTERS) {
+    if (f.ent !== "cg" || !sel[f.key]) continue;
+    const have = new Set(); for (let i = 0; i < CGS.length; i++) if (!scope || scope[i]) have.add(f.get(i));
+    const s = new Set([...sel[f.key]].filter(v => have.has(v))); if (s.size) sel[f.key] = s; else delete sel[f.key];
+  }
+}
+async function changeTpcs() {
+  closePop();
+  const t = await askTpcs(scopeTpcs(), true);
+  if (t) { setScope(t); pruneScopedFilters(); scopeFact(); masksBySig.clear(); subLine(); tpcButton(); }
+  rebuildMasks(); renderPage(); window.scrollTo(0, 0);
+}
+function subLine() {
+  const built = new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+  $("#sub").textContent = `Data built ${built} · ${nf0.format(F.n)} location rows${scope ? ` (${scopeTpcs().length} of ${TPCS.length} TPCs)` : ""} · ${nf0.format(META.nstyles ?? (S ? S.n : 0))} styles`;
+}
+async function decodeFact() {
+  const raw = await gunzip(FACT_B64); const n = META.n; let off = 0;
+  const u16 = () => { const a = new Uint16Array(raw.buffer.slice(off, off + 2 * n)); off += 2 * n; return a; };
+  const A = { n, loc: u16(), cg: u16(), brand: u16(), pt: u16(), ncv: u16(), mets: [] };
+  for (let j = 0; j < NM; j++) { A.mets.push(unplane(raw, off, n)); off += 4 * n; }
+  return A;
+}
 async function boot() {
   applyStyleKey();
   route();
+  // the data unpacks while the TPCs are being picked
+  const factP = decodeFact(); factP.catch(() => {});
+  let pick = TPCS.length < 2 ? TPCS.slice() : linkTpcs();
+  if (!pick) pick = await askTpcs(savedTpcs(), false);
+  setScope(pick);
+  $("#main").innerHTML = `<div class="loading" id="loading">Loading data…</div>`;
+  $("#tpcBtn").onclick = changeTpcs;
   try {
-    const raw = await gunzip(FACT_B64); const n = META.n; let off = 0;
-    const u16 = () => { const a = new Uint16Array(raw.buffer.slice(off, off + 2 * n)); off += 2 * n; return a; };
-    F = { n, loc: u16(), cg: u16(), brand: u16(), pt: u16(), ncv: u16(), mets: [] };
-    for (let j = 0; j < NM; j++) { F.mets.push(unplane(raw, off, n)); off += 4 * n; }
+    F_ALL = await factP; scopeFact();
     const [mRaw, aRaw, cRaw] = await Promise.all([MF && MFP_B64 ? gunzip(MFP_B64) : null, ASR_B64 ? gunzip(ASR_B64) : null, CS_B64 ? gunzip(CS_B64) : null, STYLE_URL ? null : ensureStyles()]);
     if (mRaw) MFD = decodeMFP(mRaw);
     if (aRaw) { ASR = JSON.parse(new TextDecoder().decode(aRaw)); if (ASR.suppliers) ENT_SIZE.sup = ASR.suppliers.length; }
@@ -4832,7 +4953,7 @@ async function boot() {
     FACT_B64 = MFP_B64 = ASR_B64 = CS_B64 = ""; // free the packed copies
     const pl = periodLabel();
     if (pl) { $("#period").textContent = pl; $("#period").hidden = false; }
-    $("#sub").textContent = `Data built ${new Date(META.built + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} · ${nf0.format(n)} location rows · ${nf0.format(META.nstyles ?? (S ? S.n : 0))} styles`;
+    subLine(); tpcButton();
     rebuildMasks(); renderPage();
   } catch (err) {
     $("#main").innerHTML = `<div class="empty">The data could not be loaded (${esc(err.message)}). Open this file in a current version of Chrome, Edge, Safari or Firefox.</div>`;

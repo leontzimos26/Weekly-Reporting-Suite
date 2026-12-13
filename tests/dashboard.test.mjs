@@ -10,10 +10,14 @@ import { chromium } from "playwright";
 
 const OUT = process.env.OUT || "tests/out";
 const PASSWORD = "test-password";
-let browser, page, errors;
+let browser, page, errors, rawContext;
 
 before(async () => {
   browser = await chromium.launch();
+  // every page opens with all TPCs (skips the TPC picker); the TPC picker test uses rawContext
+  rawContext = browser.newContext.bind(browser);
+  browser.newContext = async o => { const c = await rawContext(o); await c.addInitScript(() => { window.WTD_TPC = "all"; }); return c; };
+  browser.newPage = async o => (await browser.newContext(o)).newPage();
   page = await (await browser.newContext({ viewport: { width: 1400, height: 1000 }, acceptDownloads: true })).newPage();
   errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -1021,6 +1025,57 @@ test("BigQuery view layouts: GM Departments, and style pages say style colour, S
   assert.match(await p.$eval("#main", m => m.innerText), /\d+-01/);
   assert.deepEqual(errs, []);
   await p.close();
+});
+
+test("TPC picker on open: loads only the TPCs ticked, Select all, change later, remembered, link skips it", async () => {
+  const ctx = await rawContext({ viewport: { width: 1400, height: 1000 } }), p = await ctx.newPage(), errs = [];
+  p.on("pageerror", e => errs.push(e.message));
+  const url = `file://${process.cwd()}/${OUT}/plain.html`;
+  await p.goto(url); await p.waitForSelector("#tpcPick", { timeout: 60000 });
+  const boxes = () => p.$$eval('#tpcPick input[name="tpc"]', b => b.map(x => ({ v: x.value, on: x.checked })));
+  const all = await boxes();
+  const N = all.length; assert.ok(N > 2); assert.ok(all.every(b => !b.on), "nothing ticked the first time");
+  assert.ok(await p.$('.tpcgmd[data-gmd="Apparel"]') || (await p.$$("#tpcPick fieldset")).length === 1, "grouped by GM Department");
+  await p.click("#tpcGo"); assert.match(await p.$eval("#tpcErr", e => e.textContent), /at least one/);
+  // one TPC
+  const one = all[0].v;
+  await p.check(`#tpcPick input[value="${one}"]`); assert.equal(await p.$eval("#tpcN", e => e.textContent), `1 of ${N} TPCs`);
+  await p.click("#tpcGo"); await p.waitForSelector("#email", { timeout: 60000 });
+  assert.equal(await p.$eval("#tpcBtn", b => b.textContent), "TPC: " + one);
+  assert.ok((await p.$eval("#sub", e => e.textContent)).includes(`(1 of ${N} TPCs)`));
+  await p.click('.fbtn[data-f="tpc"]'); await p.waitForSelector("#popList li");
+  assert.deepEqual(await p.$$eval("#popList li", ls => ls.length), 1, "the TPC filter lists only the TPC loaded");
+  await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+  await p.click('#tabs a[href="#merchandise"]'); await p.waitForTimeout(500);
+  const scoped = await p.$eval("#main tr.total", r => r.innerText);
+  // same numbers as every TPC loaded with the TPC filter on that one
+  const q = await browser.newPage(); await q.goto(url); await q.waitForSelector("#email", { timeout: 60000 });
+  assert.ok(await q.$eval("#tpcBtn", b => b.hidden) === false && await q.$("#tpcPick") === null, "the link setting skips the picker");
+  await q.click('#tabs a[href="#merchandise"]'); await q.waitForTimeout(500);
+  const whole = await q.$eval("#main tr.total", r => r.innerText);
+  await q.click('.fbtn[data-f="tpc"]'); await q.waitForSelector("#popList li");
+  const i = await q.$$eval("#popList li", (ls, n) => ls.findIndex(l => l.textContent.includes(n)), one);
+  await q.hover(`#popList li:nth-child(${i + 1})`); await q.click(`#popList li:nth-child(${i + 1}) .only`); await q.keyboard.press("Escape"); await q.waitForTimeout(400);
+  assert.equal(await q.$eval("#main tr.total", r => r.innerText), scoped); assert.notEqual(whole, scoped);
+  await q.close();
+  // change: the picker comes back with the choice ticked; Select all loads everything
+  await p.click("#tpcBtn"); await p.waitForSelector("#tpcPick");
+  assert.deepEqual((await boxes()).filter(b => b.on).map(b => b.v), [one]);
+  await p.check("#tpcAll"); assert.match(await p.$eval("#tpcN", e => e.textContent), /All TPCs/);
+  await p.click("#tpcGo"); await p.waitForSelector("#main tr.total");
+  assert.equal(await p.$eval("#tpcBtn", b => b.textContent), "TPCs: All");
+  assert.equal(await p.$eval("#main tr.total", r => r.innerText), whole);
+  assert.doesNotMatch(await p.$eval("#sub", e => e.textContent), /TPCs\)/);
+  // cancel leaves it as it was
+  await p.click("#tpcBtn"); await p.waitForSelector("#tpcCancel"); await p.click("#tpcCancel"); await p.waitForSelector("#main tr.total");
+  // the next open starts with the last choice ticked
+  await p.reload(); await p.waitForSelector("#tpcPick", { timeout: 60000 });
+  assert.ok((await boxes()).every(b => b.on)); assert.ok(await p.$eval("#tpcAll", b => b.checked));
+  // a link with TPC codes skips the picker
+  await p.goto(url + "?tpc=" + one.split(" ")[0]); await p.waitForSelector("#email", { timeout: 60000 });
+  assert.equal(await p.$eval("#tpcBtn", b => b.textContent), "TPC: " + one);
+  assert.deepEqual(errs, []);
+  await ctx.close();
 });
 
 test("national OOS file: regions and stores from the ASR style file, without LY", async () => {

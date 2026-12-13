@@ -23,6 +23,10 @@ python3 dashboard/build_dashboard.py "${NO_ARGS[@]}" --out "$OUT/no-oos-loc.html
 # national OOS file (no locations): stores and regions come from the ASR style file
 NA_ARGS=("${ARGS[@]}"); for i in "${!NA_ARGS[@]}"; do case "${NA_ARGS[$i]}" in "$F/MYER OOS LOCATION.xlsx") NA_ARGS[$i]="$OUT/sc/MYER OOS Data.xlsx";; esac; done
 python3 dashboard/build_dashboard.py "${NA_ARGS[@]}" --out "$OUT/national.html"
+# no index files at all (they're optional): class groups and locations show as Unmapped
+python3 dashboard/build_dashboard.py --location "$F/LOCATION INFO.xlsx" --style "$F/STYLE INFO.xlsx" --season Summer --week "Week 18" \
+  --mfp "$F/MFP Upload.xlsx" --asr "$F/ASR OOS.xlsx" --oos-loc "$F/MYER OOS LOCATION.xlsx" --promo "$F/Promo.xlsx" --cs "$F/Customer Spend Report.xlsx" \
+  --aged "$F/Aged Health.xlsx" --out "$OUT/no-index.html"
 # BigQuery view layouts (the plan): headings on row 1, IDs only, style colour keys, new TPCs and GM Departments
 mkdir -p "$OUT/plan"; python3 tests/plan_fixtures.py "$F" "$OUT/plan"
 P=$OUT/plan

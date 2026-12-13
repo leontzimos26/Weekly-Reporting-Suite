@@ -7,6 +7,7 @@
 //
 // delete removes a saved upload (a whole file, or one file of a report uploaded in several) from the manifest and
 // storage; nothing changes on the live dashboard until the next rebuild, and a rebuild needs every required file.
+// The index files are optional: a rebuild without a new one uses the last upload (else the copy the live build used).
 // cleanup removes chunks no manifest entry points at (uploads that stopped part-way).
 //
 // Every call needs x-refresh-key = sha256("weekly-dashboard-refresh:" + dashboard password), checked
@@ -26,9 +27,9 @@ const FILES: Record<string, { name: string; weekly: boolean; optional?: boolean 
   oos_loc: { name: "MYER OOS LOCATION.xlsx", weekly: true, optional: true },
   promo: { name: "Promo.xlsx", weekly: true },
   cs: { name: "Customer Spend Report.xlsx", weekly: true },
-  class_index: { name: "Class Group Index.xlsx", weekly: false },
-  store_index: { name: "Store Index.xlsx", weekly: false },
-  mfp_index: { name: "Index MFP.xlsx", weekly: false },
+  class_index: { name: "Class Group Index.xlsx", weekly: false, optional: true },
+  store_index: { name: "Store Index.xlsx", weekly: false, optional: true },
+  mfp_index: { name: "Index MFP.xlsx", weekly: false, optional: true },
   mfp_bridge: { name: "MFP Bridge Overrides.xlsx", weekly: false, optional: true },
 };
 // files the build writes for checking (deploy-scoped store, so they always match the live deploy)

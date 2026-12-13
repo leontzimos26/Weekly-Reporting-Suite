@@ -46,7 +46,9 @@ Clearance cycle colour page, the Clearance cycle colour and Clearance cycle filt
 
 **Style colour or SKU.** The style data and the ASR file key on a "Style Colour" or "SKU" column (Cosmetics, Hardgoods and
 Marketplace & Services are by SKU), or an older "Style" column. The cube exports with headings on row 3 are read by position,
-whatever their columns are headed.
+whatever their columns are headed. A file can have both columns, with each row filled in one of them: SKU joins to Style
+Colour, and SKU description to Style Colour description, so Apparel and the SKU departments sit in one style table.
+In the style upload, "# Weeks Ranged" comes right after "Replenishment Ind"; the Newness tab reads it.
 
 **GM Departments.** The level above TPC: Cosmetics (B15), Apparel (B20, B25, B30, B40, B45), Hardgoods (B50, B55) and
 Marketplace & Services (B75, B77, B78), from the class group's TPC code. An optional "GM Department" column in the Class
@@ -204,6 +206,9 @@ The live site rebuilds itself from the dashboard's **Data refresh** page (passwo
   Day, Class Group, Week, Customer Spend $, Customer Spend $ POS (B&M) and Customer Spend $ ORDERS (online) headings on
   row 1, with the class group name in the unheaded column after Class Group; the older B&M / Online Spend headings still
   work; warned when the optional Parent Brand column, after Weekday, is missing).
+- **Index files are optional.** A rebuild never waits for the Class Group Index, Store Index or Index MFP: it uses
+  the last upload, else the copy the live build used, else builds without it (class groups or locations show as
+  Unmapped, and the MFP pages wait for Index MFP).
 - **Deleting uploads.** Each saved upload has a Delete button (click twice); a report saved in several files lists
   each file with its own Delete, plus one for the whole report. Deleting changes nothing live until the next rebuild,
   and a rebuild waits until every required file is uploaded again (optional files can just go). Files dropped but not

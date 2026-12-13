@@ -1,7 +1,7 @@
 // Before the build: copy the latest uploaded data files (and the season / week picked on the
 // Data refresh page) out of the private "refresh-data" Blobs store into .refresh-data/.
 // The data never touches the repository.
-import { getStore } from "@netlify/blobs";
+import { getStore, getDeployStore } from "@netlify/blobs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -21,6 +21,26 @@ const publishedPage = async (constants) => {
     const html = Buffer.from(await r.arrayBuffer());
     return html.includes('const ENC = {"salt"') ? html : null;
   } catch (e) { console.log(`refresh-data: couldn't read the published page (${e.message})`); return null; }
+};
+
+// Index files are optional on the Data refresh page: one that was never uploaded there (or was deleted) comes from
+// the copy the live build used, which dashboard/netlify_build.py keeps in the live deploy's "refresh-out" store.
+const INDEXES = ["class_index", "store_index", "mfp_index"];
+const liveIndexes = async (constants, dir, want) => {
+  if (!want.length || !constants.NETLIFY_API_TOKEN || !constants.SITE_ID) return;
+  try {
+    const api = `https://${constants.NETLIFY_API_HOST || "api.netlify.com"}/api/v1/sites/${constants.SITE_ID}`;
+    const r = await fetch(api, { headers: { Authorization: `Bearer ${constants.NETLIFY_API_TOKEN}` } });
+    const deployID = r.ok ? (await r.json())?.published_deploy?.id : null;
+    if (!deployID) return console.log("refresh-data: no live deploy to take index files from");
+    const out = getDeployStore({ name: "refresh-out", deployID });
+    for (const id of want) {
+      const b = await out.get("idx_" + id, { type: "arrayBuffer" });
+      if (!b) { console.log(`refresh-data: ${NAMES[id]}: not uploaded and not in the live build; building without it`); continue; }
+      await writeFile(join(dir, NAMES[id]), Buffer.from(b));
+      console.log(`refresh-data: ${NAMES[id]}: not uploaded; using the copy the live build used`);
+    }
+  } catch (e) { console.log(`refresh-data: couldn't read the live build's index files (${e.message})`); }
 };
 
 export const onPreBuild = async ({ utils, constants }) => {
@@ -61,6 +81,7 @@ export const onPreBuild = async ({ utils, constants }) => {
     }
     console.log(`refresh-data: ${NAMES[id]}${all.length > 1 ? ` in ${all.length} files` : ""} (${(e.size / 1e6).toFixed(1)} MB, uploaded ${e.uploaded})`);
   }
+  await liveIndexes(constants, dir, INDEXES.filter(id => !m.files[id]));
   await writeFile(join(dir, "config.json"), JSON.stringify({ season: m.season || "", week: m.week || "", batch: m.batch || "", committed: m.committed || "" }));
   console.log(`refresh-data: building ${m.season} ${m.week}`);
 };

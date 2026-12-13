@@ -155,3 +155,34 @@ class PlanUploadRulesTest(unittest.TestCase):
         pd.DataFrame([[1500, "B", "S", "No Clearance Cycle", "100 Red", "Tops", "Red", "Red"]], columns=heads).to_excel(wb, engine="openpyxl", index=False)
         wb.seek(0)
         self.assertEqual(read_style_extract(wb)["Clearance Cycle"].tolist(), ["No Clearance Cycle"])
+
+
+class SkuJoinsStyleColourTest(unittest.TestCase):
+    """One file can key some rows on Style Colour and others on SKU: the two join into one column, and so do the
+    descriptions."""
+
+    def test_style_data_joins_sku_to_style_colour(self):
+        from dashboard.build_dashboard import read_style_extract, style_codes
+        heads = ["Class Group ID", "Brand", "Supplier", "Clearance Cycle", "Style Colour", "Style Colour description", "SKU",
+                 "SKU description", "Product Type", "Primary Colour", "Supplier Colour"]
+        rows = [[1000, "B", "S", "No Clearance Cycle", "100 Red", "Dress", None, None, "Dress", "Red", "Red"],
+                [1500, "C", "S", "No Clearance Cycle", None, None, 4400123, "Lipstick", "Lips", "Red", "Red"]]
+        wb = io.BytesIO(); pd.DataFrame(rows, columns=heads).to_excel(wb, engine="openpyxl", index=False); wb.seek(0)
+        sty = read_style_extract(wb)
+        self.assertEqual(style_codes(sty["Style"]).tolist(), ["100 Red", "4400123"])  # the codes the build keys on
+        self.assertEqual(sty["Style DESC"].tolist(), ["Dress", "Lipstick"])
+        self.assertEqual(sty.attrs["key_label"], "Style colour")
+
+    def test_asr_joins_sku_to_style_colour(self):
+        from mfp import read_asr, ASR_COLS
+        heads = ["Style Colour", "SKU", "Location", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]
+        rows = [["100 Red", None, 1, "A", 1000] + [1] * len(ASR_COLS), [None, 4400123, 1, "A", 1500] + [1] * len(ASR_COLS)]
+        wb = io.BytesIO(); pd.DataFrame(rows, columns=heads).to_excel(wb, engine="openpyxl", index=False); wb.seek(0)
+        _, asr, _ = read_asr(wb, [{"id": 1000, "desc": "Dresses", "tpc": "B20 Apparel"}, {"id": 1500, "desc": "Lips", "tpc": "B15 Cosmetics"}])
+        self.assertEqual(sorted(map(str, asr["styles"]["code"])), ["100 Red", "4400123"])
+
+    def test_weeks_ranged_is_checked_after_replenishment_ind(self):
+        from dashboard.build_dashboard import upload_rules
+        for alt in upload_rules()["style"]["alt"]:
+            wr = next(o for o in alt["opt"] if "# Weeks Ranged" in o[0].split("|"))
+            self.assertEqual(wr[1], "Replenishment Ind|Replenishment Ind ID")

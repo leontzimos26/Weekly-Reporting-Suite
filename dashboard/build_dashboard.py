@@ -113,6 +113,12 @@ def style_key_label(heading):
     return "Style colour" if re.sub(r"[^a-z]", "", str(heading).lower()).startswith(("stylecol", "stylecolor")) or re.sub(r"[^a-z]", "", str(heading).lower()) in ("sku", "skuid", "skucode") else "Style"
 
 
+def join_blank(a, b):
+    """a, with its blank cells filled from b (one key or description column out of two, row by row)."""
+    blank = a.isna() | (a.astype(str).str.strip() == "")
+    return a.where(~blank, b)
+
+
 def style_codes(series):
     """Style (or style colour) codes as text: whole numbers without a trailing .0, anything else as written."""
     def one(v):
@@ -169,6 +175,16 @@ def read_style_extract(path):
             if target == "Style":
                 key_label = style_key_label(src)
         sty = sty.rename(columns=ren)
+        # SKU joins to Style Colour (and SKU description to Style Colour description): one file can key some rows on
+        # style colour (Apparel) and others on SKU (Cosmetics, Hardgoods, ...), each row filled in one or the other
+        for target, names in STYLE_NAMED:
+            if target in ("Style", "Style DESC") and target in sty.columns:
+                for n in names:
+                    if n.lower().startswith("style ") and "col" not in n.lower() or n == "Style":
+                        continue  # a style-level column never fills a style colour / SKU row
+                    src = low.get(n.lower())
+                    if src is not None and src not in ren and src in sty.columns:
+                        sty[target] = join_blank(sty[target], sty[src])
         for c in ("Brand", "Supplier", "Clearance Cycle", "Style DESC"):
             if c not in sty.columns:
                 sty[c] = ""
@@ -193,6 +209,9 @@ def cycle_colour(label):
         return NO_COLOUR
     return ncv_colour(s) if "-" in s else s.title()
 
+
+# the Newness tab's weeks ranged column, right after Replenishment Ind (read by name, loosely, so older headings still work)
+WEEKS_RANGED = "# Weeks Ranged|# of wks ranged|# Wks Ranged"
 
 # headings the location upload's cycle column may have, first found wins: Clearance Cycle replaces NCV ID
 CYCLE_COLS = ("NCV ID", "Clearance Cycle", "Clearance Cycle Label", "Clearance Cycle ID", "Clearance Cycle Label ID", "NCV")
@@ -354,7 +373,8 @@ def upload_rules():
     sc = [["Style Colour|SKU", "Clearance Cycle", "the style pages key on style colour (or SKU); a Style column still builds, at style level."],
           ["Style Colour description|SKU description|Style description", None, "the style tables show codes only (descriptions fill in from the ASR file where it has them)."],
           ["Replen-Quintile|Replen-Quintile ID", None, "the replenishment filter falls back to the ASR quintiles or Replenishment Ind."],
-          ["Replenishment Ind|Replenishment Ind ID", None, "replenishment comes from the quintile alone."]]
+          ["Replenishment Ind|Replenishment Ind ID", None, "replenishment comes from the quintile alone."],
+          [WEEKS_RANGED, "Replenishment Ind|Replenishment Ind ID", "the Newness tab (styles ranged 1-4 or 1-8 weeks) stays empty."]]
     ol_cols = [c for _, c in OL_COLS if c != "Aged SOH WAC $ (>=26Wks)"]
     ol_opt = [["Location ID", None, "without it the file is national (no store or region views)."],
               ["Brand ID", None, "the OOS views can't be cut by brand."],
@@ -365,7 +385,7 @@ def upload_rules():
         "style": {"alt": [{"row": 1, "cols": ["Class Group ID|Class Group", "Style Colour|SKU|Style", "Brand", "Supplier", cycle, "Product Type|Product Type ID",
                                               "Primary Colour|Primary Colour ID", "Supplier Colour|Supplier Colour ID", "Avg Sales Un L4Wks"] + sty_cols, "opt": sc},
                           {"row": 3, "min": 8, "cols": ["Product Type|Product Type ID", "Primary Colour|Primary Colour ID",
-                                                        "Supplier Colour|Supplier Colour ID", "Avg Sales Un L4Wks"] + sty_cols}]},
+                                                        "Supplier Colour|Supplier Colour ID", "Avg Sales Un L4Wks"] + sty_cols, "opt": sc[-1:]}]},
         "mfp": {"alt": [{"row": 1, "cols": ["Week", "Class Group ID", "Regular or clearance"] + [c for _, c, _ in MEASURES]},
                         {"row": 2, "cols": [c for _, c, _ in MEASURES]}]},
         "aged": {"alt": [{"row": 1, "cols": [c for _, c in AGED_COLS]}, {"row": 2, "min": 17}]},
@@ -391,8 +411,12 @@ def upload_rules():
 def build(args):
     loc = read_extract(args.location)
     sty = read_style_extract(args.style)
-    cgi = pd.read_excel(args.class_index, engine="calamine")
-    sti = pd.read_excel(args.store_index, engine="calamine")
+    # the index files are optional: without one, class groups / locations show as Unmapped (names from the extract)
+    cgi = pd.read_excel(args.class_index, engine="calamine") if args.class_index else pd.DataFrame(columns=range(9))
+    sti = pd.read_excel(args.store_index, engine="calamine") if args.store_index else pd.DataFrame(columns=range(8))
+    for path, what in ((args.class_index, "Class Group Index"), (args.store_index, "Store Index")):
+        if not path:
+            print(f"WARNING: no {what}; its mappings show as Unmapped")
 
     # ---- dimensions -------------------------------------------------------
     loc = loc.rename(columns={"Location ID": "loc", "Class Group ID": "cg", "Brand ID": "brand",
@@ -772,8 +796,8 @@ if __name__ == "__main__":
     # weekly reports take one file, or several when a big export is split (same layout; joined in order)
     ap.add_argument("--location", required=True, nargs="+")
     ap.add_argument("--style", required=True, nargs="+")
-    ap.add_argument("--class-index", required=True)
-    ap.add_argument("--store-index", required=True)
+    ap.add_argument("--class-index", default="", help="Class Group Index; without it every class group shows as Unmapped")
+    ap.add_argument("--store-index", default="", help="Store Index; without it every location shows as Unmapped")
     ap.add_argument("--out", default="weekly_dashboard.html")
     ap.add_argument("--season", default="", help='e.g. "Summer 26"; shown in the header')
     ap.add_argument("--week", default="", help='e.g. "Week 6"; shown in the header')

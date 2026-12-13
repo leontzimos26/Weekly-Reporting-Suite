@@ -244,7 +244,15 @@ def read_asr(path, cgs):
         if i is not None and i + 1 < len(head) and not head[i + 1]:
             return df[i + 1].fillna("").astype(str).str.strip()
         return blank
-    out = pd.DataFrame({"style": df[i_style].map(code), "desc": beside(i_style),
+    style, desc = df[i_style].map(code), beside(i_style)
+    # SKU joins to Style Colour: a file with both columns keys each row on whichever is filled
+    for h, i in pos.items():
+        if i != i_style and (h.startswith(("stylecolour", "stylecolor")) or h in ("sku", "skuid", "skucode")):
+            other, gap = df[i].map(code), style.isna()
+            style = style.where(~gap, other)
+            if isinstance(desc, pd.Series) and isinstance(beside(i), pd.Series):
+                desc = desc.where(~gap, beside(i))
+    out = pd.DataFrame({"style": style, "desc": desc,
                         "loc": pd.to_numeric(df[i_loc], errors="coerce") if i_loc is not None else 0,
                         "locname": beside(i_loc) if i_loc is not None else "National",
                         "q": df[i_q].fillna("No quintile").astype(str).str.strip(), "cg": pd.to_numeric(df[i_cg], errors="coerce")})

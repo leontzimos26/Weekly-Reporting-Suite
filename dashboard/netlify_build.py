@@ -71,9 +71,13 @@ def main():
     OUT_BLOBS.mkdir(parents=True, exist_ok=True)
     args = [sys.executable, str(ROOT / "dashboard" / "build_dashboard.py"),
             "--location", *parts("LOCATION INFO.xlsx"), "--style", *parts("STYLE INFO.xlsx"),
-            "--class-index", f("Class Group Index.xlsx"), "--store-index", f("Store Index.xlsx"),
             "--season", cfg["season"], "--week", cfg["week"], "--out", str(SITE / "index.html"),
             "--style-out", str(SITE / "styles.bin")]  # style data loads when a style tab opens
+    # index files: optional (the refresh-data plugin fills in the live build's copy when there's no upload)
+    if have("Class Group Index.xlsx"):
+        args += ["--class-index", f("Class Group Index.xlsx")]
+    if have("Store Index.xlsx"):
+        args += ["--store-index", f("Store Index.xlsx")]
     if have("MFP Upload.xlsx"):
         args += ["--mfp", *parts("MFP Upload.xlsx"), "--mfp-bridge-out", str(OUT_BLOBS / "mfp_bridge_out.xlsx")]
         if have("Index MFP.xlsx"):

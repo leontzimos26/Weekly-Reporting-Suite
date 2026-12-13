@@ -10,7 +10,7 @@ import sys
 import pandas as pd
 
 PLAN_STYLE = ["Class Group ID", "Brand", "Supplier", "Clearance Cycle", "Style Colour", "Style Colour description", "Product Type",
-              "Primary Colour", "Supplier Colour", "Replen-Quintile", "Replenishment Ind", "Avg Sales Un L4Wks", "Online Sales Un",
+              "Primary Colour", "Supplier Colour", "Replen-Quintile", "Replenishment Ind", "# Weeks Ranged", "Avg Sales Un L4Wks", "Online Sales Un",
               "Sales Un", "Sales Un Comp LY", "Sales Un HTD", "Sales Un HTD LY", "2nd GP $", "2nd GP $ HTD", "MD $", "MD $ HTD",
               "Online Sales $", "Online Sales $ HTD", "Sales $", "Sales $ Comp LY", "Sales $ HTD", "Sales $ HTD LY", "SOH Un",
               "SOH Un Comp LY", "SOH WAC $", "SOH $", "Aged >6Mth SOH WAC $"]
@@ -42,12 +42,24 @@ def main(fx, out):
                               "Supplier Colour ID": "Supplier Colour", "Replen-Quintile ID": "Replen-Quintile",
                               "Replenishment Ind ID": "Replenishment Ind"})
     sty["Style Colour"] = sty["Style Colour"].map(sc)
-    extra = [x for x in ("SIT Un", "SOO Un", "# of wks ranged") if x in sty.columns]  # optional columns the build reads
-    w(sty[PLAN_STYLE + extra], "STYLE INFO.xlsx")
+    sty = sty.rename(columns={"# of wks ranged": "# Weeks Ranged"})
+    if "# Weeks Ranged" not in sty.columns:
+        sty["# Weeks Ranged"] = None
+    extra = [x for x in ("SIT Un", "SOO Un") if x in sty.columns]  # optional columns the build reads
+    sty = sty[PLAN_STYLE + extra]
+    # SKU joins to Style Colour: every third row is keyed on SKU instead (as Cosmetics and Hardgoods rows are)
+    sku = sty.index % 3 == 2
+    sty.insert(sty.columns.get_loc("Style Colour description") + 1, "SKU", sty["Style Colour"].where(sku))
+    sty.insert(sty.columns.get_loc("SKU") + 1, "SKU description", sty["Style Colour description"].where(sku))
+    sty.loc[sku, ["Style Colour", "Style Colour description"]] = None
+    w(sty, "STYLE INFO.xlsx")
 
     asr = pd.read_excel(f"{fx}/ASR OOS.xlsx")
     asr = asr.drop(columns=[c for c in asr.columns if str(c).startswith("Unnamed")]).rename(columns={"Style": "Style Colour"})
     asr["Style Colour"] = asr["Style Colour"].map(sc)
+    sku = asr.index % 3 == 2  # SKU joins to Style Colour here too
+    asr.insert(1, "SKU", asr["Style Colour"].where(sku))
+    asr.loc[sku, "Style Colour"] = None
     w(asr, "ASR OOS.xlsx")
 
     w(pd.read_excel(f"{fx}/MYER OOS LOCATION.xlsx")[OOS], "MYER OOS LOCATION.xlsx")

@@ -21,6 +21,18 @@ class StyleExtractTest(unittest.TestCase):
                 self.assertEqual(styles[["cg", "Style", "pt", "Primary Colour", "Supplier Colour"]].iloc[0].tolist(),
                                  [1000, 100000000, "Dress", "Blue", "Navy"])
 
+    def test_cube_export_with_headed_description_columns_reads_by_position(self):
+        # the style colour cube export heads every column on row 3 (Class Group DESC, Supplier DESC, Style Colour ID, ...)
+        headers = ["Class Group ID", "Class Group DESC", "Brand ID", "Supplier ID", "Supplier DESC", "Clearance Cycle Label ID",
+                   "Style Colour ID", "Style Colour DESC", "Product Type ID", "Primary Colour ID", "Supplier Colour ID"]
+        row = [1000, "Class Group", "Brand A", 4500000, "Supplier A", "No Clearance Cycle Label", "593670610", "Style", "Dress", "Blue", "Navy"]
+        workbook = io.BytesIO()
+        extract_frame(headers, [row]).to_excel(workbook, engine="openpyxl", index=False, header=False)
+        workbook.seek(0)
+        styles = read_style_extract(workbook)
+        self.assertEqual(styles.attrs["key_label"], "Style colour")
+        self.assertEqual(styles[["cg", "Brand", "Supplier", "Style", "Style DESC", "pt"]].iloc[0].tolist(),
+                         [1000, "Brand A", "Supplier A", 593670610, "Style", "Dress"])
 
 class PlanLayoutTest(unittest.TestCase):
     def test_reads_the_bigquery_view_style_layout_by_name(self):

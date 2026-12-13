@@ -128,7 +128,7 @@ def style_codes(series):
 STYLE_NAMED = [("cg", ("Class Group ID", "Class Group")), ("Brand", ("Brand", "Brand ID", "Brand DESC")),
                ("Supplier", ("Supplier", "Supplier DESC", "Supplier Name")),
                ("Clearance Cycle", ("Clearance Cycle", "Clearance Cycle Label", "Clearance Cycle Label ID")),
-               ("Style", ("Style Colour", "Style Color", "Style")),
+               ("Style", ("Style Colour", "Style Color", "Style", "Style Colour ID", "Style Color ID", "Style ID")),
                ("Style DESC", ("Style Colour description", "Style Colour DESC", "Style Color description", "Style description", "Style DESC"))]
 
 
@@ -145,7 +145,8 @@ def read_style_extract(path):
     cols = [str(c).strip() for c in sty.columns]
     sty.columns = cols
     unnamed = lambda c: str(c).startswith("Unnamed")
-    if len(cols) > 7 and unnamed(cols[1]):  # cube export: positional, descriptions in the unheaded columns
+    # cube export (headings on row 3, whether its description columns have headings or not): positional, as before
+    if len(cols) > 7 and (hr >= 2 or unnamed(cols[1])):
         key_label = style_key_label(cols[6])
         sty.columns = ["cg", "CG DESC", "Brand", "Supplier ID", "Supplier", "Clearance Cycle",
                        "Style", "Style DESC"] + cols[8:]

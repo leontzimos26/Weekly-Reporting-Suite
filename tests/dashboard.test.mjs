@@ -1750,3 +1750,28 @@ test("Data refresh templates match the build's checks: every template passes wit
   assert.deepEqual(errs, []);
   await p.close();
 });
+
+test("campaigns: Consumer Spend Days out lists them as dates; the marketing calendar picks one or more", async () => {
+  await tab(page, "consumer-spend"); await page.waitForTimeout(400);
+  await page.click('[data-csv="days"]'); await page.waitForTimeout(500);
+  const camp = (await page.$$eval("#csDoP option", o => o.map(x => x.value))).find(v => v.startsWith("camp:"));
+  assert.ok(camp, "campaigns in the Days out date list");
+  await page.selectOption("#csDoP", camp); await page.waitForTimeout(500);
+  assert.match(await page.$eval("#main .toolbar h2", h => h.textContent), /Days out to .+ · /);
+  await page.click('[data-csv="week"]'); await page.waitForTimeout(400);
+  assert.ok(await page.$("#csCamp"), "the week view keeps its campaign picker");
+  await tab(page, "marketing-calendar"); await page.waitForTimeout(600);
+  const named = () => page.$$eval(".mkbar b", b => [...new Set(b.map(x => x.textContent.trim()))].sort());
+  const all = await named();
+  assert.ok(all.length >= 2, `campaigns on the calendar: ${all}`);
+  await page.click(".mkcamp .ddb"); await page.click('[data-mkca="none"]'); await page.waitForTimeout(300);
+  assert.deepEqual(await named(), [], "Clear leaves no campaign bars");
+  assert.equal(await page.$eval(".mkcm", m => m.hidden), false, "the menu stays open while picking");
+  const boxes = await page.$$eval("[data-mkc]", b => b.map(x => x.parentElement.textContent.trim()));
+  await page.check(`[data-mkc] >> nth=0`); await page.waitForTimeout(300);
+  assert.deepEqual(await named(), [boxes[0]]);
+  assert.match(await page.$eval(".mkcamp .ddb", b => b.textContent), new RegExp(boxes[0]));
+  await page.click('[data-mkca="all"]'); await page.waitForTimeout(300);
+  assert.deepEqual(await named(), all);
+  await page.keyboard.press("Escape");
+});

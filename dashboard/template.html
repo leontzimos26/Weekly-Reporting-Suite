@@ -132,6 +132,14 @@ nav.tabs a:focus-visible, button:focus-visible, input:focus-visible, select:focu
 .mast .band .mast-top { padding-block: 12px }
 body::before { background: #000 }
 @media print { .mast .band { background: none; color: #000 } .mast .band h1 { color: #000 } .mast .band .period { background: none; border: 1px solid #000 } .mast .band .logo-d { display: block !important } .mast .band .logo-l { display: none !important } }
+/* marketing calendar campaign menu */
+.mkcm { min-width: 260px; max-height: 60vh; overflow: auto }
+.mkcm label { display: flex; gap: 8px; align-items: center; padding: 5px 8px; font-size: 13px; cursor: pointer; border-radius: 5px }
+.mkcm label:hover { background: var(--surface-2) }
+.mkcm .acts { display: flex; gap: 14px; padding: 4px 8px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px }
+.mkcm .acts button { font: inherit; font-size: 12.5px; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer }
+.mkcamp .ddb.on { border-color: var(--accent); background: var(--accent-soft) }
+.mkcamp .ddb b { font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom }
 /* Page menus (tabs grouped by topic) and the toolbar's Export / View menus share one dropdown. */
 .dd { position: relative; display: inline-flex }
 .ddm { position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; min-width: 190px; display: grid; gap: 2px; padding: 6px;
@@ -1917,7 +1925,8 @@ function renderCsDays(page, st, main) {
   if (csDoOpen.key !== key || !csDoOpen.open) csDoOpen.open = new Set(rows.map(g => g.key)), csDoOpen.key = key;
   const open = csDoOpen.open, allOpen = rows.every(g => open.has(g.key));
   const dirWord = csDoDir === "out" ? "out to" : "forward from", pre = CS_DO_PRE.find(x => x[0] === csDoP);
-  const tName = (pre ? pre[1].replace(/ \(.*\)$/, "") + " · " : "") + csLong(csDoT);
+  const doCamp = csDoP.startsWith("camp:") && PR ? PR.camps[+csDoP.slice(5)].trim() : "";
+  const tName = (pre ? pre[1].replace(/ \(.*\)$/, "") + " · " : doCamp ? doCamp + " · " : "") + csLong(csDoT);
   const lyHow = csDoLy === "wk" ? "same retail week and weekday LY" : pre && pre[3] ? `${pre[1].replace(/ \(.*\)$/, "")} LY` : "same date LY";
   const nd = all.length, tl = tyN === nd ? `${csDoN} week${csDoN === 1 ? "" : "s"} ${dirWord} ${csLong(csDoT)} · ${nd} days` : tyN ? `LFL to date · ${tyN} of ${nd} days` : `${csDoN} week${csDoN === 1 ? "" : "s"} ${dirWord} ${csLong(csDoT)} · still to come`;
   // when TY is part way through (or not started): LY for the whole window, and LY still to come
@@ -1956,7 +1965,9 @@ function renderCsDays(page, st, main) {
     xArea("Days", { ...L, rows: L.rows.slice(0, nd_), kinds: L.kinds.slice(0, nd_) });
     xArea(`Merchandise · ${mTl}`, { cols, first: mFirst, rows: mRows.map(r => ["  ".repeat(r.depth) + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]),
       total: [mFirst + " total", ...cols.map(c => c.f(mTotal))], kinds: mRows.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") }); }
-  const preSel = `<label class="note" for="csDoP">Date</label><select id="csDoP" aria-label="Pick a date"><option value=""${pre ? "" : " selected"}>Pick a date…</option>${CS_DO_PRE.map(([k, l]) => `<option value="${k}"${k === csDoP ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`
+  const dCamps = csCampaigns();
+  const preSel = `<label class="note" for="csDoP">Date</label><select id="csDoP" aria-label="Pick a date or campaign"><option value=""${pre || csDoP.startsWith("camp:") ? "" : " selected"}>Pick a date…</option><optgroup label="Dates">${CS_DO_PRE.map(([k, l]) => `<option value="${k}"${k === csDoP ? " selected" : ""}>${esc(l)}</option>`).join("")}</optgroup>`
+    + (dCamps.length ? `<optgroup label="Campaigns (first day TY)">${dCamps.map(ci => `<option value="camp:${ci}"${"camp:" + ci === csDoP ? " selected" : ""}>${esc(PR.camps[ci].trim())}</option>`).join("")}</optgroup>` : "") + `</select>`
     + `<input type="date" id="csDoT" aria-label="Date to count from" value="${csIso(csDoT)}">`;
   const nSel = `<select id="csDoN" aria-label="Weeks">${[1, 2, 3, 4, 5, 6, 8, 10, 12].map(n => `<option value="${n}"${n === csDoN ? " selected" : ""}>${n} week${n === 1 ? "" : "s"}</option>`).join("")}</select>`;
   const lySeg = mfSeg("csdoly", csDoLy, [["date", pre && pre[3] ? "Same event LY" : "Same date LY"], ["wk", "Same retail week LY"]], "LY match");
@@ -1981,7 +1992,8 @@ function renderCsDays(page, st, main) {
   $$("[data-csdod]").forEach(b => b.onclick = () => { csDoDir = b.dataset.csdod; csDoSlot = "all"; renderPage(); });
   $$("[data-csdoly]").forEach(b => b.onclick = () => { csDoLy = b.dataset.csdoly; renderPage(); });
   $$("[data-cslv]").forEach(b => b.onclick = () => { const k = b.dataset.cslv; csLv.has(k) ? csLv.delete(k) : csLv.add(k); renderPage(); });
-  $("#csDoP").onchange = e => { const k = e.target.value; if (!k) return; csDoP = k; csDoT = csDoPreset(k); renderPage(); };
+  $("#csDoP").onchange = e => { const k = e.target.value; if (!k) return; csDoP = k;
+    csDoT = k.startsWith("camp:") ? (csCampDays(+k.slice(5), 1)[0] ?? csDoT) : csDoPreset(k); renderPage(); };
   $("#csDoT").onchange = e => { const d = csFromIso(e.target.value); if (d === null) return; csDoT = d; const p = CS_DO_PRE.find(x => x[0] === csDoP); if (!p || p[2](csYear(d)) !== d) csDoP = ""; renderPage(); };
   $("#csDoN").onchange = e => { csDoN = +e.target.value; csDoSlot = "all"; renderPage(); };
   $("#csDoSlot").onchange = e => { csDoSlot = e.target.value; renderPage(); };
@@ -1995,6 +2007,7 @@ function renderCsDays(page, st, main) {
 // the campaign, its offer count and its headline offer, and opens the full offer list.
 let mkTotal = false; // Total company: every TPC in view (and cross company) in one column
 let mkSeason = 1, mkTpc = null, mkBus = null, mkAlways = false, mkCsOpen = false, mkHalf = null;
+let mkCamps = null, mkCampOpen = false; // campaigns picked (Set of campaign indexes), null = every campaign; menu left open while ticking
 // The calendar shows one half of the financial year (Summer: late July to January, Winter: February to July), this
 // financial year (TY) against the same half last financial year (LY). A TY season not in the promo file yet starts
 // where its dates say (Winter = Summer + 26 weeks, else LY + 52 weeks), so LY still lines up beside it.
@@ -2039,6 +2052,7 @@ function mkBars(season, colOf) {
   for (let i = 0; i < R.s.length; i++) {
     if (R.sx[i] !== season || !scope.has(R.tpc[i])) continue;
     if (!mkAlways && MK_ALWAYS.test(PR.camps[R.camp[i]].trim())) continue;
+    if (mkCamps && !mkCamps.has(R.camp[i])) continue;
     const col = colOf(i); if (col === null) continue;
     const ev = R.ev ? R.ev[i] : -1, k = col + "\u0001" + R.camp[i] + "\u0001" + ev; let o = by.get(k); if (!o) by.set(k, o = { col, camp: R.camp[i], ev, rows: [] });
     o.rows.push(i);
@@ -2074,6 +2088,20 @@ function mkLanes(bars) { // greedy interval packing per column; returns lanes us
     L[k] = x.b; x.lane = k;
   }
   return lanes;
+}
+// the campaigns live in the shown seasons (under the TPC filter), as a menu of tick boxes
+function mkCampMenu(seasons) {
+  const R = PR.rows, scope = prScope(), first = new Map();
+  for (let i = 0; i < R.s.length; i++) if (seasons.includes(R.sx[i]) && scope.has(R.tpc[i]) && (mkAlways || !MK_ALWAYS.test(PR.camps[R.camp[i]].trim())))
+    first.set(R.camp[i], Math.min(first.get(R.camp[i]) ?? Infinity, R.a[i]));
+  const camps = [...first.keys()].sort((a, b) => COLLATE.compare(PR.camps[a].trim(), PR.camps[b].trim()));
+  if (mkCamps) for (const c of [...mkCamps]) if (c >= 0 && !first.has(c)) mkCamps.delete(c);
+  if (mkCamps && !mkCamps.size) mkCamps = null;
+  const picked = mkCamps ? [...mkCamps].filter(c => c >= 0) : [];
+  const lbl = !mkCamps ? "All" : !picked.length ? "None" : picked.length === 1 ? PR.camps[picked[0]].trim() : `${picked.length} selected`;
+  return `<div class="dd mkcamp"><button class="btn ddb${mkCamps ? " on" : ""}" aria-haspopup="true" aria-expanded="${mkCampOpen}">Campaign: <b>${esc(lbl)}</b><span class="car"></span></button>
+    <div class="ddm mkcm"${mkCampOpen ? "" : " hidden"}><div class="acts"><button type="button" data-mkca="all">Select all</button><button type="button" data-mkca="none">Clear</button></div>
+    ${camps.map(c => `<label><input type="checkbox" data-mkc="${c}"${!mkCamps || mkCamps.has(c) ? " checked" : ""}> ${esc(PR.camps[c].trim())}</label>`).join("") || `<span class="note">No campaigns in this season</span>`}</div></div>`;
 }
 function renderMk(page, st, main) {
   if (!PR) { main.innerHTML = `<div class="empty">The promotional data isn't in this build.</div>`; return; }
@@ -2169,7 +2197,7 @@ function renderMk(page, st, main) {
       ${mfSeg("mkv", mkTotal ? "total" : "tpc", [["tpc", "By TPC"], ["total", "Total company"]], "View")}
       <span class="seg" role="group" aria-label="Season">${halves.map(h => `<button data-mkh="${h}" aria-pressed="${h === mkHalf}" title="${esc(h)}: this financial year vs last">${h}</button>`).join("")}</span>
       <span class="seg" role="group" aria-label="Year">${segs.map(([v, l]) => `<button data-mks="${v}" aria-pressed="${mkSeason === v}">${esc(l)}</button>`).join("")}</span>
-      <label class="note"><input type="checkbox" id="mkAlways"${mkAlways ? " checked" : ""}> Season-long programmes</label>
+      ${mkCampMenu(S.map(sIx))}<label class="note"><input type="checkbox" id="mkAlways"${mkAlways ? " checked" : ""}> Season-long programmes</label>
       <span class="spacer"></span>${key}${exportBtns(true)}</div>
     <div class="tscroll mkscroll" id="mkScroll"><div class="mkgrid" style="width:${GW + blocks.reduce((t, b) => t + b.w, 0)}px">
       <div class="mkhead"><div class="mkh mkg" style="width:${GW}px">Week / day</div>${head}</div>
@@ -2185,6 +2213,12 @@ function renderMk(page, st, main) {
   const bb = $("#mkBusBack"); if (bb) bb.onclick = () => { mkBus = null; renderPage(); };
   $$("[data-mkbus]").forEach(b => b.onclick = () => { mkBus = b.dataset.mkbus; renderPage(); });
   $("#mkAlways").onchange = e => { mkAlways = e.target.checked; renderPage(); };
+  { // campaigns: ticking redraws the calendar and keeps the menu open; a click elsewhere closes it
+    const all = () => $$("[data-mkc]").map(b => +b.dataset.mkc), redraw = () => { mkCampOpen = true; renderPage(); };
+    $$("[data-mkc]").forEach(b => b.onchange = () => { const on = all().filter(c => $(`[data-mkc="${c}"]`).checked); mkCamps = on.length === all().length ? null : new Set(on); if (mkCamps && !mkCamps.size) mkCamps = new Set([-1]); redraw(); });
+    $$("[data-mkca]").forEach(b => b.onclick = () => { mkCamps = b.dataset.mkca === "all" ? null : new Set([-1]); redraw(); });
+    const mb = $(".mkcamp .ddb"); if (mb) mb.addEventListener("click", () => { mkCampOpen = !mkCampOpen; });
+    mkCampOpen = false; }
   $$("[data-mkcsx]").forEach(b => b.onclick = () => { mkCsOpen = !mkCsOpen; renderPage(); });
   $$("[data-mk]").forEach(b => {
     const x = bars[+b.dataset.mk];

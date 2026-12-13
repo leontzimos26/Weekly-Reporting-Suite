@@ -69,6 +69,15 @@ compresses tighter than JSON and loses nothing.
 The source data and the built HTML are git-ignored because they hold trading data
 and this repository is public.
 
+### Picking TPCs when it opens
+
+Each time the dashboard opens (after the password) it asks which TPCs to view. Tick any mix, a whole GM Department,
+or Select all; the last choice is ticked to start with. Only the location rows of the TPCs ticked are kept in the
+page, and the class group levels outside them drop out of every page, filter list and export (the export's filter
+line names the TPCs loaded). The TPCs button at the top changes the choice without reloading. A link can skip the
+question: `?tpc=all`, or TPC codes such as `?tpc=B20,B30`. The file still downloads whole: the choice saves the
+work in the browser, not the download.
+
 ### Pages
 
 | Page | Rows by |

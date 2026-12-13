@@ -656,6 +656,32 @@ test("Marketing calendar: campaign bars by TPC, drill to businesses, offer detai
   assert.deepEqual(errors, []);
 });
 
+test("Marketing calendar Total company: every TPC in one column, same offers, TPC filter applies", async () => {
+  await page.click('#tabs a[href="#marketing-calendar"]'); await page.waitForTimeout(500);
+  const offers = () => page.$$eval(".mkbar[data-mk] .mkn", b => b.reduce((t, x) => t + parseInt(x.textContent), 0));
+  const heads = () => page.$$eval(".mkhead .mkh:not(.mkg):not(.mkcsh)", h => h.map(x => x.textContent.replace(/›/, "").trim()).filter(Boolean));
+  const byTpc = await offers(), nBars = await page.$$eval(".mkbar[data-mk]", b => b.length);
+  assert.ok((await heads()).length > 2 && byTpc > 0);
+  await page.click('[data-mkv="total"]'); await page.waitForTimeout(400);
+  assert.ok((await heads()).every(h => h.startsWith("Total company")), (await heads()).join("|"));
+  assert.match(await page.$eval("#main h2", h => h.textContent), /· Total company/);
+  assert.equal(await offers(), byTpc, "the same offers, combined");
+  assert.ok(await page.$$eval(".mkbar[data-mk]", b => b.length) <= nBars, "events shared by TPCs join into one bar");
+  assert.equal(await page.$$eval("[data-mktpc]", b => b.length), 0, "no TPC drill-down on the combined column");
+  // a bar's offers list which TPC each is from
+  await page.click(".mkbar[data-mk]"); await page.waitForSelector(".modal");
+  assert.ok((await page.$$eval(".modal thead th", t => t.map(x => x.textContent))).includes("TPC"));
+  await page.click("#mkClose");
+  // the TPC filter narrows the total
+  await page.click('.fbtn[data-f="tpc"]'); await page.waitForSelector("#popList li");
+  await page.hover("#popList li:nth-child(1)"); await page.click("#popList li:nth-child(1) .only"); await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+  const one = await offers(); assert.ok(one > 0 && one < byTpc, `${one} vs ${byTpc}`);
+  await page.click('.fbtn[data-f="tpc"]'); await page.waitForSelector("#popAll"); await page.click("#popAll"); await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+  await page.click('[data-mkv="tpc"]'); await page.waitForTimeout(400);
+  assert.equal(await offers(), byTpc); assert.ok((await heads()).length > 2);
+  assert.deepEqual(errors, []);
+});
+
 test("Marketing calendar: depth key, consumer spend by day opening to B&M and online, no class group filter on this tab only", async () => {
   await page.click('#tabs a[href="#marketing-calendar"]'); await page.waitForTimeout(500);
   // six event colours and three depth tones in the key; every bar has a colour family, and a badge when it has a % off

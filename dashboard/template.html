@@ -1864,6 +1864,7 @@ function renderCsDays(page, st, main) {
 // TPCs across, and one bar per campaign spanning the days its offers run in that TPC. Picking a TPC drills to its
 // businesses (the promo sheet's level below TPC). Bars are shaded by the deepest % off among their offers; each carries
 // the campaign, its offer count and its headline offer, and opens the full offer list.
+let mkTotal = false; // Total company: every TPC in view (and cross company) in one column
 let mkSeason = 1, mkTpc = null, mkBus = null, mkAlways = false, mkCsOpen = false, mkHalf = null;
 // The calendar shows one half of the financial year (Summer: late July to January, Winter: February to July), this
 // financial year (TY) against the same half last financial year (LY). A TY season not in the promo file yet starts
@@ -1957,11 +1958,15 @@ function renderMk(page, st, main) {
   const d0 = sS0(base), d1 = d0 + 26 * 7 - 1, nd = d1 - d0 + 1;
   const shiftOf = s => d0 - sS0(s); // add to a season's day to place it on the shown calendar
   const codes = new Set(R.tpc), scope = new Set([...prScope()].filter(c => codes.has(c))), tpcs = [...scope].filter(c => c !== "XC").sort();
-  if (mkTpc && !scope.has(mkTpc)) mkTpc = null;
+  if (mkTotal || (mkTpc && !scope.has(mkTpc))) mkTpc = null;
   if (!mkTpc) mkBus = null;
   // columns: TPCs (cross-company offers in their own column), or one TPC's businesses; each split TY | LY when both
   let cols, colOf;
-  if (!mkTpc) {
+  if (mkTotal) {
+    // one column: the same campaign event across TPCs is one bar, from its first to its last day in any of them
+    cols = [{ id: "ALL", label: "Total company" }];
+    colOf = () => "ALL";
+  } else if (!mkTpc) {
     cols = [...tpcs, ...(scope.has("XC") ? ["XC"] : [])].map(c => ({ id: c, label: c === "XC" ? "Cross company" : prTpcName(c) }));
     colOf = i => R.tpc[i];
   } else {
@@ -2009,7 +2014,7 @@ function renderMk(page, st, main) {
     const us = cols.map(c => ({ c, id: c.id + "|" + s }));
     const csx = CSs[j];
     return {
-      head: (csx ? csx.head : "") + us.map(({ c, id }, i) => `<div class="mkh${s ? "" : " ly"}${!s && i === 0 && !csx ? " blk" : ""}" style="width:${wSub(id)}px">${c.id === "XC" || (mkTpc && (mkBus !== null || /^entire tpc/i.test(c.label))) ? `<span>${esc(c.label)}</span>` : mkTpc ? `<button class="lnk" data-mkbus="${esc(c.id)}" title="Show only ${esc(c.label)}'s offers">${esc(c.label)} ›</button>` : `<button class="lnk" data-mktpc="${esc(c.id)}" title="Show ${esc(c.label)} by business">${esc(c.label)} ›</button>`}${both ? `<div class="mksub"><span>${esc(sCode(s))} (${s ? "TY" : "LY"})</span></div>` : ""}</div>`).join(""),
+      head: (csx ? csx.head : "") + us.map(({ c, id }, i) => `<div class="mkh${s ? "" : " ly"}${!s && i === 0 && !csx ? " blk" : ""}" style="width:${wSub(id)}px">${c.id === "XC" || c.id === "ALL" || (mkTpc && (mkBus !== null || /^entire tpc/i.test(c.label))) ? `<span>${esc(c.label)}</span>` : mkTpc ? `<button class="lnk" data-mkbus="${esc(c.id)}" title="Show only ${esc(c.label)}'s offers">${esc(c.label)} ›</button>` : `<button class="lnk" data-mktpc="${esc(c.id)}" title="Show ${esc(c.label)} by business">${esc(c.label)} ›</button>`}${both ? `<div class="mksub"><span>${esc(sCode(s))} (${s ? "TY" : "LY"})</span></div>` : ""}</div>`).join(""),
       body: (csx ? csx.body : "") + us.map(({ id }, i) => `<div class="mkc${s ? "" : " ly"}${!s && i === 0 && !csx ? " blk" : ""}" style="width:${wSub(id)}px">${bars.filter(x => x.col === id).map(barHtml).join("")}</div>`).join(""),
       w: (csx ? csx.w : 0) + us.reduce((t, u) => t + wSub(u.id), 0),
     };
@@ -2030,8 +2035,9 @@ function renderMk(page, st, main) {
   const title = mkSeason === 2 ? `${P.ty.code} vs ${P.ly.code}` : sCode(mkSeason);
   const tyNone = P.ty.ix < 0 && S.includes(1);
   main.innerHTML = `<section class="card">
-    <div class="toolbar"><h2>Marketing calendar · ${esc(title)}${mkTpc ? ` · ${esc(prTpcName(mkTpc))}` : ""}${mkBus !== null ? ` · ${esc(PR.bus[+mkBus])}` : ""}</h2>
+    <div class="toolbar"><h2>Marketing calendar · ${esc(title)}${mkTotal ? " · Total company" : ""}${mkTpc ? ` · ${esc(prTpcName(mkTpc))}` : ""}${mkBus !== null ? ` · ${esc(PR.bus[+mkBus])}` : ""}</h2>
       ${mkTpc ? `<button class="btn" id="mkBack">‹ All TPCs</button>` : ""}${mkBus !== null ? `<button class="btn" id="mkBusBack">‹ All businesses</button>` : ""}
+      ${mfSeg("mkv", mkTotal ? "total" : "tpc", [["tpc", "By TPC"], ["total", "Total company"]], "View")}
       <span class="seg" role="group" aria-label="Season">${halves.map(h => `<button data-mkh="${h}" aria-pressed="${h === mkHalf}" title="${esc(h)}: this financial year vs last">${h}</button>`).join("")}</span>
       <span class="seg" role="group" aria-label="Year">${segs.map(([v, l]) => `<button data-mks="${v}" aria-pressed="${mkSeason === v}">${esc(l)}</button>`).join("")}</span>
       <label class="note"><input type="checkbox" id="mkAlways"${mkAlways ? " checked" : ""}> Season-long programmes</label>
@@ -2040,9 +2046,10 @@ function renderMk(page, st, main) {
       <div class="mkhead"><div class="mkh mkg" style="width:${GW}px">Week / day</div>${head}</div>
       <div class="mkbody" style="height:${nd * MK_RH}px"><div class="mkgut" style="width:${GW}px">${gut}</div>${lines}<div class="mkcols">${colHtml}</div></div>
     </div></div>
-    <p class="note" style="padding:8px 12px 12px">Each bar is one event (from the event description) in that ${mkTpc ? "business" : "TPC"}, headed by its overall campaign, running from the first to the last day any of its offers run (offers on back-to-back days join up). Colour is the event type and its tone the deepest % off among its offers (light under 30%, mid 30–49%, deep 50%+); badges give the offer count, M-One where any offer reads MYER one, and the range of % off across its offers;  the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(P.ty.code)} comes first, then ${esc(P.ly.code)} on the same retail week and weekday (Wk 13 Monday level with Wk 13 Monday LY), in hatched, dashed bars; its own dates show on hover.` : ""}${tyNone ? ` The promo file has no ${esc(P.ty.code)} offers yet; its weeks are laid out from the season dates.` : ""} Pick Summer or Winter to see that half of this financial year${P.ly ? ` against the same half last financial year (${esc(P.ly.code)})` : ""}; it opens on the season today falls in. ${nowK >= 0 && nowK < nd ? "The red line is today; the teal line is the day the data runs to. " : ""}${mkTpc ? (mkBus !== null ? "Only this business's offers are shown, beside the TPC-wide offers that cover it; consumer spend stays at TPC level. " : "Pick a business to see only its offers. ") : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}TPCs in the Class Group Index, apparel concessions and cross company; the GM Department and TPC filters apply.${CSs.some(Boolean) ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday${both ? `; ${esc(P.ly.code)}'s own spend leads the ${esc(P.ly.code)} columns` : ""}. Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend (one button opens both seasons).` : ""}</p>
+    <p class="note" style="padding:8px 12px 12px">${mkTotal ? `Total company combines every TPC in view${scope.has("XC") ? " and cross company offers" : ""} in one column: an event run by several TPCs is one bar, from its first to its last day in any of them, with every TPC's offers in it. ` : ""}Each bar is one event (from the event description) in that ${mkTotal ? "column" : mkTpc ? "business" : "TPC"}, headed by its overall campaign, running from the first to the last day any of its offers run (offers on back-to-back days join up). Colour is the event type and its tone the deepest % off among its offers (light under 30%, mid 30–49%, deep 50%+); badges give the offer count, M-One where any offer reads MYER one, and the range of % off across its offers;  the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(P.ty.code)} comes first, then ${esc(P.ly.code)} on the same retail week and weekday (Wk 13 Monday level with Wk 13 Monday LY), in hatched, dashed bars; its own dates show on hover.` : ""}${tyNone ? ` The promo file has no ${esc(P.ty.code)} offers yet; its weeks are laid out from the season dates.` : ""} Pick Summer or Winter to see that half of this financial year${P.ly ? ` against the same half last financial year (${esc(P.ly.code)})` : ""}; it opens on the season today falls in. ${nowK >= 0 && nowK < nd ? "The red line is today; the teal line is the day the data runs to. " : ""}${mkTotal ? "Switch to By TPC to see each TPC in its own column. " : mkTpc ? (mkBus !== null ? "Only this business's offers are shown, beside the TPC-wide offers that cover it; consumer spend stays at TPC level. " : "Pick a business to see only its offers. ") : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}TPCs in the Class Group Index, apparel concessions and cross company; the GM Department and TPC filters apply.${CSs.some(Boolean) ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday${both ? `; ${esc(P.ly.code)}'s own spend leads the ${esc(P.ly.code)} columns` : ""}. Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend (one button opens both seasons).` : ""}</p>
   </section>`;
   $$("[data-mks]").forEach(b => b.onclick = () => { mkSeason = +b.dataset.mks; renderPage(); });
+  $$("[data-mkv]").forEach(b => b.onclick = () => { const t = b.dataset.mkv === "total"; if (t === mkTotal) return; mkTotal = t; renderPage(); });
   $$("[data-mkh]").forEach(b => b.onclick = () => { if (mkHalf === b.dataset.mkh) return; mkHalf = b.dataset.mkh; renderPage(); });
   $$("[data-mktpc]").forEach(b => b.onclick = () => { mkTpc = b.dataset.mktpc; renderPage(); });
   const bk = $("#mkBack"); if (bk) bk.onclick = () => { mkTpc = null; mkBus = null; renderPage(); };
@@ -2122,11 +2129,11 @@ function mkTipMove(e) {
 function mkTipHide() { if (mkTipEl) mkTipEl.hidden = true; }
 function mkOpen(x, colLabel) {
   const R = PR.rows, host = document.createElement("div"); host.className = "modal";
-  const rows = mkOrder(x.rows);
+  const rows = mkOrder(x.rows), tot = x.col.startsWith("ALL|"); // Total company: which TPC each offer is from
   host.innerHTML = `<div class="mbox" role="dialog" aria-modal="true" aria-label="Campaign offers">
     <div class="mhead"><h2>${esc(x.label)} · ${esc(colLabel(x.col))}${x.s ? "" : ` · ${esc(x.code)}`}</h2><span class="note">${prDate(x.a)} – ${prDate(x.b)} · ${x.b - x.a + 1} days · ${rows.length} offer${rows.length === 1 ? "" : "s"}${x.dep ? ` · ${mkPct(x)} off` : ""}</span><span class="spacer"></span><button class="btn" id="mkClose">Close</button></div>
-    <div class="tscroll" style="max-height:70vh"><table class="t sm asr mkoff"><thead><tr class="c"><th class="first">Offer</th><th style="text-align:left">Business</th><th>Start</th><th>End</th><th>Days</th><th>% off</th><th style="text-align:left">Where</th><th style="text-align:left">Status</th></tr></thead><tbody>
-    ${rows.map(i => `<tr><td class="first" title="${esc(R.name[i])}">${esc(R.name[i])}</td><td class="txt">${esc(PR.bus[R.bus[i]])}</td><td>${prDate(R.a[i])}</td><td>${prDate(R.b[i])}</td><td>${R.b[i] - R.a[i] + 1}</td><td>${R.dep[i] > 0 ? R.dep[i] + "%" : "–"}</td><td class="txt">${esc(PR.avails[R.av[i]])}${R.on[i] ? " + online" : ""}</td><td class="txt">${esc(PR.stats[R.st[i]])}</td></tr>`).join("")}
+    <div class="tscroll" style="max-height:70vh"><table class="t sm asr mkoff"><thead><tr class="c"><th class="first">Offer</th>${tot ? `<th style="text-align:left">TPC</th>` : ""}<th style="text-align:left">Business</th><th>Start</th><th>End</th><th>Days</th><th>% off</th><th style="text-align:left">Where</th><th style="text-align:left">Status</th></tr></thead><tbody>
+    ${rows.map(i => `<tr><td class="first" title="${esc(R.name[i])}">${esc(R.name[i])}</td>${tot ? `<td class="txt">${esc(prTpcName(R.tpc[i]))}</td>` : ""}<td class="txt">${esc(PR.bus[R.bus[i]])}</td><td>${prDate(R.a[i])}</td><td>${prDate(R.b[i])}</td><td>${R.b[i] - R.a[i] + 1}</td><td>${R.dep[i] > 0 ? R.dep[i] + "%" : "–"}</td><td class="txt">${esc(PR.avails[R.av[i]])}${R.on[i] ? " + online" : ""}</td><td class="txt">${esc(PR.stats[R.st[i]])}</td></tr>`).join("")}
     </tbody></table></div></div>`;
   document.body.appendChild(host);
   const close = () => host.remove();

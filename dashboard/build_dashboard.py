@@ -178,6 +178,21 @@ def read_style_extract(path):
                                for name, target in classifications.items()})
 
 
+def cycle_colour(label):
+    """Full price or the clearance colour of a location row's cycle. Clearance Cycle (the location upload's column from
+    now on): "No Clearance Cycle" (or "No Clearance Cycle Label", or blank) is full price; every other cycle is
+    clearance, named by its colour ("Orange", or the part after the dash of "NCV OCT 2026-Orange"). The older NCV ID
+    column keeps its own reading (ncv_colour: "No NCV" = full price)."""
+    s = clean_str(label, "")
+    if not s or s.lower().startswith(("no clearance", "no ncv")):
+        return NO_COLOUR
+    return ncv_colour(s) if "-" in s else s.title()
+
+
+# headings the location upload's cycle column may have, first found wins: Clearance Cycle replaces NCV ID
+CYCLE_COLS = ("NCV ID", "Clearance Cycle", "Clearance Cycle Label", "Clearance Cycle ID", "Clearance Cycle Label ID", "NCV")
+
+
 def ncv_colour(label):
     label = str(label)
     if "-" in label:
@@ -327,7 +342,7 @@ def upload_rules():
     alt = layouts the build accepts, newest (the BigQuery view) first: the page checks the file against the first
     one whose headings it finds, else reports against the first."""
     from mfp import MEASURES, ASR_COLS, AGED_COLS
-    loc_cols = ["Location ID", "Class Group ID", "Brand ID", "Product Type ID", "NCV ID"] + [c for _, c, _ in FACT_METRICS]
+    loc_cols = ["Location ID", "Class Group ID", "Brand ID", "Product Type ID", "Clearance Cycle|NCV ID|Clearance Cycle Label"] + [c for _, c, _ in FACT_METRICS]
     sty_cols = [c for _, c, _ in STYLE_METRICS]
     sc = [["Style Colour", "Clearance Cycle", "the style pages key on style colour; a Style column still builds, at style level."]]
     return {
@@ -364,16 +379,23 @@ def build(args):
 
     # ---- dimensions -------------------------------------------------------
     loc = loc.rename(columns={"Location ID": "loc", "Class Group ID": "cg", "Brand ID": "brand",
-                              "Product Type ID": "pt", "NCV ID": "ncv"})
+                              "Product Type ID": "pt"})
+    # the cycle: Clearance Cycle (no clearance cycle = full price, any other cycle = clearance), or the older NCV ID
+    cyc = next((c for c in CYCLE_COLS if c in loc.columns), None)
+    if cyc is None:
+        raise SystemExit("LOCATION INFO: no Clearance Cycle (or NCV ID) column")
+    loc = loc.rename(columns={cyc: "ncv"})
+    blank_cycle = "No NCV" if cyc == "NCV ID" else "No Clearance Cycle"
     loc["brand"] = loc["brand"].map(clean_str)
     loc["pt"] = loc["pt"].map(clean_str)
-    loc["ncv"] = loc["ncv"].map(lambda v: clean_str(v, "No NCV"))
-    loc["colour"] = loc["ncv"].map(ncv_colour)
+    loc["ncv"] = loc["ncv"].map(lambda v: clean_str(v, blank_cycle))
+    # older NCV ID files keep their reading exactly (a label without "-<colour>" counted as full price)
+    colour_of = ncv_colour if cyc == "NCV ID" else cycle_colour
+    loc["colour"] = loc["ncv"].map(colour_of)
 
     sty["brand"] = sty["Brand"].map(clean_str)
     sty["pt"] = sty["pt"].map(clean_str)
-    sty["colour"] = sty["Clearance Cycle"].map(
-        lambda v: NO_COLOUR if clean_str(v) in ("No Clearance Cycle Label", "(blank)") else clean_str(v).title())
+    sty["colour"] = sty["Clearance Cycle"].map(cycle_colour)  # no clearance cycle = full price, any other = clearance
 
     # class groups (names and merch hierarchy from the Class Group Index, keyed on the class group code)
     cgi = class_index(cgi)
@@ -673,7 +695,7 @@ def build(args):
         "metrics": [k for k, _, _ in FACT_METRICS],
         "scale": [scale_of(m) for _, _, m in FACT_METRICS],
         "locs": locs, "cgs": cgs, "brands": brands, "pts": pts,
-        "ncvs": [{"name": v, "colour": c_ix[ncv_colour(v)]} for v in ncvs],
+        "ncvs": [{"name": v, "colour": c_ix[colour_of(v)]} for v in ncvs],
         "colours": colours,
         "aged": aged,
         "mfp": mfp_meta,

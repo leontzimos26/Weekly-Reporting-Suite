@@ -1005,8 +1005,17 @@ test("BigQuery view layouts: GM Departments, and style pages say style colour, S
   assert.ok((await p.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()))).includes("SKU"));
   await only("Apparel");
   assert.equal(await tab(), "Top 100 style colours");
-  // ASR descriptions come from the style data (the ASR view has none)
+  // the location upload's Clearance Cycle (no NCV ID): no clearance cycle is full price, the colours are clearance
   await p.click("#resetAll"); await p.waitForTimeout(300);
+  await p.click('#tabs a[href="#ncv"]'); await p.waitForTimeout(500);
+  await p.click('.fbtn[data-f="price"]'); await p.waitForSelector("#popList li");
+  assert.deepEqual((await p.$$eval("#popList li", ls => ls.map(l => l.textContent))).map(t => /Full price/.test(t) ? "F" : /Clearance/.test(t) ? "C" : t).sort(), ["C", "F"]);
+  await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+  await p.click('.fbtn[data-f="ncv"]'); await p.waitForSelector("#popList li");
+  const cyc = await p.$$eval("#popList li", ls => ls.map(l => l.textContent));
+  assert.ok(cyc.some(t => /No Clearance Cycle/.test(t)) && cyc.some(t => /Orange|Pink|Blue|Yellow/.test(t)), cyc.join("|"));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+  // ASR descriptions come from the style data (the ASR view has none)
   await p.click('#tabs a[href="#asr"]'); await p.waitForTimeout(400);
   await p.click('[data-asrv="styles"]'); await p.waitForTimeout(600);
   assert.match(await p.$eval("#main", m => m.innerText), /\d+-01/);

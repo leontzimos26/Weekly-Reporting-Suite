@@ -44,3 +44,13 @@ class PlanLayoutTest(unittest.TestCase):
         self.assertEqual(gm_department("B78 MrktPlc Mirkl Cnc"), "Marketplace & Services")
         self.assertEqual(gm_department("B70 Concessions"), "Unmapped")
         self.assertEqual(gm_department("B70 Concessions", "Apparel"), "Apparel")
+
+
+class ClearanceCycleTest(unittest.TestCase):
+    def test_no_clearance_cycle_is_full_price_every_other_cycle_is_clearance(self):
+        from dashboard.build_dashboard import cycle_colour, NO_COLOUR
+        for v in ("No Clearance Cycle", "No Clearance Cycle Label", "", None, "No NCV"):
+            self.assertEqual(cycle_colour(v), NO_COLOUR, v)
+        self.assertEqual(cycle_colour("Orange"), "Orange")
+        self.assertEqual(cycle_colour("pink"), "Pink")
+        self.assertEqual(cycle_colour("NCV OCT 2026-Orange"), "Orange")

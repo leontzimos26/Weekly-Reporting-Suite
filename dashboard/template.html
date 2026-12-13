@@ -2545,7 +2545,7 @@ const RF_CHUNK = 4 * 1024 * 1024;
 // Hardgoods and Marketplace & Services, in the same column). The older cube export layouts still build.
 const RF_SALES = ["Sales Un", "Sales Un Comp LY", "Sales Un HTD", "Sales Un HTD LY"];
 const RF_TEMPLATES = {
-  location: { sheet: "Location sales and stock", rows: [], head: ["Location ID", "Class Group ID", "Brand ID", "Product Type ID", "NCV ID", ...RF_SALES,
+  location: { sheet: "Location sales and stock", rows: [], head: ["Location ID", "Class Group ID", "Brand ID", "Product Type ID", "Clearance Cycle", ...RF_SALES,
     "2nd GP $", "2nd GP $ Comp LY", "2nd GP $ HTD", "2nd GP $ HTD LY", "MD $", "MD $ LY", "MD $ HTD", "MD $ HTD LY", "Sales $", "Sales $ Comp LY", "Sales $ HTD", "Sales $ HTD LY",
     "SOH Un", "SOH Un Comp LY", "SOH WAC $", "SOH WAC $ Comp LY", "Demand Un", "Demand Un Comp LY", "Demand Un HTD", "Demand Un HTD LY"] },
   style: { sheet: "Style sales and stock", rows: [], head: ["Class Group ID", "Brand", "Supplier", "Clearance Cycle", "Style Colour", "Style Colour description", "Product Type",
@@ -4725,7 +4725,7 @@ function defsHtml() {
     <li>Stock to sales: % of stock = the row's SOH at cost ÷ total SOH at cost; % of sales = the row's sales $ ÷ total sales $ for the chosen period. Alignment = % of stock − % of sales (positive, in red, means more stock than its share of sales: overstocked; negative means understocked). Index = % of stock ÷ % of sales (1.0 = aligned). Concessions hold no stock, so they show 0% of stock.</li>
     <li>Stock to demand (Location page): % of SOH units = the location's SOH units ÷ total SOH units; % of demand units = its demand units ÷ total demand units for the chosen period. Alignment = % of SOH units − % of demand units (positive: more stock than its share of demand). Index = % of SOH units ÷ % of demand units (above 1: stock heavy).</li>
     <li>Fulfilment units = demand units − sales units, for the chosen period. % of demand = fulfilment units ÷ demand units. Shown on the Location page's Fulfilment type view, ranked by fulfilment units.</li>
-    <li>NCV: No NCV is full price; any NCV colour is clearance, and each colour is a clearance cycle (when clearance was taken). The NCV page shows this year only, because last year's sales sit under this year's NCV labels.</li>
+    <li>NCV: from the Clearance Cycle column (NCV ID in older uploads). No clearance cycle (No NCV) is full price; every other cycle is clearance, and each colour is a clearance cycle (when clearance was taken). The NCV page shows this year only, because last year's sales sit under this year's NCV labels.</li>
     <li>Aged stock = SOH at cost aged over 6 months (Aged >6Mth SOH WAC $), from the style extract. % of SOH cost uses the style extract's SOH cost. It is national, so it shows only when no store filter is on, and only by colour or full price / clearance (the style extract has no NCV month).</li>
     <li>Subtotals (NCV: full price / clearance; Location: store type, then region; Merchandise: TPC, then merchandise mix, then category) can be switched off with Flat. Click a subtotal row to collapse or expand it.</li>
     <li>Var = TY − LY. Var % = (TY − LY) ÷ |LY|; shown as – when LY is zero.</li>

@@ -38,6 +38,11 @@ data. The older cube export layouts (title rows, names beside the IDs) still bui
 against whichever layout it is in. The Store Index can be the current ten columns or the plan's eight (Location ID,
 Location name, Store type, Region ID, Region, Store cluster, Fulfilment type, David Jones index).
 
+**Clearance cycle.** The location upload carries a Clearance Cycle column in place of NCV ID: "No Clearance Cycle"
+(or blank) is full price, and every other cycle is clearance, named by its colour (the part after the dash of an
+"NCV OCT 2026-Orange" style value). Older files with NCV ID still build ("No NCV" = full price). The style data reads its
+Clearance Cycle the same way.
+
 **GM Departments.** The level above TPC: Cosmetics (B15), Apparel (B20, B25, B30, B40, B45), Hardgoods (B50, B55) and
 Marketplace & Services (B75, B77, B78), from the class group's TPC code. An optional "GM Department" column in the Class
 Group Index overrides it; TPCs not listed are "Unmapped". GM Department is a filter, a "Rows by" view on Merchandise,

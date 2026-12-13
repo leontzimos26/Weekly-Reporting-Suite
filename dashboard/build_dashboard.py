@@ -189,6 +189,8 @@ def read_style_extract(path):
             if c not in sty.columns:
                 sty[c] = ""
         sty["cg"] = pd.to_numeric(sty["cg"], errors="coerce")
+        if sty["cg"].isna().any():
+            print(f"WARNING: STYLE INFO: {int(sty['cg'].isna().sum()):,} rows with no numeric Class Group ID skipped")
         sty = sty[sty["cg"].notna()].copy()
         sty["cg"] = sty["cg"].astype("int64")
     sty.attrs["key_label"] = key_label
@@ -231,6 +233,14 @@ def clean_str(v, blank="(blank)"):
     return s if s and s != "0" else blank
 
 
+# Class Group Index headings (letters only) for id, desc, tpc_id, tpc, cat_id, cat, mcat_id, mcat, mix
+CLASS_INDEX_HEADINGS = [("classgroupid", "classgroup", "classgroupcode"), ("classgroupdesc", "classgroupname", "classgroupdescription"),
+                        ("planningtpcid", "tpcid", "tpc"), ("planningtpcdesc", "tpcdesc", "tpcname", "planningtpcname"),
+                        ("planningcategoryid", "categoryid"), ("planningcategorydesc", "categorydesc", "category", "categoryname"),
+                        ("planningmajorcategoryid", "majorcategoryid"), ("planningmajorcategorydesc", "majorcategorydesc", "majorcategory", "majorcategoryname"),
+                        ("merchandisemixid", "merchandisemix", "merchandisemixdesc", "mix")]
+
+
 def class_index(cgi):
     """The Class Group Index, one row per class group code (index: the code as an int).
 
@@ -243,7 +253,13 @@ def class_index(cgi):
         col = next((c for c in cgi.columns if re.sub(r"[^a-z]", "", str(c).lower()) in names), None)
         return cgi[col] if col is not None else pd.Series([None] * len(cgi), index=cgi.index)
     remit, gmd = named("remit"), named("gmdepartment", "gmdepartments", "gmdept", "gmdepartmentdesc")
-    cgi = cgi.iloc[:, :9].copy()
+    # the nine hierarchy columns by heading when every one is recognised (so a moved column still maps), else by position
+    heads = [re.sub(r"[^a-z]", "", str(c).lower()) for c in cgi.columns]
+    pick = [next((i for i, h in enumerate(heads) if h in names), None) for names in CLASS_INDEX_HEADINGS]
+    if all(i is not None for i in pick) and len(set(pick)) == len(pick):
+        cgi = cgi.iloc[:, pick].copy()
+    else:
+        cgi = cgi.iloc[:, :9].copy()
     cgi.columns = ["id", "desc", "tpc_id", "tpc", "cat_id", "cat", "mcat_id", "mcat", "mix"]
     cgi["remit"] = remit.to_numpy()
     cgi["gmd"] = gmd.to_numpy()
@@ -284,8 +300,18 @@ def store_index(sti):
     David Jones index)."""
     norm = lambda c: re.sub(r"[^a-z]", "", str(c).lower())
     heads = [norm(c) for c in sti.columns]
+    # by heading when every column is recognised (a moved or added column then still maps); else by position
+    at = lambda *names: next((i for i, h in enumerate(heads) if h in names), None)
+    rid, rname = at("regionid"), at("regionname")
+    by_name = [at("locationid", "location", "locationcode"), at("locationname", "locationdesc", "locationdescription"),
+               at("storetype", "locationtype"), rid if rid is not None else (at("region") if rname is not None else None),
+               rname if rname is not None else at("region"), at("storecluster", "cluster"),
+               at("fulfilmenttype", "fulfilemnttype", "fulfillmenttype", "fulfilment"), at("davidjonesindex", "davidjones", "djindex", "djs")]
     old = len(heads) >= 10 and heads[6].startswith("location")
-    sti = sti.iloc[:, :6].join(sti.iloc[:, 8:10]) if old else sti.iloc[:, :8].copy()
+    if all(i is not None for i in by_name) and len(set(by_name)) == len(by_name):
+        sti = sti.iloc[:, by_name].copy()
+    else:
+        sti = sti.iloc[:, :6].join(sti.iloc[:, 8:10]) if old else sti.iloc[:, :8].copy()
     sti.columns = ["id", "name", "type", "region_id", "region", "cluster", "fulfil", "dj"]
     ids = pd.to_numeric(sti["id"], errors="coerce")
     return sti[ids.notna()].assign(id=ids[ids.notna()].astype("int64"))
@@ -326,8 +352,27 @@ def pack_styles(styles):
     return b"SBIN" + len(hj).to_bytes(4, "little") + hj + b"".join(p.tobytes() for p in planes)
 
 
+def num(series):
+    """A measure column as numbers: blank or unreadable cells are 0 (a BigQuery view leaves a blank where the cube
+    export put 0), text numbers with thousands commas count."""
+    if series.dtype == object:
+        series = series.map(lambda v: v.replace(",", "").strip() if isinstance(v, str) else v)
+    return pd.to_numeric(series, errors="coerce").fillna(0.0)
+
+
+def letters(c):
+    return re.sub(r"[^a-z0-9]", "", str(c).lower())
+
+
+def canon_columns(df, names):
+    """Rename headings that match one of names on letters and digits only ("Class group ID", "Sales $ ") to that name."""
+    want = {letters(n): n for n in names}
+    ren = {c: want[letters(c)] for c in df.columns if letters(c) in want and c != want[letters(c)] and want[letters(c)] not in df.columns}
+    return df.rename(columns=ren)
+
+
 def to_int32(series, money):
-    vals = series.to_numpy(dtype="float64")
+    vals = num(series).to_numpy(dtype="float64")
     vals = np.round(vals * scale_of(money))
     if np.abs(vals).max(initial=0) >= 2**31:
         raise ValueError(f"value overflow in {series.name}")
@@ -407,6 +452,33 @@ def upload_rules():
     }
 
 
+LOC_IDS = ["Location ID", "Class Group ID", "Brand ID", "Product Type ID"]
+
+
+def clean_location(loc, mcols):
+    """The location extract with its headings matched loosely (capitals and spaces don't matter), measures as numbers
+    (blank = 0) and whole-number location and class group IDs. A row with figures but no location or class group ID
+    stops the build with a clear message rather than being dropped or misplaced; empty rows are dropped."""
+    loc = canon_columns(loc, LOC_IDS + mcols + ["Location DESC", "Class Group DESC"])
+    miss = [c for c in LOC_IDS + mcols if c not in loc.columns]
+    if miss:
+        raise SystemExit(f"LOCATION INFO: missing column{'s' if len(miss) > 1 else ''} {', '.join(miss)}.")
+    for c in mcols:
+        loc[c] = num(loc[c])
+    for c in ("Location ID", "Class Group ID"):
+        loc[c] = pd.to_numeric(loc[c], errors="coerce")
+    bad = loc["Location ID"].isna() | loc["Class Group ID"].isna() | (loc["Location ID"] % 1 != 0) | (loc["Class Group ID"] % 1 != 0)
+    has = loc[mcols].abs().sum(axis=1) > 0
+    if (bad & has).any():
+        n, sales = int((bad & has).sum()), loc.loc[bad & has, "Sales $"].sum()
+        raise SystemExit(f"LOCATION INFO: {n:,} row{'s' if n > 1 else ''} with figures (Sales $ {sales:,.0f}) "
+                         "have a blank or non-numeric Location ID or Class Group ID. Fix the export and upload it again.")
+    loc = loc[~bad].copy()
+    loc["Location ID"] = loc["Location ID"].astype("int64")
+    loc["Class Group ID"] = loc["Class Group ID"].astype("int64")
+    return loc
+
+
 def build(args):
     loc = read_extract(args.location)
     sty = read_style_extract(args.style)
@@ -418,6 +490,8 @@ def build(args):
             print(f"WARNING: no {what}; its mappings show as Unmapped")
 
     # ---- dimensions -------------------------------------------------------
+    mcols = [c for _, c, _ in FACT_METRICS]
+    loc = clean_location(loc, mcols)
     loc = loc.rename(columns={"Location ID": "loc", "Class Group ID": "cg", "Brand ID": "brand",
                               "Product Type ID": "pt"})
     # the cycle: Clearance Cycle (no clearance cycle = full price, any other cycle = clearance), or the older NCV ID
@@ -435,6 +509,14 @@ def build(args):
     colour_of = ncv_colour if cyc == "NCV ID" else cycle_colour
     loc["colour"] = loc["ncv"].map(colour_of)
 
+    for c in [c for _, c, _ in STYLE_METRICS] + ["Avg Sales Un L4Wks"]:
+        if c in sty.columns:
+            sty[c] = num(sty[c])
+    miss = [c for _, c, _ in STYLE_METRICS if c not in sty.columns]
+    if miss:
+        raise SystemExit(f"STYLE INFO: missing column{'s' if len(miss) > 1 else ''} {', '.join(miss)}.")
+    if not len(sty):
+        raise SystemExit("STYLE INFO has no rows, so there is nothing to build. The live dashboard is unchanged.")
     sty["brand"] = sty["Brand"].map(clean_str)
     sty["pt"] = sty["pt"].map(clean_str)
     sty["colour"] = sty["Clearance Cycle"].map(cycle_colour)  # no clearance cycle = full price, any other = clearance
@@ -485,8 +567,10 @@ def build(args):
     n_ix = {v: i for i, v in enumerate(ncvs)}
 
     # ---- fact table -------------------------------------------------------
-    mcols = [c for _, c, _ in FACT_METRICS]
     loc = loc[loc[mcols].abs().sum(axis=1) > 0]
+    if not len(loc):
+        raise SystemExit("LOCATION INFO has no rows with any figures, so there is nothing to build. Check the export's "
+                         "filters and dates. The live dashboard is unchanged.")
     # sort so neighbouring rows look alike; compresses far better
     loc = loc.assign(_cg=loc["cg"].map(cg_index), _b=loc["brand"].map(b_ix), _p=loc["pt"].map(p_ix),
                      _n=loc["ncv"].map(n_ix), _l=loc["loc"].map(loc_index))
@@ -606,6 +690,9 @@ def build(args):
             for w in read_calendar(args.mfp_index):
                 if n_wk and w["wk"] == int(n_wk.group()) and w["season"].lower() == season:
                     asat = w["code"]; break
+            if not asat:  # the MFP pages would have no current week: a new season not yet in the calendar
+                raise SystemExit(f"Index MFP has no week for {args.season} {args.week}: add the new season's weeks to Index MFP "
+                                 "(or upload the latest one) and rebuild. The live dashboard is unchanged.")
         cgs, mfp_meta, mfp_raw, bridge_table, _u = build_mfp(args.mfp, args.mfp_index, cgs, asat)
         mfp_gz = gzip.compress(mfp_raw, 9, mtime=0)
         if args.mfp_bridge_out:
@@ -621,18 +708,24 @@ def build(args):
             aged_bridge.to_excel(args.aged_bridge_out, index=False)
         print(f"aged health: {len(aged_h['cg'])} class groups, {(aged_bridge['Bridged by'] != 'Class Group Index').sum()} bridged outside the index")
 
-    # ---- ASR (automatic replenishment) ---------------------------------------
+    # ---- Promotions ------------------------------------------------------------
     promo = None
     if args.promo:
         from promo import read_promo
-        promo, n_promo = read_promo(args.promo)
+        # TPCs the Class Group Index holds (so a new TPC's offers are kept), and the season being reported
+        tpcs = {m.group(1) for m in (re.match(r"\s*([A-Z]\d{2,3})\b", c["tpc"]) for c in cgs) if m}
+        half = next((h for h in ("Summer", "Winter") if (args.season or "").lower().startswith(h.lower())), None)
+        fy = re.search(r"\b(\d{2})\b", args.season or "")
+        promo, n_promo = read_promo(args.promo, tpcs=tpcs, half=half, fy=2000 + int(fy.group(1)) if fy else None, today=dt.date.today())
         print(f"promo: {n_promo:,} offers ({', '.join(x['code'] for x in promo['seasons'])}; TY {promo['ty']}, LY {promo['ly']})")
+    # ---- Customer spend --------------------------------------------------------
     cs_gz = b""
     if args.cs:
         from cs import read_cs
         cgs, cs, n_cs = read_cs(args.cs, cgs)
         cs_gz = gzip.compress(json.dumps(cs, separators=(",", ":")).encode(), 9, mtime=0)
         print(f"customer spend: {n_cs:,} rows, {len(set(cs['d'])):,} days, as at day {cs['last']} (week {cs['wk']})")
+    # ---- ASR (automatic replenishment) ---------------------------------------
     asr_gz = b""
     asr = None
     if args.asr:
@@ -670,8 +763,7 @@ def build(args):
         asr["styles"]["sup"] = [supl.index(s) for s in sup]
         # product type from the style data (the ASR extract has none); -1 = style not in the style data
         spt = sty.assign(_k=sty["_code"]).groupby("_k")["pt"].first().reindex(codes)
-        pt_ix = {v: i for i, v in enumerate(pts)}
-        asr["styles"]["pt"] = [pt_ix.get(v, -1) if isinstance(v, str) else -1 for v in spt]
+        asr["styles"]["pt"] = [p_ix.get(v, -1) if isinstance(v, str) else -1 for v in spt]
         # store view by supplier too, so the ASR supplier filter applies to it: location x class group x quintile x supplier
         from mfp import ASR_COLS
         keys = [k for k, _ in ASR_COLS]

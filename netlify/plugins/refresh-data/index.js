@@ -67,7 +67,18 @@ export const onPreBuild = async ({ utils, constants }) => {
   }
   const dir = join(process.cwd(), ".refresh-data");
   await mkdir(dir, { recursive: true });
-  for (const [id, e] of Object.entries(m.files)) {
+  // The data to build: the latest upload, unless it already failed to build and this isn't a rebuild from the Data
+  // refresh page (a build hook) but a code deploy. Then the last data that built fine, so a bad upload doesn't
+  // block code changes. A new upload gets a new batch and is tried again.
+  const st = (await store.get("build-status.json", { type: "json" })) || {};
+  let use = { files: m.files, season: m.season, week: m.week, batch: m.batch };
+  if (!process.env.INCOMING_HOOK_URL && st.failed && st.failed.batch === m.batch && m.good && m.good.batch !== m.batch) {
+    use = m.good;
+    console.log(`refresh-data: the latest upload (${m.season} ${m.week}) failed to build; this code deploy builds from the last good data (${m.good.season} ${m.good.week})`);
+  }
+  // written first, so a build that fails from here on is recorded against this upload (onError)
+  await writeFile(join(dir, "config.json"), JSON.stringify({ season: use.season || "", week: use.week || "", batch: use.batch || "", committed: m.committed || "" }));
+  for (const [id, e] of Object.entries(use.files)) {
     if (!NAMES[id]) continue;
     // a report uploaded in several files: the first as NAMES[id], the others as "<name> (2).xlsx", "(3)"...;
     // dashboard/netlify_build.py passes them all to the build, which joins them
@@ -84,9 +95,30 @@ export const onPreBuild = async ({ utils, constants }) => {
     }
     console.log(`refresh-data: ${NAMES[id]}${all.length > 1 ? ` in ${all.length} files` : ""} (${(e.size / 1e6).toFixed(1)} MB, uploaded ${e.uploaded})`);
   }
-  await liveIndexes(constants, dir, INDEXES.filter(id => !m.files[id]));
-  await writeFile(join(dir, "config.json"), JSON.stringify({ season: m.season || "", week: m.week || "", batch: m.batch || "", committed: m.committed || "" }));
-  console.log(`refresh-data: building ${m.season} ${m.week}`);
+  await liveIndexes(constants, dir, INDEXES.filter(id => !use.files[id]));
+  console.log(`refresh-data: building ${use.season} ${use.week}`);
+};
+
+// the batch this build used (written by onPreBuild), or null for a build with no uploaded data
+const builtBatch = async () => {
+  try { return JSON.parse(await readFile(join(process.cwd(), ".refresh-data", "config.json"), "utf8")).batch || null; } catch { return null; }
+};
+
+// A failed production build: record which upload failed and why (the Python build writes its reason to
+// .refresh-data/failure.txt), so the Data refresh page stops waiting and says so, and code deploys fall back.
+export const onError = async ({ error }) => {
+  if (process.env.CONTEXT !== "production") return;
+  try {
+    const batch = await builtBatch();
+    if (!batch) return;
+    let message = "";
+    try { message = (await readFile(join(process.cwd(), ".refresh-data", "failure.txt"), "utf8")).trim(); } catch {}
+    message = (message || (error && error.message) || "The build failed; see the Netlify deploy log.").slice(0, 1500);
+    const store = getStore({ name: "refresh-data", consistency: "strong" });
+    const st = (await store.get("build-status.json", { type: "json" })) || {};
+    await store.setJSON("build-status.json", { ...st, failed: { batch, message, at: new Date().toISOString() } });
+    console.log(`refresh-data: recorded the failed build of upload ${batch}`);
+  } catch (e) { console.log(`refresh-data: couldn't record the failed build (${e.message})`); }
 };
 
 // After a successful production build: keep a copy of the (encrypted) page, so a later build with no
@@ -103,4 +135,23 @@ export const onSuccess = async ({ constants }) => {
   // the style data the page loads on demand; an older self-contained page has none, so drop any stale copy
   try { await store.set("live/styles.bin", await readFile(join(dir, "styles.bin"))); } catch { await store.delete("live/styles.bin").catch(() => {}); }
   console.log("refresh-data: kept a copy of the published dashboard");
+  // the upload this build used is now the last good data: record it, then delete the files it replaced
+  const batch = await builtBatch();
+  if (!batch) return;
+  try {
+    const m = await store.get("manifest.json", { type: "json" });
+    const st = (await store.get("build-status.json", { type: "json" })) || {};
+    await store.setJSON("build-status.json", { ...st, live: { batch, at: new Date().toISOString() } });
+    if (!m || m.batch !== batch) return; // a fallback build, or a newer upload is waiting: nothing to move on
+    const vs = files => Object.values(files || {}).flatMap(e => [e, ...(e.more || [])].map(x => x.v));
+    const keep = new Set(vs(m.files)), stale = (m.stale || []).filter(v => !keep.has(v));
+    m.good = { files: m.files, season: m.season, week: m.week, batch: m.batch };
+    m.stale = [];
+    await store.setJSON("manifest.json", m);
+    for (const v of stale) {
+      const { blobs } = await store.list({ prefix: `v/${v}/` });
+      for (const b of blobs) await store.delete(b.key);
+    }
+    console.log(`refresh-data: upload ${batch} is the last good data${stale.length ? `; removed ${stale.length} replaced file${stale.length > 1 ? "s" : ""}` : ""}`);
+  } catch (e) { console.log(`refresh-data: couldn't record the good data (${e.message})`); }
 };

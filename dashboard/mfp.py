@@ -64,14 +64,26 @@ def read_upload(path):
         hdr = top.iloc[1].tolist()
         u = read_excel(path, header=None, skiprows=2)
         u.columns = ["wk", "cg", "rc"] + [str(c).strip() for c in hdr[3:]]
-    u[["wk", "cg"]] = u[["wk", "cg"]].ffill()
+    if hdr is not None:  # the cube export fills week and class group down only on their first row
+        u[["wk", "cg"]] = u[["wk", "cg"]].ffill()
+    for _, col, _k in MEASURES:
+        if col not in u.columns:
+            raise SystemExit(f"MFP Upload: no '{col}' column")
+        u[col] = _num(u[col])
     u["wk"] = u["wk"].astype(str).str.strip()
-    u["rc"] = u["rc"].astype(str).str.strip().str.title()
-    u = u[u["cg"].astype(str).str.match(r"^\s*\d+")].copy()
+    # Regular or clearance: Regular / Clearance in any capitals, or short forms (Reg, Clr); anything else stops the build
+    rc = u["rc"].astype(str).str.strip().str.lower()
+    u["rc"] = np.where(rc.str.match(r"^(clear|clr)"), "Clearance", np.where(rc.str.match(r"^(reg|rglr)"), "Regular", u["rc"].astype(str).str.strip()))
+    has = u[[c for _, c, _k in MEASURES]].abs().sum(axis=1) > 0
+    odd = sorted(set(u.loc[has & ~u["rc"].isin(["Regular", "Clearance"]), "rc"]))
+    if odd:
+        raise SystemExit(f"MFP Upload: 'Regular or clearance' has values that are neither: {', '.join(odd[:5])}. Use Regular or Clearance.")
+    ok = u["cg"].astype(str).str.match(r"^\s*\d+")
+    if (has & ~ok).any():
+        print(f"WARNING: MFP Upload: {int((has & ~ok).sum()):,} rows with figures but no class group ID skipped")
+    u = u[ok].copy()
     u["cgid"] = u["cg"].astype(str).str.extract(r"^\s*(\d+)")[0].astype(int)
     u["cgdesc"] = u["cg"].astype(str).str.replace(r"^\s*\d+(\.0)?\s*", "", regex=True).str.strip()
-    for _, col, _k in MEASURES:
-        u[col] = _num(u[col])
     return u
 
 
@@ -109,9 +121,15 @@ def build_mfp(upload_path, index_path, cgs, asat):
     cgs, table = bridge(u, cgs)
     cg_index = {c["id"]: i for i, c in enumerate(cgs)}
     wk_index = {w["code"]: i for i, w in enumerate(weeks)}
-    u = u[u["wk"].isin(wk_index)]
     cols = [c for _, c, _k in MEASURES]
-    u = u[u[cols].abs().sum(axis=1) > 0].copy()
+    u = u[u[cols].abs().sum(axis=1) > 0]
+    gone = sorted(set(u.loc[~u["wk"].isin(wk_index), "wk"]))
+    u = u[u["wk"].isin(wk_index)].copy()
+    if not len(u):
+        raise SystemExit(f"MFP Upload: none of its weeks ({', '.join(gone[:3])}{' ...' if len(gone) > 3 else ''}) are in Index MFP, so the "
+                         "MFP pages would be empty. Add the season's weeks to Index MFP and rebuild.")
+    if gone:
+        print(f"WARNING: MFP Upload: {len(gone)} weeks not in Index MFP skipped: {', '.join(gone[:10])}{' ...' if len(gone) > 10 else ''}")
     u["_w"] = u["wk"].map(wk_index); u["_c"] = u["cgid"].map(cg_index); u["_r"] = (u["rc"] == "Clearance").astype(int)
     u = u.dropna(subset=["_c"]).sort_values(["_c", "_r", "_w"])
     parts = [u["_w"].to_numpy("u1"), u["_r"].to_numpy("u1"), u["_c"].to_numpy("<u2")]
@@ -197,10 +215,17 @@ def read_asr(path, cgs):
     norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
     pos = {norm(h): i for i, h in enumerate(head) if h}
     def col(name):
+        """The heading itself, else its ID column, else one starting with its first 14 letters and digits that isn't
+        its LY or description column ("OOS Count LY" never stands in for "OOS Count")."""
         k = norm(name)
-        for h, i in pos.items():
-            if h.startswith(k[:14]):
-                return i
+        if k in pos:
+            return pos[k]
+        if k + "id" in pos:
+            return pos[k + "id"]
+        near = [(h, i) for h, i in pos.items() if h.startswith(k[:14])]
+        side = lambda h: h.endswith(("ly", "desc", "name", "description")) and not k.endswith(("ly", "desc", "name"))
+        for h, i in sorted(near, key=lambda x: (side(x[0]), x[1])):
+            return i
         raise KeyError(name)
     # Style, or Style Colour / SKU once the export is at style colour level (that heading wins when both are there)
     i_style = next((i for h, i in pos.items() if h.startswith(("stylecolour", "stylecolor")) or h in ("sku", "skuid", "skucode")), None)

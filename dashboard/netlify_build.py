@@ -19,6 +19,32 @@ INDEX_FILES = {"class_index": "Class Group Index.xlsx", "store_index": "Store In
                "mfp_index": "Index MFP.xlsx"}
 
 
+def fail(message):
+    """Stop the build with message, kept in .refresh-data/failure.txt for the refresh-data plugin to report on the
+    Data refresh page."""
+    try:
+        DATA.mkdir(exist_ok=True)
+        (DATA / "failure.txt").write_text(message)
+    except OSError:
+        pass
+    sys.exit(message)
+
+
+def run_build(args):
+    """Run the dashboard build, its output streaming to the log; on failure stop with the build's own last error
+    line (a clear message such as "LOCATION INFO: ... blank Location ID", or the last line of a traceback)."""
+    p = subprocess.Popen(args, cwd=ROOT / "dashboard", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    tail = []
+    for line in p.stdout:
+        print(line, end="", flush=True)
+        if line.strip():
+            tail = (tail + [line.strip()])[-40:]
+    if p.wait():
+        last = tail[-1] if tail else ""
+        msg = last.split(": ", 1)[1] if last.startswith(("SystemExit: ", "ValueError: ", "KeyError: ")) else last
+        fail(f"The dashboard build stopped: {msg or 'see the Netlify deploy log'}")
+
+
 def keep_live():
     """Production build with no data uploaded yet: republish the last published (already encrypted)
     dashboard so code and settings changes still deploy. The copy comes from the Blobs store (see the
@@ -92,7 +118,7 @@ def main():
         args += ["--oos-loc", *parts("MYER OOS LOCATION.xlsx")]
     if have("Customer Spend Report.xlsx"):
         args += ["--cs", *parts("Customer Spend Report.xlsx")]
-    subprocess.run(args, check=True, cwd=ROOT / "dashboard")
+    run_build(args)
     # keep the index files this build used, so the Data refresh page can offer the live versions
     # even when they were never uploaded through it (keys: idx_<file id>, see FILES in refresh.mts)
     used = {}

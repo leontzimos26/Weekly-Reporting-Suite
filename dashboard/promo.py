@@ -6,6 +6,7 @@ apparel TPC) and cross-company offers. The page only shows TPCs that the Class G
 The latest season in the file is this year (TY); LY is the same half (Summer / Winter) of the financial year
 before. Every season of this financial year and last is kept, so the marketing calendar can show either half.
 """
+import datetime as dt
 import re
 
 import numpy as np
@@ -25,9 +26,10 @@ CONC = [("intimate", "B25"), ("children", "B30"), ("men's footwear", "B20"), ("w
 DEPTH = re.compile(r"(\d{1,2})\s*%\s*off|save\s*(\d{1,2})\s*%|(\d{1,2})\s*%", re.I)
 
 
-def _tpc(tpc_name, business):
-    code = str(tpc_name)[:3]
-    if code in TPCS:
+def _tpc(tpc_name, business, tpcs=TPCS):
+    m = re.match(r"\s*([A-Z]\d{2,3})\b", str(tpc_name))
+    code = m.group(1) if m else str(tpc_name)[:3]
+    if code in tpcs:
         return code
     if str(tpc_name).startswith("Cross Company"):
         return "XC"
@@ -62,10 +64,36 @@ def season_info(code, start_day):
     return ("Summer" if summer else "Winter", mid.year + 1 if summer and mid.month >= 8 else mid.year)
 
 
-def read_promo(path):
+def _dates(s):
+    """A date column: real Excel dates as they are; text day-first (31/07/2026, as Australian exports write it),
+    except ISO text (2026-07-31). Unreadable -> NaT."""
+    def one(v):
+        if v is None or (isinstance(v, float) and np.isnan(v)):
+            return pd.NaT
+        if isinstance(v, (pd.Timestamp, dt.datetime, dt.date)):
+            return pd.Timestamp(v)
+        t = str(v).strip()
+        if not t:
+            return pd.NaT
+        iso = re.match(r"^\d{4}-\d{1,2}-\d{1,2}", t)
+        return pd.to_datetime(t, errors="coerce", dayfirst=not iso, yearfirst=bool(iso))
+    return pd.to_datetime(s.map(one), errors="coerce").dt.normalize()
+
+
+def read_promo(path, tpcs=None, half=None, fy=None, today=None):
+    """tpcs: the TPC codes to keep (the Class Group Index's; default every TPC with a GM Department). half / fy: the
+    season being reported (Summer / Winter, financial year), and today: the build date. TY is that season when the
+    file has it, else the latest season of that half that has started by today, so offers already loaded for a
+    later season don't take over as this year. Without them TY is the latest season in the file."""
     d = read_excel(path)
     d.columns = [str(c).strip() for c in d.columns]
-    d["code"] = [_tpc(t, b) for t, b in zip(d["tpc_name"], d["business_name"])]
+    need = ["Season", "Week", "Campaign", "OFFER name", "tpc_name", "business_name", "start_date", "end_date", "Offer status",
+            "online", "store_availability"]
+    miss = [c for c in need if c not in d.columns]
+    if miss:
+        raise SystemExit(f"Promo: missing column{'s' if len(miss) > 1 else ''} {', '.join(miss)}.")
+    keep_tpcs = TPCS | set(tpcs or ())
+    d["code"] = [_tpc(t, b, keep_tpcs) for t, b in zip(d["tpc_name"], d["business_name"])]
     d = d[d["code"].notna()].copy()
     # business names drift between seasons ("Accessorie" / "Accessories", "Childrens's" / "Children's", double spaces)
     def canon(s):
@@ -74,16 +102,18 @@ def read_promo(path):
         s = re.sub(r"(?i)childrens's", "Children's", s)
         return s
     d["business_name"] = d["business_name"].map(canon)
-    d["Season"] = d["Season"].astype(str).str.strip()
+    d["Season"] = d["Season"].fillna("").astype(str).str.strip()
     # blank or unreadable weeks and dates don't stop the build: offers with no end date are ignored (and counted),
     # as are ones with no week number; a missing start date is the end date (a one-day offer)
     d["wk"] = pd.to_numeric(d["Week"].astype(str).str.extract(r"(\d+)")[0], errors="coerce")
-    d["start_date"] = pd.to_datetime(d["start_date"], errors="coerce").dt.normalize()
-    d["end_date"] = pd.to_datetime(d["end_date"], errors="coerce").dt.normalize()
+    d["start_date"] = _dates(d["start_date"])
+    d["end_date"] = _dates(d["end_date"])
     d["start_date"] = d["start_date"].fillna(d["end_date"])
-    bad = d["wk"].isna() | d["end_date"].isna()
+    bad = d["wk"].isna() | d["end_date"].isna() | (d["Season"] == "")
     if bad.any():
-        print(f"promo: {int(bad.sum()):,} offers ignored (no end date, or no week number)")
+        print(f"WARNING: promo: {int(bad.sum()):,} offers ignored (no end date, week number or season)")
+    if bad.all():
+        raise SystemExit("Promo: no offer has a readable season, week and end date. Check the export.")
     d = d[~bad].copy()
     d["wk"] = d["wk"].astype(int)
     epoch = pd.Timestamp("1970-01-01")
@@ -102,6 +132,11 @@ def read_promo(path):
     # TY = the latest season; LY = the same half of the financial year before (SH27 vs SH26), for the Promotions page.
     # The marketing calendar can show either half of this financial year against the same half last financial year.
     ty = order[-1]
+    if half or today:
+        day0 = (pd.Timestamp(today) - epoch).days if today else None
+        exact = [s for s in order if half and fy and info[s] == (half, fy)]
+        started = [s for s in order if (not half or info[s][0] == half) and (day0 is None or s0[s] <= day0 + 14)]
+        ty = (exact or started or order)[-1]
     ty_half, ty_fy = info[ty]
     ly = next((s for s in reversed(order) if info[s] == (ty_half, ty_fy - 1)), None)
     keep = [s for s in order if info[s][1] in (ty_fy, ty_fy - 1)]

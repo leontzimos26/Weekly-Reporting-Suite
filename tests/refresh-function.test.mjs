@@ -187,3 +187,73 @@ test("delete: one file of a split report, a whole upload, and chunks of unfinish
   assert.equal((await (await call("status")).json()).loose, 0);
   assert.ok(await blobsOf("hhhhhhhh2-location") > 0);
 });
+
+// ---- rollback: last good data kept until a build succeeds; failed builds recorded and reported ----
+import { getStore } from "@netlify/blobs";
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+
+const plugin = async () => import("../netlify/plugins/refresh-data/index.js");
+const inDir = async (fn) => {
+  const was = process.cwd(), d = mkdtempSync(join(tmpdir(), "build-"));
+  process.chdir(d);
+  try { return await fn(d); } finally { process.chdir(was); }
+};
+const chunks = async v => (await getStore({ name: "refresh-data", consistency: "strong" }).list({ prefix: `v/${v}/` })).blobs.length;
+
+test("a commit keeps the files it replaces until a build with the new ones succeeds", async () => {
+  const P = await plugin(), st = getStore({ name: "refresh-data", consistency: "strong" });
+  process.env.CONTEXT = "production";
+  const files = {};
+  for (const id of FILES) files[id] = await upload(id, Buffer.from(`${id}-week-22`), "gggggggg" + FILES.indexOf(id));
+  let j = await (await call("commit", { method: "POST", json: { season: "Summer", week: "Week 22", files } })).json();
+  const batch22 = j.batch;
+  // week 22 builds and goes live: it becomes the last good data
+  await inDir(async d => {
+    await P.onPreBuild({ utils: { build: { failBuild: m => { throw new Error(m); } } }, constants: {} });
+    assert.equal(readFileSync(join(d, ".refresh-data", "LOCATION INFO.xlsx"), "utf8"), "location-week-22");
+    mkdirSync(join(d, "site")); writeFileSync(join(d, "site", "index.html"), 'const ENC = {"salt":1}'); writeFileSync(join(d, "site", "build.json"), "{}");
+    await P.onSuccess({ constants: { PUBLISH_DIR: "site" } });
+  });
+  let m = await st.get("manifest.json", { type: "json" });
+  assert.equal(m.good.batch, batch22);
+
+  // week 23: a new location file; week 22's stays in storage
+  const loc23 = await upload("location", Buffer.from("location-week-23"), "hhhhhhhh1");
+  j = await (await call("commit", { method: "POST", json: { season: "Summer", week: "Week 23", files: { location: loc23 } } })).json();
+  const batch23 = j.batch;
+  assert.equal(await chunks(files.location.v + "-location"), Math.ceil("location-week-22".length / 5));
+  // the Data refresh page still sees week 22 as the last good data
+  assert.ok((await (await call("status")).json()).good.batch === batch22);
+
+  // week 23's build fails: recorded with the build's reason, served to the Data refresh page
+  await inDir(async d => {
+    await P.onPreBuild({ utils: { build: { failBuild: m => { throw new Error(m); } } }, constants: {} });
+    writeFileSync(join(d, ".refresh-data", "failure.txt"), "The dashboard build stopped: LOCATION INFO: 3 rows with figures have a blank Location ID.");
+    await P.onError({ error: new Error("Command failed") });
+  });
+  const b = await (await call("build")).json();
+  assert.equal(b.failed.batch, batch23);
+  assert.match(b.failed.message, /blank Location ID/);
+
+  // a code deploy (no build hook) now builds from week 22's data; a rebuild from the page (build hook) retries week 23
+  await inDir(async d => {
+    await P.onPreBuild({ utils: { build: { failBuild: m => { throw new Error(m); } } }, constants: {} });
+    assert.equal(readFileSync(join(d, ".refresh-data", "LOCATION INFO.xlsx"), "utf8"), "location-week-22");
+    assert.equal(JSON.parse(readFileSync(join(d, ".refresh-data", "config.json"), "utf8")).week, "Week 22");
+  });
+  process.env.INCOMING_HOOK_URL = "https://api.netlify.com/build_hooks/x";
+  await inDir(async d => {
+    await P.onPreBuild({ utils: { build: { failBuild: m => { throw new Error(m); } } }, constants: {} });
+    assert.equal(readFileSync(join(d, ".refresh-data", "LOCATION INFO.xlsx"), "utf8"), "location-week-23");
+    // ... and this time it works: week 23 is the good data and week 22's location file is deleted
+    mkdirSync(join(d, "site")); writeFileSync(join(d, "site", "index.html"), 'const ENC = {"salt":1}'); writeFileSync(join(d, "site", "build.json"), "{}");
+    await P.onSuccess({ constants: { PUBLISH_DIR: "site" } });
+  });
+  delete process.env.INCOMING_HOOK_URL;
+  m = await st.get("manifest.json", { type: "json" });
+  assert.equal(m.good.batch, batch23);
+  assert.deepEqual(m.stale, []);
+  assert.equal(await chunks(files.location.v + "-location"), 0);
+  assert.equal(await chunks(loc23.v + "-location"), Math.ceil("location-week-23".length / 5));
+  assert.equal(await chunks(files.style.v + "-style"), Math.ceil("style-week-22".length / 5), "files that weren't replaced stay");
+});

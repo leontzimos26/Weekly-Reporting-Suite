@@ -279,7 +279,8 @@ GM_DEPARTMENTS = {
     "B15": "Cosmetics",
     "B20": "Apparel", "B25": "Apparel", "B30": "Apparel", "B40": "Apparel", "B45": "Apparel",
     "B50": "Hardgoods", "B55": "Hardgoods",
-    "B75": "Marketplace & Services", "B77": "Marketplace & Services", "B78": "Marketplace & Services",
+    "B75": "Marketplace & Services", "B76": "Marketplace & Services", "B77": "Marketplace & Services",
+    "B78": "Marketplace & Services",
 }
 GM_ORDER = ["Cosmetics", "Apparel", "Hardgoods", "Marketplace & Services"]
 

@@ -535,6 +535,26 @@ test("design: page menus on phones only, Export and View menus, no -0.0", async 
   assert.doesNotMatch(await mainText(), /-0\.0(%| pts)/);
 });
 
+test("filter lists narrow to what the other filters leave: a product type narrows the class groups", async () => {
+  await tab(page, "merchandise"); await page.waitForTimeout(300);
+  const opts = async key => { await page.click(`.fbtn[data-f="${key}"]`); await page.waitForSelector("#popList li");
+    const o = await page.$$eval("#popList li label", ls => ls.map(l => l.textContent.trim())); await page.keyboard.press("Escape"); await page.waitForTimeout(200); return o; };
+  const allTpc = await opts("tpc"), allCg = await opts("cg");
+  // some product type (synthetic data) has rows in only some class groups: its list is a smaller subset
+  const np = (await opts("pt")).length; let narrowed = false;
+  for (let k = 1; k <= np && !narrowed; k++) {
+    await page.click('.fbtn[data-f="pt"]'); await page.waitForSelector("#popList li");
+    await page.hover(`#popList li:nth-child(${k})`); await page.click(`#popList li:nth-child(${k}) .only`); await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+    const cg = await opts("cg");
+    assert.ok(cg.length && cg.every(c => allCg.includes(c)));
+    narrowed = cg.length < allCg.length;
+    await page.click("#resetAll"); await page.waitForTimeout(300);
+  }
+  assert.ok(narrowed, "a product type narrows the class group list");
+  // and back: with nothing picked every class group is listed again
+  assert.equal((await opts("cg")).length, allCg.length);
+});
+
 test("Consumer Spend: season to date, latest week open, LY on retail week and weekday, campaigns", async () => {
   await tab(page, "consumer-spend"); await page.waitForTimeout(500);
   const rows = () => page.$$eval("#main tbody tr", trs => trs.map(tr => ({ cls: tr.className, td: [...tr.querySelectorAll("td")].map(x => x.textContent.trim()) })));

@@ -170,21 +170,11 @@ nav.tabs .ddm a[aria-current="page"] { background: var(--accent-soft); color: va
 /* tables: every other column group shaded, a firm line under the total */
 table.t col.band { background: color-mix(in oklab, var(--accent) 5%, transparent) }
 table.t tr.total td { box-shadow: inset 0 -2px 0 var(--ink) }
-/* mobile: filters fold into one button */
-.fsum { display: none }
+/* phones: the page menus scroll sideways; a menu opens across the screen */
 @media (max-width: 640px) {
-  .mast-top, .mast .band .mast-top { flex-wrap: nowrap; align-items: center; gap: 8px; padding-block: 8px }
-  .mast h1 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0 }
-  .logo { height: 18px } .mast .sub { display: none } .mast .period { font-size: 11.5px; padding: 1px 8px }
-  nav.tabs, nav.tabs.grp { flex-wrap: nowrap; overflow-x: auto } nav.tabs .ddb, nav.tabs > a { padding: 6px 10px 7px; font-size: 13.5px }
+  nav.tabs.grp, nav.tabs.grp.at-start, nav.tabs.grp.at-end { flex-wrap: nowrap; overflow-x: auto; -webkit-mask-image: none; mask-image: none } nav.tabs .ddb { padding: 8px 10px 9px }
+  nav.tabs .ddb .cur { display: none } /* the open group is underlined; its pages are in the menu */
   nav.tabs .ddm { position: fixed; top: auto; left: 12px; right: 12px; min-width: 0 }
-  .fsum { display: flex; gap: 10px; align-items: center; width: 100%; font: inherit; font-size: 14px; font-weight: 600; background: var(--surface); color: var(--ink);
-    border: 1px solid var(--line); border-radius: 20px; padding: 7px 14px; cursor: pointer; text-align: left }
-  .fsum .fs { font-weight: 400; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
-  .fsum.on { border-color: var(--accent); background: var(--accent-soft) } .fsum.on .fs { color: var(--accent) }
-  .filters:not(.open) > :not(.fsum) { display: none }
-  main .kpis { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding-bottom: 2px }
-  main .kpis > .kpi { flex: 0 0 calc(50% - 5px); scroll-snap-align: start }
 }
 
 main { padding-block: 4px 40px; display: grid; gap: 14px }
@@ -381,7 +371,7 @@ table.t thead tr.c:first-child th { top: 0 }
 @media print {
   @page { size: A4 landscape; margin: 10mm }
   body { background: #fff; color: #000 } body::before { display: none }
-  header.mast { position: static } nav.tabs, .filters .fbtn .caret, .reset, #popHost, .toolbar .btn, .toolbar .seg, .toolbar select, .toolbar input, details.defs, .toast, #hbar, .ddm, .fsum { display: none !important }
+  header.mast { position: static } nav.tabs, .filters .fbtn .caret, .reset, #popHost, .toolbar .btn, .toolbar .seg, .toolbar select, .toolbar input, details.defs, .toast, #hbar, .ddm { display: none !important }
   .filters .fbtn { border: 0; padding: 0 6px 0 0; background: none }
   .tscroll { max-height: none; overflow: visible } table.t thead th, table.t th.first, table.t td.first, table.t tr.total td { position: static }
   table.t { font-size: 9px } table.t th, table.t td { height: auto; padding: 1px 4px }
@@ -398,6 +388,8 @@ table.t thead tr.c:first-child th { top: 0 }
 .pgsheet .pghead h2 { margin: 0; font-size: 15px; flex: 1 }
 .pgsheet .pglist { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 12px 16px }
 .pgsheet .pglist a { display: block; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; font-weight: 500; font-size: 14px }
+.pgsheet .pglist .pgg { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; margin: 10px 0 0; padding: 0 2px }
+.pgsheet .pglist .pgg:first-child { margin-top: 0 }
 .pgsheet .pglist a[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600 }
 .pgsheet .pgfoot { padding: 4px 16px 0; color: var(--muted); font-size: 12px }
 .ftog { font: inherit; font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; width: 100%; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; cursor: pointer; margin-top: 10px }
@@ -4634,15 +4626,11 @@ function renderTabs() {
   });
   $("#tabs").innerHTML = out.join("") + vis.filter(p => !used.has(p.id)).map(p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`).join("");
 }
-let filtersOpen = false; // phones: the filters fold into one button until it is tapped
 function renderFilters() {
   const groups = ["Merchandise", "Store", "Product"];
   const anyOn = FILTERS.some(f => sel[f.key]);
   const applies = filterApplies, kept = FILTERS.filter(f => sel[f.key] && !applies(f));
-  const onF = FILTERS.filter(f => sel[f.key] && applies(f));
-  const sumTxt = onF.length ? onF.map(f => `${f.label}: ${sel[f.key].size === 1 ? [...sel[f.key]][0] : sel[f.key].size + " selected"}`).join(" · ") : "All data";
-  $("#filters").classList.toggle("open", filtersOpen);
-  $("#filters").innerHTML = `<button class="fsum${onF.length ? " on" : ""}" id="fsum" aria-expanded="${filtersOpen}">Filters${onF.length ? ` (${onF.length})` : ""}<span class="fs">${esc(sumTxt)}</span></button>` + groups.map(g => {
+  $("#filters").innerHTML = groups.map(g => {
     const fs = FILTERS.filter(f => f.group === g && applies(f)); if (!fs.length) return "";
     return `<div class="fgroup"><span class="glabel">${g}</span>${fs.map(f => {
       const s = sel[f.key];
@@ -5088,13 +5076,15 @@ function closeMenus(except) { $$(".dd .ddm:not([hidden])").forEach(m => { if (m 
 document.addEventListener("click", e => {
   const db = e.target.closest(".ddb");
   if (db) { const m = db.nextElementSibling; closeMenus(m); m.hidden = !m.hidden; db.setAttribute("aria-expanded", String(!m.hidden));
-    if (!m.hidden && !db.closest("nav")) { const r = db.getBoundingClientRect(); m.classList.toggle("r", r.left > window.innerWidth / 2); } return; }
+    const r = db.getBoundingClientRect();
+    if (!m.hidden && !db.closest("nav")) m.classList.toggle("r", r.left > window.innerWidth / 2);
+    if (!m.hidden && db.closest("nav") && NAV_MQ.matches) m.style.top = r.bottom + 2 + "px"; // fixed on phones: just under its button
+    return; }
   const inMenu = e.target.closest(".ddm");
   if (!inMenu || e.target.closest("a, .ddm > .btn")) closeMenus();
 }, true);
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
 document.addEventListener("click", e => {
-  const fs = e.target.closest("#fsum"); if (fs) { filtersOpen = !filtersOpen; $("#filters").classList.toggle("open", filtersOpen); return; }
   const b = e.target.closest(".fbtn"); if (b && !b.disabled) { if (popKey === b.dataset.f) closePop(); else openPop(b.dataset.f, b); return; }
   if (e.target.id === "resetAll") { for (const k in sel) delete sel[k]; if (current && current.styles) styleMix = "user"; closePop(); scheduleUpdate(); }
 });
@@ -5406,7 +5396,11 @@ function tabIntoView() {
 $("#tabs").addEventListener("scroll", tabEdges, { passive: true });
 new MutationObserver(() => requestAnimationFrame(tabIntoView)).observe($("#tabs"), { childList: true });
 function pgOpen() {
-  $("#pgList").innerHTML = PAGES.filter(p => !p.hidden).map(p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`).join("");
+  const vis = PAGES.filter(p => !p.hidden), byId = new Map(vis.map(p => [p.id, p])), used = new Set();
+  const pa = p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`;
+  $("#pgList").innerHTML = NAV.map(([g, ids]) => { const ps = ids.map(id => byId.get(id)).filter(Boolean); ps.forEach(p => used.add(p.id));
+      return ps.length ? `<h3 class="pgg">${esc(g)}</h3>${ps.map(pa).join("")}` : ""; }).join("")
+    + (vis.some(p => !used.has(p.id)) ? `<h3 class="pgg">More</h3>${vis.filter(p => !used.has(p.id)).map(pa).join("")}` : "");
   $("#pgFoot").textContent = $("#sub").textContent;
   $("#pgSheet").hidden = false; const a = $("#pgList a[aria-current]") || $("#pgList a"); if (a) a.focus();
 }

@@ -838,6 +838,7 @@ function renderMfpTable(page, st, main, { title, cols, rows, total, extraBar, no
   rows.sort(sortFn);
   const q = st.q.trim().toLowerCase();
   const leaves = q ? rows.filter(r => r.label.toLowerCase().includes(q)) : rows;
+  if (q) { total = {}; leaves.forEach(r => addInto(total, r.a)); } // the Total row adds up the rows the search leaves
   const tree = view.levels && st.subs;
   const shown = tree ? treeRows(leaves, view.levels, sortFn, st.collapsed) : leaves;
   lastTable = { cols, first: view.label, rows: shown.map(r => ["  ".repeat(r.depth || 0) + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]), total: ["Total", ...cols.map(c => c.f(total))], kinds: shown.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") };
@@ -4984,6 +4985,9 @@ function renderPage() {
   rows.sort(sortFn);
   const q = st.q.trim().toLowerCase();
   const leaves = q ? rows.filter(r => r.label.toLowerCase().includes(q)) : rows;
+  // the Total row adds up the rows the search leaves (the filters are already in every row); the KPI tiles above
+  // and the "% of" shares stay on everything the filters keep
+  const tableTotal = q ? leaves.reduce((t, r) => (addInto(t, r.a), t), {}) : total;
   const tree = view.levels && st.subs;
   let shown = tree ? treeRows(leaves, view.levels, sortFn, st.collapsed) : leaves;
   const SB = SUB_BY[page.id], brandable = SB && (!SB.view || SB.view === view.id) && !view.lookup() && !view.pair;
@@ -5002,7 +5006,7 @@ function renderPage() {
   const brandSeg = nwAgg ? `<span class="seg" role="group" aria-label="New styles underneath" title="List the new styles under each ${esc(view.label.toLowerCase())}"><button data-nstyles="1" aria-pressed="${!!st.nstyles}">Show styles</button><button data-nstyles="0" aria-pressed="${!st.nstyles}">Hide styles</button></span>` : brandable ? `<span class="seg" role="group" aria-label="Show ${SB.label} underneath" title="List ${SB.label} under each ${esc(view.label.toLowerCase())} that has more than one"><button data-brands="1" aria-pressed="${!!st.brands}">Show ${SB.label}</button><button data-brands="0" aria-pressed="${!st.brands}">Hide ${SB.label}</button></span>` : "";
   const viewSeg = page.views.length > 1 ? `<label class="note" for="viewSel">Rows by</label><span class="seg" role="group" aria-label="Rows by">${page.views.map(v => `<button data-view="${v.id}" aria-pressed="${v.id === view.id}">${esc(v.label)}</button>`).join("")}</span>` : "";
   const sw = view.swatch;
-  lastTable = { cols: cols, first: view.label, rows: shown.map(r => ["  ".repeat(r.depth || 0) + (r.brand ? "· " : "") + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]), total: ["Total", ...cols.map(c => c.f(total))], kinds: shown.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") };
+  lastTable = { cols: cols, first: view.label, rows: shown.map(r => ["  ".repeat(r.depth || 0) + (r.brand ? "· " : "") + r.label + (r.sub ? " total" : ""), ...cols.map(c => c.f(r.a))]), total: ["Total", ...cols.map(c => c.f(tableTotal))], kinds: shown.map(r => r.sub ? "sub" + Math.min(r.depth, 2) : "") };
   const subSeg = view.levels ? `<span class="seg" role="group" aria-label="Subtotals" title="Subtotal by ${esc(view.levelNames)}"><button data-subs="1" aria-pressed="${!!st.subs}">Subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Flat</button></span>` : "";
   const rowHtml = r => {
     const pad = `style="padding-left:${8 + (r.depth || 0) * 16}px"`;
@@ -5018,7 +5022,7 @@ function renderPage() {
       ${exportBtns(true)}
       <span class="note">${leaves.length} of ${rows.length} rows${page.newness ? `. New = ${styleKey().nouns} ranged 1–${newWks} weeks (# of wks ranged in the style info export), national; % of sales and % of SOH cost are against every style in the row (a style's, against every style in its ${esc(view.label.toLowerCase())})` : ""}${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : `. Aged stock shows in the ${page.views.filter(v => v.agedKey).map(v => v.label).join(" and ")} view${page.views.filter(v => v.agedKey).length > 1 ? "s" : ""}`) : ""}</span></div>
     <div class="tscroll"><table class="t">${headerHtml(cols, view.label, st)}<tbody>
-      <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
+      <tr class="total"><td class="first">Total</td>${cellsHtml(cols, tableTotal)}</tr>
       ${firstBatch(shown, rowHtml, cols.length + 1)}
     </tbody></table>${shown.length ? "" : `<div class="empty">No rows match these filters.</div>`}</div>
     ${defsHtml()}

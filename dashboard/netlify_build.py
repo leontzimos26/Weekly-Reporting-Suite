@@ -16,7 +16,7 @@ DATA = ROOT / ".refresh-data"
 SITE = ROOT / "site"
 OUT_BLOBS = ROOT / ".netlify" / "blobs" / "deploy" / "refresh-out"
 INDEX_FILES = {"class_index": "Class Group Index.xlsx", "store_index": "Store Index.xlsx",
-               "mfp_index": "Index MFP.xlsx", "mfp_bridge": "MFP Bridge Overrides.xlsx"}
+               "mfp_index": "Index MFP.xlsx"}
 
 
 def keep_live():
@@ -61,29 +61,37 @@ def main():
     cfg = json.loads((DATA / "config.json").read_text())
     f = lambda n: str(DATA / n)
     have = lambda n: (DATA / n).exists()
+
+    def parts(n):
+        """A report and its other files when it was uploaded in several ("<name> (2).xlsx", "(3)", ... in order)."""
+        stem = n[:-5]
+        more = sorted(DATA.glob(f"{stem} (*).xlsx"), key=lambda q: int(q.stem.rsplit("(", 1)[1].rstrip(")")) if q.stem.rsplit("(", 1)[1].rstrip(")").isdigit() else 0)
+        return [f(n)] + [str(q) for q in more]
     SITE.mkdir(exist_ok=True)
     OUT_BLOBS.mkdir(parents=True, exist_ok=True)
     args = [sys.executable, str(ROOT / "dashboard" / "build_dashboard.py"),
-            "--location", f("LOCATION INFO.xlsx"), "--style", f("STYLE INFO.xlsx"),
-            "--class-index", f("Class Group Index.xlsx"), "--store-index", f("Store Index.xlsx"),
+            "--location", *parts("LOCATION INFO.xlsx"), "--style", *parts("STYLE INFO.xlsx"),
             "--season", cfg["season"], "--week", cfg["week"], "--out", str(SITE / "index.html"),
             "--style-out", str(SITE / "styles.bin")]  # style data loads when a style tab opens
+    # index files: optional (the refresh-data plugin fills in the live build's copy when there's no upload)
+    if have("Class Group Index.xlsx"):
+        args += ["--class-index", f("Class Group Index.xlsx")]
+    if have("Store Index.xlsx"):
+        args += ["--store-index", f("Store Index.xlsx")]
     if have("MFP Upload.xlsx"):
-        args += ["--mfp", f("MFP Upload.xlsx"), "--mfp-bridge-out", str(OUT_BLOBS / "mfp_bridge_out.xlsx")]
+        args += ["--mfp", *parts("MFP Upload.xlsx"), "--mfp-bridge-out", str(OUT_BLOBS / "mfp_bridge_out.xlsx")]
         if have("Index MFP.xlsx"):
             args += ["--mfp-index", f("Index MFP.xlsx")]
-        if have("MFP Bridge Overrides.xlsx"):
-            args += ["--mfp-bridge", f("MFP Bridge Overrides.xlsx")]
     if have("Aged Health.xlsx"):
-        args += ["--aged", f("Aged Health.xlsx"), "--aged-bridge-out", str(OUT_BLOBS / "aged_bridge_out.xlsx")]
+        args += ["--aged", *parts("Aged Health.xlsx"), "--aged-bridge-out", str(OUT_BLOBS / "aged_bridge_out.xlsx")]
     if have("ASR OOS.xlsx"):
-        args += ["--asr", f("ASR OOS.xlsx")]
+        args += ["--asr", *parts("ASR OOS.xlsx")]
     if have("Promo.xlsx"):
-        args += ["--promo", f("Promo.xlsx")]
+        args += ["--promo", *parts("Promo.xlsx")]
     if have("MYER OOS LOCATION.xlsx"):
-        args += ["--oos-loc", f("MYER OOS LOCATION.xlsx")]
+        args += ["--oos-loc", *parts("MYER OOS LOCATION.xlsx")]
     if have("Customer Spend Report.xlsx"):
-        args += ["--cs", f("Customer Spend Report.xlsx")]
+        args += ["--cs", *parts("Customer Spend Report.xlsx")]
     subprocess.run(args, check=True, cwd=ROOT / "dashboard")
     # keep the index files this build used, so the Data refresh page can offer the live versions
     # even when they were never uploaded through it (keys: idx_<file id>, see FILES in refresh.mts)

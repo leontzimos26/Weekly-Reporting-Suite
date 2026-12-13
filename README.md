@@ -26,6 +26,39 @@ file with AES-256-GCM, using a key derived from the password (PBKDF2-SHA256). Th
 for the password before it shows anything, and the numbers can't be read from the file without it.
 Keep the password out of this repository.
 
+**Upload layouts (BigQuery plan).** Each weekly upload is one BigQuery view at the same grain as today's file, with
+the headings on row 1 and only the columns the build reads (the Data refresh page's "Download template" gives each one):
+location sales and stock (location x class group x brand x product type x clearance cycle, IDs only), style sales and stock (style
+colour, national, read by heading: Class Group ID, Brand, Supplier, Clearance Cycle, Style Colour, Style Colour
+description, ...), ASR (style colour x location x quintile, no names), OOS by location (no names), MFP (Week, Class
+Group ID, Regular or clearance, then the measures, one value per cell), customer spend, promo (13 columns) and aged
+health (Class Group plus ten measures; the variances and stock are worked out by the dashboard). Names, regions and the
+merchandise hierarchy come from the Class Group Index and Store Index; descriptions on the ASR tab come from the style
+data. The older cube export layouts (title rows, names beside the IDs) still build, and the page checks a dropped file
+against whichever layout it is in. The Store Index can be the current ten columns or the plan's eight (Location ID,
+Location name, Store type, Region ID, Region, Store cluster, Fulfilment type, David Jones index).
+
+**Clearance cycle.** The location upload carries a Clearance Cycle column in place of NCV ID: "No Clearance Cycle" is
+full price, and every other cycle is clearance, named by its colour (the part after the dash of an "NCV OCT 2026-Orange"
+style value); a blank cycle is clearance too, shown as "(blank)". Older files with NCV ID still build ("No NCV" = full
+price). The style data reads its Clearance Cycle the same way. Pages, filters and columns say "Clearance cycle" (the
+Clearance cycle colour page, the Clearance cycle colour and Clearance cycle filters); full price shows as "No clearance cycle".
+
+**Style colour or SKU.** The style data and the ASR file key on a "Style Colour" or "SKU" column (Cosmetics, Hardgoods and
+Marketplace & Services are by SKU), or an older "Style" column. The cube exports with headings on row 3 are read by position,
+whatever their columns are headed. A file can have both columns, with each row filled in one of them: SKU joins to Style
+Colour, and SKU description to Style Colour description, so Apparel and the SKU departments sit in one style table.
+In the style upload, "# Weeks Ranged" comes right after "Replenishment Ind"; the Newness tab reads it.
+
+**GM Departments.** The level above TPC: Cosmetics (B15), Apparel (B20, B25, B30, B40, B45), Hardgoods (B50, B55) and
+Marketplace & Services (B75, B77, B78), from the class group's TPC code. An optional "GM Department" column in the Class
+Group Index overrides it; TPCs not listed are "Unmapped". GM Department is a filter, a "Rows by" view on Merchandise,
+Category report, WSSI, Swing, Forward look and Aged health, a subtotal level above TPC once the data holds more than one
+department, and rows in the email's total table. Promotions keep every TPC above plus the B70 apparel concessions and
+cross-company offers. Cosmetics, Hardgoods and Marketplace & Services are by SKU: on the style pages (Top 100, Newness,
+ASR) the style column reads "Style colour" for Apparel only, "SKU" when only the other departments are in the filters,
+and "Style colour / SKU" for a mix.
+
 **Style colour.** The style info and ASR OOS exports can carry **Style Colour** in place of Style
 (same position: code then description). The build picks it up from the heading, joins the two files on
 it, and the style pages show style colours: "Top 100 style colours", a "Style colour" column and "New
@@ -42,6 +75,15 @@ compresses tighter than JSON and loses nothing.
 The source data and the built HTML are git-ignored because they hold trading data
 and this repository is public.
 
+### Picking TPCs when it opens
+
+Each time the dashboard opens (after the password) it asks which TPCs to view. Tick any mix, a whole GM Department,
+or Select all; the last choice is ticked to start with. Only the location rows of the TPCs ticked are kept in the
+page, and the class group levels outside them drop out of every page, filter list and export (the export's filter
+line names the TPCs loaded). The TPCs button at the top changes the choice without reloading. A link can skip the
+question: `?tpc=all`, or TPC codes such as `?tpc=B20,B30`. The file still downloads whole: the choice saves the
+work in the browser, not the download.
+
 ### Pages
 
 | Page | Rows by |
@@ -50,38 +92,37 @@ and this repository is public.
 | Newness | The Brand report (this year only) for new styles: 4 Weeks New (ranged 1–4 weeks) or 8 Weeks New (1–8 weeks), from the `# of wks ranged` column of the style info export. Rows by brand, product type or class group; new styles, % of sales and % of SOH cost against every style in the row, ASP $ inc GST and online mix. "Show styles" lists each row's new styles underneath (their % of sales and % of SOH cost are against every style in that row). National (the style extract has no location). Shows a note until the export has the column |
 | Product type | Product type, with aged stock over 6 months at cost and its % of SOH cost |
 | Brand | Brand, with aged stock over 6 months at cost and its % of SOH cost |
-| NCV cycle colour | Full price (No NCV) vs clearance (NCV colours), by colour or full cycle. This year only, with aged stock |
+| Clearance cycle colour | Full price (no clearance cycle) vs clearance (clearance cycle colours), by colour or full cycle. This year only, with aged stock |
 | Location | Location subtotalled by store type (B&M etc.) then region; by region; or stores listed under cluster, store type, DJ index or fulfilment type. Fulfilment type adds fulfilment units (demand − sales) and % of demand, ranked by fulfilment units |
 | Merchandise | Class group subtotalled by TPC, merchandise mix and category; or TPC, major category, category, merchandise mix |
 | Top 10 styles (hidden for now; set `hidden: false` on the page in `template.html` to switch it back on) | Cards for the top 10 styles with a "Find on Myer" link (myer.com.au search on the style code) and, when a SerpApi key is set, the first Google Images result for Myer + style code + supplier colour |
 | ASR | Automatic replenishment from the ASR OOS extract (`--asr "ASR OOS.xlsx"`): OOS % (OOS count ÷ sku/loc count) and weeks cover (SOH units ÷ (next 13 wk forecast ÷ 13)) by quintile, category and store, plus style opportunities and overages bridged to the style data (sell rate = higher of STD and last 4 weeks average) |
 | Swing report risk | Below the swing table: last 4 weeks trend vs LY applied to the next 4 weeks and BTA, the gap to plan, and stock cover on the next 4 weeks plan, with at-risk and upside lists (thresholds stated on the page) |
-| Promotions | From the promotional activity sheet (`--promo "Promo.xlsx"`, apparel TPCs plus apparel concessions): offers live in a chosen week vs the same week LY, days on offer by business or TPC with risk flags (off offer vs LY, fewer days, not approved), the live offer list, and effectiveness of completed weeks (promo days and depth vs LY against MFP sales vs LY, by week, TPC and campaign) |
-| Consumer Spend | From the Customer Spend Report (`--cs "Customer Spend Report.xlsx"`, day x class group): customer spend, B&M and online spend, each TY, LY, var $ and var %. The latest date in the file is the as-at day and its season runs from week 1 (the Week column of that day); the half-year labels are not used. Weeks run Sunday to Saturday. LY is the same retail week and weekday of the season before (Wk 13 Monday vs Wk 13 Monday LY). The default shows season to date, the latest week open with its days and the earlier weeks collapsed, newest first. Picking one promotional campaign (from the promo sheet) shows the days any of its offers run, against LY's run of the same campaign aligned weekday to weekday from each run's start, with the shift explained. A campaign can be narrowed to one of its events (from the event description), named with the retail week its offer started ("Wk 15 · 3-Day Offers") and compared with LY's run of the same event starting nearest that week; a chosen event is subtotalled as one event across every week it runs in. Every day either run had an offer shows both years' spend for the same matched day; days with no offer LY (incremental TY days) or no offer TY are highlighted on the date, and the totals split into LFL days, incremental TY days and LY-only days. The class group filters apply |
-| Marketing calendar | Every promotion in the promo sheet as a calendar: days down the page (Sunday to Saturday weeks), TPCs across (plus cross-company), one bar per event (from the promo sheet's event description, e.g. Black Friday · MYER one Exclusive 1-Day Beauty Offers) headed by its overall campaign, spanning the days its offers run, shaded by its deepest % off and labelled with the campaign, offer count and headline offer. Click a bar for its offers; click a TPC to see it by business (the promo sheet's level below TPC), then a business to see only its offers beside the TPC-wide ones (consumer spend stays at TPC level). Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden unless ticked. Each bar lists as many of its offers as fit, deepest first, and hovering a bar lists every offer loaded for it. Show TY, LY, or TY vs LY side by side (LY on the same retail week and weekday); the day the data runs to is marked with a teal line, and today (the viewer's Melbourne date, so it moves on by itself each day) with a single semi-transparent red line across the page. Bar colour is the event type, in pastel tones: black for Black Friday / Black November / Cyber, red for Wardrobe Wins and Brands We Love, lilac for Super Weekend, green for Christmas and gifting, yellow for Mid Season and Stocktake Sales, and blue/teal for everything else. Within each colour the tone is the deepest % off (light under 30%, mid 30–49%, deep 50%+). Badges on each bar give its offer count, M-One when any offer reads MYER one, and the range of % off across its offers (one figure when they match); the export has lowest and deepest % off; LY bars are hatched. When the Customer Spend Report is loaded, a Consumer spend strip beside the days shows spend and % vs LY by day (week totals on the Sunday hover), opening to B&M, online $ and online as a % of consumer spend. In TY vs LY, the TY spend strip and TY columns come first, then the LY spend strip and LY columns; one button opens both strips, and the days stay pinned on the left. The Class group filter is not offered on this tab, since the promo file has no class groups |
+| Promotions | From the promotional activity sheet (`--promo "Promo.xlsx"`, every TPC with a GM Department plus apparel concessions): offers live in a chosen week vs the same week LY, days on offer by business or TPC with risk flags (off offer vs LY, fewer days, not approved), the live offer list, and effectiveness of completed weeks (promo days and depth vs LY against MFP sales vs LY, by week, TPC and campaign) |
+| Consumer Spend | From the Customer Spend Report (`--cs "Customer Spend Report.xlsx"`, day x class group, and brand when it has a Parent Brand column after Weekday): customer spend, B&M and online spend, each TY, LY, var $ and var %. Three views: **Week / Event view** (below), **Days out** (further below) and **Merchandise view**, which sums the same measures over the season to date, one week, or a campaign / event (the same days and LY alignment as the Week / Event view) and breaks them down by TPC > merchandise mix > category > class group > brand. Each level switches on or off in any mix; the levels on nest in that order, the innermost as rows and the rest as subtotals. Brands follow the Merchandise tab: brands sharing a first word within a class group are merged, and a class group with one brand shows as the class group. Without a Parent Brand column the brand level is off (the upload check warns but the rebuild still runs). Week / Event view: The latest date in the file is the as-at day and its season runs from week 1 (the Week column of that day); the half-year labels are not used. Weeks run Sunday to Saturday. LY is the same retail week and weekday of the season before (Wk 13 Monday vs Wk 13 Monday LY). The default shows season to date, the latest week open with its days and the earlier weeks collapsed, newest first. Picking one promotional campaign (from the promo sheet) shows the days any of its offers run, against LY's run of the same campaign aligned weekday to weekday from each run's start, with the shift explained. A campaign can be narrowed to one of its events (from the event description), named with the retail week its offer started ("Wk 15 · 3-Day Offers") and compared with LY's run of the same event starting nearest that week; a chosen event is subtotalled as one event across every week it runs in. Every day either run had an offer shows both years' spend for the same matched day; days with no offer LY (incremental TY days) or no offer TY are highlighted on the date, and the totals split into LFL days, incremental TY days and LY-only days. Days out: pick a date (Christmas Day, Christmas Eve, Boxing Day, Black Friday, Mother's Day, Father's Day, Valentine's Day, or any date typed in) and see spend in 7-day slots counting back from it (4 weeks out … 1 week out, then the day itself) or, with Days forward, the day and 1, 2, 3… weeks after; 1 to 12 weeks. Each day sits beside its like-for-like day LY: the same date LY (25 Dec vs 25 Dec), the same event LY for a moving event (Black Friday LY), or switched to the same retail week and weekday LY. Days with no TY data yet show LY only; subtotals compare only the days TY has data for (LFL to date), with LY for the whole window and LY still to come shown above. Below it, the Merchandise view's breakdown (same levels and toggles) over the same TY and LY days, for the whole window or one slot. The class group filters apply |
+| Marketing calendar | Every promotion in the promo sheet as a calendar: days down the page (Sunday to Saturday weeks), TPCs across (plus cross-company), one bar per event (from the promo sheet's event description, e.g. Black Friday · MYER one Exclusive 1-Day Beauty Offers) headed by its overall campaign, spanning the days its offers run, shaded by its deepest % off and labelled with the campaign, offer count and headline offer. A **By TPC / Total company** toggle puts every TPC in view (and cross-company) in one Total company column instead: an event run by several TPCs becomes one bar from its first to its last day in any of them, and its offers table names each offer's TPC; the GM Department and TPC filters, and the TPCs picked when the dashboard opens, still decide which TPCs go in. Click a bar for its offers; click a TPC to see it by business (the promo sheet's level below TPC), then a business to see only its offers beside the TPC-wide ones (consumer spend stays at TPC level). Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden unless ticked. A **Summer / Winter** toggle picks the half of the financial year (Summer late July to January, Winter February to July; from the promo sheet's season codes, SH27 = Summer FY27, WH26 = Winter FY26, or the season dates); TY is that half this financial year and LY the same half last financial year (Summer 27 vs Summer 26, Winter 27 vs Winter 26). It opens on the season today (Melbourne / Sydney date) falls in. A TY season with no offers in the sheet yet is laid out from its dates (Winter = Summer + 26 weeks) so LY still lines up. The build keeps every season of this financial year and last; the Promotions page compares the latest season with the same half LY. Each bar lists as many of its offers as fit, deepest first, and hovering a bar lists every offer loaded for it. Show TY, LY, or TY vs LY side by side (LY on the same retail week and weekday); the day the data runs to is marked with a teal line, and today (the viewer's Melbourne date, so it moves on by itself each day) with a single semi-transparent red line across the page. Bar colour is the event type, in pastel tones: black for Black Friday / Black November / Cyber, red for Wardrobe Wins and Brands We Love, lilac for Super Weekend, green for Christmas and gifting, yellow for Mid Season and Stocktake Sales, and blue/teal for everything else. Within each colour the tone is the deepest % off (light under 30%, mid 30–49%, deep 50%+). Badges on each bar give its offer count, M-One when any offer reads MYER one, and the range of % off across its offers (one figure when they match); the export has lowest and deepest % off; LY bars are hatched. When the Customer Spend Report is loaded, a Consumer spend strip beside the days shows spend and % vs LY by day (week totals on the Sunday hover), opening to B&M, online $ and online as a % of consumer spend. In TY vs LY, the TY spend strip and TY columns come first, then the LY spend strip and LY columns; one button opens both strips, and the days stay pinned on the left. The Class group filter is not offered on this tab, since the promo file has no class groups |
 | Aged health | Aged stock over 6 months at cost (LY, TY, var), aged mix % of stock, and the full price / clearance split, by category, class group, TPC or merch mix (`--aged "Aged Health.xlsx"`) |
 | Category report | MFP: Sales, markdown %, deals, 2nd GP, GP %, intake and stock, columns LY / BD / CP / TY with $ and % variance to the chosen basis. Week, MTD, STD or YTD; total, regular or clearance; rows by category, class group, TPC or merch mix |
 | WSSI | The same MFP columns, one row per week with month and season subtotals; weeks up to the as-at week are shaded as actualised |
 | Swing report | Sales for the last 4 weeks and STD against the next 4 weeks and BTA (rest of the season), with the swing in variance %, the BTA sales risk at the STD run rate, and the swing by quarter for quarters not yet started (like for like, Winter week 27 left out) |
 | Top 100 styles | Top 50 to 2000 styles, with each style's Replen Ind (`Replenishment Ind`) and Replen quintile (A–E-Replen from `Replen-Quintile`), each also a filter on this page only (the table draws 200 rows at a time; copy and export take them all), ranked by sales $, units or 2nd GP $ for the chosen period, or by SOH units, SOH cost or aged stock cost (styles that hold stock but did not sell are included). Sales units with online units and online mix % (week only), LY and var %; sales $ vs LY; SOH units vs LY; aged stock over 6 months at cost and its % of SOH cost; OOS % from the ASR extract where the style is on it |
 
-Filters across the top of every page: TPC, major category, category, class group,
+Filters across the top of every page: GM Department, TPC, major category, category, class group,
 merchandise mix and remit (Class Group Index); region, store type, store cluster, fulfilment type,
-David Jones index and location (Store Index); brand, product type, NCV colour and NCV cycle.
+David Jones index and location (Store Index); brand, product type, clearance cycle colour and clearance cycle.
 Merchandise and store filters cascade, so picking a TPC narrows the category lists.
 
 Remit is read from an optional column headed "Remit" in the Class Group Index (any position after the
 first nine columns). Class groups with a blank remit, or every class group when the file has no Remit column,
 show as "Unmapped". Remit is a filter, a "Rows by" view on Merchandise, Category report, Swing report and
-Aged health, a "Remit, then ..." view on Brand, Product type and NCV (rows subtotalled by remit), a Remit
-filter on the Executive summary, a column in Top 100 styles, and a column in the MFP and aged health bridge downloads. The MFP
-bridge overrides workbook can also carry a Remit column.
+Aged health, a "Remit, then ..." view on Brand, Product type and Clearance cycle colour (rows subtotalled by remit), a Remit
+filter on the Executive summary, a column in Top 100 styles, and a column in the MFP and aged health bridge downloads.
 
-### Column order (Product type, Brand, NCV, Location, Merchandise)
+### Column order (Product type, Brand, Clearance cycle colour, Location, Merchandise)
 
 A Week / HTD switch on every page sets the period for the sales, markdown and GP columns.
 Hide LY removes the last-year columns. Subtotals / Flat switches subtotal rows on the Location,
-Merchandise and NCV pages; click a subtotal row to collapse it.
+Merchandise and Clearance cycle colour pages; click a subtotal row to collapse it.
 
 1. Sales units: LY, sell-thru LY, TY, sell-thru TY, var, var %
 2. Sales $: LY, TY, var, var %
@@ -102,18 +143,18 @@ All source data is ex GST. GST (× 1.1) is added only to ASP $ inc GST (Merchand
 - GP % = 2nd GP $ ÷ sales $ for the same period.
 - SOH at cost = `SOH WAC $`. SOH $ at retail appears only on the Top 100 styles page, straight from the style extract.
 - HTD and stock dollar values are stored to the whole dollar.
-- NCV: No NCV = full price; any NCV colour = clearance, each colour a clearance cycle.
-- Aged stock = `Aged >6Mth SOH WAC $` from the style extract, national only: by brand, product type and NCV colour, and per style on Top 100. Aged % = aged ÷ `SOH WAC $`.
+- Clearance cycle: "No Clearance Cycle" = full price; every other cycle (and a blank one) = clearance, each colour a clearance cycle.
+- Aged stock = `Aged >6Mth SOH WAC $` from the style extract, national only: by brand, product type and clearance cycle colour, and per style on Top 100. Aged % = aged ÷ `SOH WAC $`.
 - Top 100 OOS % = `OOS Count` ÷ `Sku/Loc Count` for the style across all quintiles in the ASR extract. Online units come from `Online Sales Un`, which the style extract has for the week only.
-- The Top 100 page uses the style extract, which has no location, so store and NCV cycle filters are hidden there.
+- The Top 100 page uses the style extract, which has no location, so store and clearance cycle filters are hidden there.
 
 ### Export
 
-Merchandise (class group view), Product type and Brand have a toggle that lists brands (or product types, on the Brand page) under each row with more than one. Location, Brand, NCV and Product type carry a stock-to-sales block: % of stock (SOH cost), % of sales $, alignment (pts) and an index.
+Merchandise (class group view), Product type and Brand have a toggle that lists brands (or product types, on the Brand page) under each row with more than one. Location, Brand, Clearance cycle colour and Product type carry a stock-to-sales block: % of stock (SOH cost), % of sales $, alignment (pts) and an index.
 
 Dollar values default to $000 (whole thousands) on every page except style-level data; the $ / $000 toggle switches back.
 
-The **executive email** covers topline performance to forecast with one comment per TPC, an aged inventory aside, top 10 product types and brands (with MD % LY and sell-thru LY), NCV, regions, and the DJs combat plan (stores flagged `2026 Closure` in the Store Index's David Jones Index vs all B&M stores, plus the categories beating their national trend there season to date). At total level the topline is one Sales and GP table, TY plus the variance $ and % to LY, CP and budget, with rows in this order and no subtotals: Total apparel, National Brands, MEBs, Concessions, the remits (once the Class Group Index has a Remit column), then the TPCs; its commentary covers the mixes and remits too. The executive summary headlines and the email add a remit performance line vs LY and vs the forecast or budget picked on the summary.
+The **executive email** ("MYER Department Store Weekly Dashboard", with a "Total MYER" table) covers topline performance to forecast with one comment per TPC, an aged inventory aside, top 10 product types and brands (with MD % LY and sell-thru LY), clearance cycle, regions, and the DJs combat plan (stores flagged `2026 Closure` in the Store Index's David Jones Index vs all B&M stores, plus the categories beating their national trend there season to date). At total level the topline is one Sales and GP table, TY plus the variance $ and % to LY, CP and budget, with rows in this order and no subtotals: Total apparel, National Brands, MEBs, Concessions, the remits (once the Class Group Index has a Remit column), then the TPCs; its commentary covers the mixes and remits too. The executive summary headlines and the email add a remit performance line vs LY and vs the forecast or budget picked on the summary.
 
 Every page has **Export to Excel** (a real .xlsx workbook of the page as filtered, built in the
 browser with no library: true number formats, column widths, subtotal shading, frozen headers, with group headers merged and centred) and **Print / PDF** (landscape print layout; pick
@@ -129,7 +170,7 @@ Pass `--mfp "MFP Upload.xlsx" --mfp-index "Index MFP.xlsx"`. The as-at week come
 and the WSSI shading move with each refresh. TY is the working plan (actuals to the as-at week, forecast after),
 BD is budget and CP is the current plan (latest forecast). Class groups missing from the Class Group Index get an
 inferred hierarchy (TPC from the nearest class group ID, merch mix from the name prefix); `--mfp-bridge-out` writes
-the bridge used, and `--mfp-bridge` reads the same layout back as overrides.
+the bridge used (to map a class group, add it to the Class Group Index).
 
 **Forward look** (MFP and ASR). For each category, or other MFP view, the page projects stock at cost week by week
 over the next 4 or 6 weeks.
@@ -160,8 +201,24 @@ The live site rebuilds itself from the dashboard's **Data refresh** page (passwo
   `dashboard/netlify_build.py`, which publishes the encrypted page to `site/`. It refuses to publish
   without `DASHBOARD_PASSWORD`.
 - The weekly files are the location and style extracts, MFP Upload, Aged Health, ASR OOS, Promo and the
-  Customer Spend Report (saved as `Customer Spend Report.xlsx`; checked for its Day, Class Group, Week, Customer
-  Spend $, B&M and Online Spend headings on row 1).
+  Customer Spend Report (saved as `Customer Spend Report.xlsx`; the "Consumer Spend for Dashboard" cube export: checked for its
+  Day, Class Group, Week, Customer Spend $, Customer Spend $ POS (B&M) and Customer Spend $ ORDERS (online) headings on
+  row 1, with the class group name in the unheaded column after Class Group; the older B&M / Online Spend headings still
+  work; warned when the optional Parent Brand column, after Weekday, is missing).
+- **Index files are optional.** A rebuild never waits for the Class Group Index, Store Index or Index MFP: it uses
+  the last upload, else the copy the live build used, else builds without it (class groups or locations show as
+  Unmapped, and the MFP pages wait for Index MFP).
+- **Deleting uploads.** Each saved upload has a Delete button (click twice); a report saved in several files lists
+  each file with its own Delete, plus one for the whole report. Deleting changes nothing live until the next rebuild,
+  and a rebuild waits until every required file is uploaded again (optional files can just go). Files dropped but not
+  yet uploaded have a Remove button. Uploads that stopped part-way are counted, with a button to delete them.
+- **A report in several files.** A weekly report too big for one export can be dropped as several files at once (up
+  to 20; the index files stay one file). Each part is checked, the parts must share one layout (the same headings on
+  the same row), and they upload as one report. The refresh function keeps the parts in order (`more` on the
+  manifest entry), the plugin writes them as `<name>.xlsx`, `<name> (2).xlsx`, ..., and the build joins them
+  (`dashboard/books.py`): later parts' title and heading rows are skipped and rows repeated across parts (an overlap
+  where the export was split) are dropped. On the command line, give a report's files one after another
+  (`--location "LOCATION INFO (1).xlsx" "LOCATION INFO (2).xlsx"`).
 - **Upload checks.** Each dropped file is read in the browser before anything uploads, using the rules the build
   publishes (`upload_rules()` in `build_dashboard.py`). The page streams the zip and reads only what it needs.
   - **Fail, which blocks the rebuild:**

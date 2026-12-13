@@ -17,7 +17,9 @@ R = random.Random(20261203)
 TPCS = [("B20", "Footwear & Accessories"), ("B25", "Intimate Apparel"), ("B30", "Childrens"), ("B40", "Menswear"), ("B45", "Womens Apparel")]
 MIXES = ["MEBs", "National Brand", "Merchandise Concession"]
 PREFIX = {"MEBs": "PB", "National Brand": "NB", "Merchandise Concession": "NT"}
-BRANDS = [f"Brand {c}" for c in "ABCDEFGHIJKL"]
+# Calvin Klein's three share a first word, so Style info merges them; The Grinch and The Lion King only share "The"
+BRANDS = ["Alpha", "Calvin Klein", "Calvin Klein Jeans", "Calvin Klein Women", "The Grinch", "The Lion King",
+          "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"]
 PTS = ["Top", "Dress", "Jeans", "Shirt", "T-Shirt", "Bra", "Sandals", "Boots", "Jacket", "Shorts"]
 NCVS = ["No NCV", "NCV JAN 2027-Orange", "NCV FEB 2027-Red", "NCV DEC 2026-Blue"]
 REGIONS = [(10, "VIC"), (20, "NSW"), (30, "QLD"), (40, "SA"), (50, "WA")]
@@ -255,23 +257,45 @@ def promo():
                              t, R.choice(biz.get(t, [t.split(" - ")[-1] + " Business"])), (b - a).days + 1,
                              pd.Timestamp(a), pd.Timestamp(b), R.choice(["Closed", "Approved", "Live"])] + ["Y"] * 6 + [R.choice(["Y", "N"]), "Y",
                              R.choice(["All Stores", "Selected Stores"])] + [None] * 20 + [round(R.uniform(0, 0.4), 4), round(R.uniform(0, 0.4), 4)])
+    # winter halves on their own random stream (so the summer rows stay as they were): WH26 is last financial
+    # year's winter (no WH27 yet); WH25 is two financial years back and is dropped by the build
+    wr = random.Random(11)
+    for season, start, weeks in (("WH25", dt.date(2025, 1, 26), 4), ("WH26", dt.date(2026, 1, 25), 26)):
+        for w in range(1, weeks + 1):
+            wk0 = start + dt.timedelta(days=7 * (w - 1))
+            for k in range(wr.randint(2, 5)):
+                t = wr.choice(tpcs[:5])
+                a = wk0 + dt.timedelta(days=wr.randint(0, 4)); b = a + dt.timedelta(days=wr.randint(2, 9))
+                depth = wr.choice([20, 30, 40, 50])
+                camp = wr.choice(["Winter Warmers", "Mid Season Sale", "Stocktake Sale"])
+                ev = f"{season} Wk{w:02d} SUN - {camp} - {'7-Day Offers' if k % 2 else 'Duration Offers'}"
+                rows.append([season, f"Wk{w:02d}", camp, ev, 300000000 + len(rows), 200000000 + w, f"{depth}% off selected styles",
+                             t, t.split(" - ")[-1] + " Business", (b - a).days + 1, pd.Timestamp(a), pd.Timestamp(b), "Closed"]
+                            + ["Y"] * 6 + ["Y", "Y", "All Stores"] + [None] * 20 + [0.1, 0.1])
     return pd.DataFrame(rows, columns=cols)
 
 
 def customer_spend(cgs):
-    """Customer Spend Report: day x class group. Day is text (dd/mm/yyyy), as in the extract. LY season (SH26)
-    in full; TY (SH27) to the Saturday of week 18."""
-    cols = ["Day", "Class Group", "Class Group Name", "Half Year", "Week", "Weekday", "Sales $", "1st GP $", "Sales Un",
-            "Customer Spend $", "B&M", "Online Spend"]
+    """Customer Spend Report, laid out as the "Consumer Spend for Dashboard" cube export: day x class group x parent
+    brand, the class group name in an unheaded column, Day as text ("Sun 27/07/25"), B&M and online as Customer Spend $
+    POS and ORDERS. LY season (SH26) in full; TY (SH27) to the Saturday of week 18. Some class groups are one brand
+    (plus Off Range Keycode: only the class group shows); one has Calvin Klein, Calvin Klein Jeans and Calvin Klein
+    Women (merged under Calvin Klein)."""
+    cols = ["Day", "Class Group", "", "Half Year", "Week", "Weekday", "Parent Brand", "Sales $", "1st GP $", "Sales Un",
+            "Customer Spend $", "Customer Spend $ POS", "Customer Spend $ ORDERS"]
+    cg_brands = {c["id"]: ([BRANDS[0], "Off Range Keycode"] if j % 3 == 0 else ["Calvin Klein", "Calvin Klein Jeans", "Calvin Klein Women", "Alpha"] if j == 1
+                           else [BRANDS[(j + k) % len(BRANDS)] for k in range(2 + j % 2)]) for j, c in enumerate(cgs[:12])}
     rows, rc = [], random.Random(7)
     for season, start, n in (("SH26", dt.date(2025, 7, 27), 182), ("SH27", dt.date(2026, 7, 26), 126)):
         for k in range(n):
             day = start + dt.timedelta(days=k)
             for c in cgs[:12]:
-                bm = round(rc.uniform(500, 20000) * (1.3 if day.weekday() in (4, 5) else 1), 2)
-                on = round(rc.uniform(0, 6000), 2)
-                rows.append([day.strftime("%d/%m/%Y"), c["id"], c["desc"], season, f"Wk{k // 7 + 1:02d}", day.strftime("%a"),
-                             round((bm + on) / 1.25, 2), round((bm + on) / 2.5, 2), rc.randint(1, 300), bm + on, bm, on])
+                bs = cg_brands[c["id"]]
+                for bi, br in enumerate(bs):
+                    bm = round(rc.uniform(500, 20000) * (1.3 if day.weekday() in (4, 5) else 1) / len(bs) * (1.6 if bi == 0 else 1), 2)
+                    on = round(rc.uniform(0, 6000) / len(bs), 2)
+                    rows.append([day.strftime("%a %d/%m/%y"), c["id"], c["desc"], season, f"Wk{k // 7 + 1:02d}", day.strftime("%a"), br,
+                                 round((bm + on) / 1.25, 2), round((bm + on) / 2.5, 2), rc.randint(1, 300), bm + on, bm, on])
     return pd.DataFrame(rows, columns=cols)
 
 

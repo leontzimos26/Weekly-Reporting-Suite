@@ -5,6 +5,11 @@
 // commit: it points manifest.json at the new versions, saves the season and week, and calls the
 // build hook. The build (netlify/plugins/refresh-data) assembles the files and reruns the Python build.
 //
+// delete removes a saved upload (a whole file, or one file of a report uploaded in several) from the manifest and
+// storage; nothing changes on the live dashboard until the next rebuild, and a rebuild needs every required file.
+// The index files are optional: a rebuild without a new one uses the last upload (else the copy the live build used).
+// cleanup removes chunks no manifest entry points at (uploads that stopped part-way).
+//
 // Every call needs x-refresh-key = sha256("weekly-dashboard-refresh:" + dashboard password), checked
 // against the DASHBOARD_PASSWORD environment variable. The page derives it from the password typed at
 // the gate, so the password itself is never sent.
@@ -22,10 +27,9 @@ const FILES: Record<string, { name: string; weekly: boolean; optional?: boolean 
   oos_loc: { name: "MYER OOS LOCATION.xlsx", weekly: true, optional: true },
   promo: { name: "Promo.xlsx", weekly: true },
   cs: { name: "Customer Spend Report.xlsx", weekly: true },
-  class_index: { name: "Class Group Index.xlsx", weekly: false },
-  store_index: { name: "Store Index.xlsx", weekly: false },
-  mfp_index: { name: "Index MFP.xlsx", weekly: false },
-  mfp_bridge: { name: "MFP Bridge Overrides.xlsx", weekly: false, optional: true },
+  class_index: { name: "Class Group Index.xlsx", weekly: false, optional: true },
+  store_index: { name: "Store Index.xlsx", weekly: false, optional: true },
+  mfp_index: { name: "Index MFP.xlsx", weekly: false, optional: true },
 };
 // files the build writes for checking (deploy-scoped store, so they always match the live deploy)
 const OUTPUTS: Record<string, string> = { mfp_bridge_out: "MFP class group bridge.xlsx", aged_bridge_out: "Aged health class group bridge.xlsx" };
@@ -41,7 +45,9 @@ function authorised(req: Request): boolean {
   return timingSafeEqual(Buffer.from(got, "hex"), sha("weekly-dashboard-refresh:" + pw));
 }
 
-type Entry = { v: string; parts: number; size: number; name: string; uploaded: string; rows?: number };
+// more: the other files of a weekly report uploaded in several parts (in order; the build joins them)
+type Part = { v: string; parts: number; size: number; name: string };
+type Entry = Part & { uploaded: string; rows?: number; more?: Part[] };
 type Manifest = { files: Record<string, Entry>; season?: string; week?: string; batch?: string; committed?: string };
 async function manifest(): Promise<Manifest> {
   return ((await store().get("manifest.json", { type: "json" })) as Manifest | null) || { files: {} };
@@ -50,6 +56,15 @@ async function manifest(): Promise<Manifest> {
 type Live = { built: string; files: Record<string, number> };
 async function liveIndex(): Promise<Live | null> {
   try { return (await getDeployStore("refresh-out").get("idx_meta", { type: "json" })) as Live | null; } catch { return null; }
+}
+const delPrefix = async (v: string) => { const { blobs } = await store().list({ prefix: `v/${v}/` }); for (const x of blobs) await store().delete(x.key); };
+// chunk folders (v/<key>/) no manifest entry points at: uploads that stopped part-way or were never committed
+async function orphans(m: Manifest): Promise<string[]> {
+  const used = new Set(Object.values(m.files).flatMap(e => [e, ...(e.more || [])].map(x => x.v)));
+  const { blobs } = await store().list({ prefix: "v/" });
+  const keys = new Set<string>();
+  for (const b of blobs) { const k = b.key.split("/")[1]; if (k && !used.has(k)) keys.add(k); }
+  return [...keys];
 }
 async function readFile(e: Entry): Promise<Uint8Array> {
   const bufs: Uint8Array[] = [];
@@ -73,7 +88,8 @@ export default async (req: Request, context: Context) => {
   if (action === "status" && req.method === "GET") {
     const m = await manifest();
     const live = await liveIndex();
-    return json({ files: FILES, outputs: OUTPUTS, current: m.files, live, season: m.season, week: m.week, batch: m.batch, committed: m.committed, hook: !!Netlify.env.get("REFRESH_BUILD_HOOK") });
+    const loose = (await orphans(m)).length;
+    return json({ files: FILES, outputs: OUTPUTS, current: m.files, live, loose, season: m.season, week: m.week, batch: m.batch, committed: m.committed, hook: !!Netlify.env.get("REFRESH_BUILD_HOOK") });
   }
 
   if (action === "upload" && req.method === "PUT") {
@@ -86,17 +102,28 @@ export default async (req: Request, context: Context) => {
   }
 
   if (action === "commit" && req.method === "POST") {
-    const b = await req.json().catch(() => null) as { season?: string; week?: string; files?: Record<string, { v: string; parts: number; size: number; name: string; rows?: number }> } | null;
+    type Up = { v: string; parts: number; size: number; name: string; rows?: number };
+    const b = await req.json().catch(() => null) as { season?: string; week?: string; files?: Record<string, Up | Up[]> } | null;
     if (!b || typeof b.season !== "string" || typeof b.week !== "string" || !/^Week \d{1,2}$/.test(b.week) || !/^[A-Za-z]+( \d{2})?$/.test(b.season)) return json({ error: "Pick a season and week" }, 400);
     const m = await manifest(), old: string[] = [], now = new Date().toISOString();
-    for (const [id, f] of Object.entries(b.files || {})) {
-      if (!FILES[id] || !/^[a-z0-9]{8,40}$/.test(f.v) || !Number.isInteger(f.parts) || f.parts < 1) return json({ error: "Bad file " + id }, 400);
-      const key = `${f.v}-${id}`;
-      const { blobs } = await store().list({ prefix: `v/${key}/` });
-      if (blobs.length !== f.parts) return json({ error: `${FILES[id].name} didn't finish uploading (${blobs.length} of ${f.parts} parts)` }, 409);
-      if (m.files[id] && m.files[id].v !== key) old.push(m.files[id].v);
-      m.files[id] = { v: key, parts: f.parts, size: Number(f.size) || 0, name: String(f.name || FILES[id].name).slice(0, 200), uploaded: now,
-        ...(Number.isInteger(f.rows) && (f.rows as number) > 0 ? { rows: f.rows } : {}) };
+    for (const [id, given] of Object.entries(b.files || {})) {
+      // one file, or a weekly report in several files (up to 20 parts, in order)
+      const ups = Array.isArray(given) ? given : [given];
+      if (!FILES[id] || !ups.length || ups.length > 20 || (ups.length > 1 && !FILES[id].weekly)) return json({ error: "Bad file " + id }, 400);
+      const done: Part[] = [];
+      for (const f of ups) {
+        if (!f || !/^[a-z0-9]{8,40}$/.test(f.v) || !Number.isInteger(f.parts) || f.parts < 1) return json({ error: "Bad file " + id }, 400);
+        const key = `${f.v}-${id}`;
+        const { blobs } = await store().list({ prefix: `v/${key}/` });
+        if (blobs.length !== f.parts) return json({ error: `${f.name || FILES[id].name} didn't finish uploading (${blobs.length} of ${f.parts} parts)` }, 409);
+        done.push({ v: key, parts: f.parts, size: Number(f.size) || 0, name: String(f.name || FILES[id].name).slice(0, 200) });
+      }
+      const was = m.files[id];
+      if (was) for (const x of [was, ...(was.more || [])]) if (!done.some(d => d.v === x.v)) old.push(x.v);
+      const rows = ups[0].rows;
+      m.files[id] = { ...done[0], size: done.reduce((a, d) => a + d.size, 0), uploaded: now,
+        ...(done.length > 1 ? { more: done.slice(1) } : {}),
+        ...(Number.isInteger(rows) && (rows as number) > 0 ? { rows } : {}) };
     }
     const missing = Object.entries(FILES).filter(([id, f]) => !f.optional && !m.files[id]).map(([, f]) => f.name);
     if (missing.length) return json({ error: "Still needed: " + missing.join(", ") }, 409);
@@ -110,8 +137,45 @@ export default async (req: Request, context: Context) => {
       built = r.ok;
     }
     // previous versions are no longer referenced; remove them (best effort)
-    context.waitUntil((async () => { for (const v of old) { const { blobs } = await store().list({ prefix: `v/${v}/` }); for (const x of blobs) await store().delete(x.key); } })());
+    context.waitUntil((async () => { for (const v of old) await delPrefix(v); })());
     return json({ ok: true, batch, built });
+  }
+
+  if (action === "delete" && req.method === "POST") {
+    // { file, part? }: part = 0-based position among the report's files; without it the whole upload goes
+    const b = await req.json().catch(() => null) as { file?: string; part?: number } | null;
+    const id = b && typeof b.file === "string" ? b.file : "";
+    if (!FILES[id]) return json({ error: "Bad file" }, 400);
+    const m = await manifest(), e = m.files[id];
+    if (!e) return json({ error: "Nothing uploaded for " + FILES[id].name }, 404);
+    // the entry's own size is the report's total: its first file is what the others leave
+    const more = e.more || [], all: Part[] = [{ v: e.v, parts: e.parts, name: e.name, size: e.size - more.reduce((a, x) => a + x.size, 0) }, ...more];
+    let gone: Part[];
+    if (b && b.part !== undefined && b.part !== null) {
+      const k = Number(b.part);
+      if (!Number.isInteger(k) || k < 0 || k >= all.length) return json({ error: "Bad part" }, 400);
+      if (all.length === 1) gone = all; // the only file: the whole upload
+      else {
+        gone = [all[k]];
+        const rest = all.filter((_, i) => i !== k);
+        // the first remaining file heads the entry (the row count came from the first file's check, so it goes with it)
+        const head: Entry = { v: rest[0].v, parts: rest[0].parts, name: rest[0].name, size: rest.reduce((a, x) => a + x.size, 0), uploaded: e.uploaded };
+        if (k !== 0 && e.rows) head.rows = e.rows;
+        if (rest.length > 1) head.more = rest.slice(1);
+        m.files[id] = head;
+      }
+    } else gone = all;
+    if (gone === all) delete m.files[id];
+    await store().setJSON("manifest.json", m);
+    context.waitUntil((async () => { for (const x of gone) await delPrefix(x.v); })());
+    const left = m.files[id];
+    return json({ ok: true, removed: gone.map(x => x.name), left: left ? 1 + (left.more || []).length : 0, needed: !left && !FILES[id].optional });
+  }
+
+  if (action === "cleanup" && req.method === "POST") {
+    const keys = await orphans(await manifest());
+    for (const k of keys) await delPrefix(k);
+    return json({ ok: true, removed: keys.length });
   }
 
   if (action === "download" && req.method === "GET") {

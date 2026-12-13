@@ -28,8 +28,13 @@ import pathlib
 import numpy as np
 import pandas as pd
 
+try:
+    from books import read_excel, paths_of
+except ImportError:  # imported as dashboard.build_dashboard (tests)
+    from dashboard.books import read_excel, paths_of
+
 HERE = pathlib.Path(__file__).resolve().parent
-NO_COLOUR = "No NCV"
+NO_COLOUR = "No clearance cycle"  # the full price "colour"
 
 # Metric order inside the binary fact table. $ values are stored in cents.
 FACT_METRICS = [
@@ -83,14 +88,35 @@ STYLE_METRICS = [
 ]
 
 
-def read_extract(path):
-    df = pd.read_excel(path, header=2, engine="calamine")
-    return df
+def header_row(path, must, scan=6, default=0):
+    """The 0-based row holding the headings: the first of the top rows with every heading in must (compared on
+    letters and digits). The BigQuery views put the headings on row 1; the older cube exports have title rows
+    above them (row 3 for the location and style extracts, row 2 for MFP and aged health)."""
+    top = read_excel(path, header=None, nrows=scan)
+    norm = lambda v: re.sub(r"[^a-z0-9]", "", str(v).lower()) if not pd.isna(v) else ""
+    want = [norm(m) for m in must]
+    for i in range(len(top)):
+        row = {norm(v) for v in top.iloc[i]}
+        if all(w in row for w in want):
+            return i
+    return default
+
+
+def read_extract(path, must=("Location ID", "Class Group ID")):
+    """Location extract: headings on row 1 (BigQuery view) or row 3 (cube export with a title row)."""
+    return read_excel(path, header=header_row(path, must, default=2))
 
 
 def style_key_label(heading):
-    """The 7th column of the style export is Style, or Style Colour once the export is at style colour level."""
-    return "Style colour" if re.sub(r"[^a-z]", "", str(heading).lower()).startswith(("stylecol", "stylecolor")) else "Style"
+    """The 7th column of the style export is Style, or Style Colour (or SKU: Cosmetics, Hardgoods and Marketplace &
+    Services are by SKU) once the export is at style colour level. The page names the column by GM Department."""
+    return "Style colour" if re.sub(r"[^a-z]", "", str(heading).lower()).startswith(("stylecol", "stylecolor")) or re.sub(r"[^a-z]", "", str(heading).lower()) in ("sku", "skuid", "skucode") else "Style"
+
+
+def join_blank(a, b):
+    """a, with its blank cells filled from b (one key or description column out of two, row by row)."""
+    blank = a.isna() | (a.astype(str).str.strip() == "")
+    return a.where(~blank, b)
 
 
 def style_codes(series):
@@ -105,15 +131,90 @@ def style_codes(series):
     return series.map(one)
 
 
+# Style extract headings read by name (BigQuery view layout): target -> headings it may go by, first found wins
+STYLE_NAMED = [("cg", ("Class Group ID", "Class Group")), ("Brand", ("Brand", "Brand ID", "Brand DESC")),
+               ("Supplier", ("Supplier", "Supplier DESC", "Supplier Name")),
+               ("Clearance Cycle", ("Clearance Cycle", "Clearance Cycle Label", "Clearance Cycle Label ID", "Clearance Cycle ID")),
+               ("Style", ("Style Colour", "Style Color", "SKU", "Style Colour / SKU", "Style", "Style Colour ID", "Style Color ID", "SKU ID", "Style ID")),
+               ("Style DESC", ("Style Colour description", "Style Colour DESC", "Style Color description", "SKU description", "SKU DESC",
+                               "Style Colour / SKU description", "Style description", "Style DESC"))]
+
+
 def read_style_extract(path):
-    sty = read_extract(path)
-    key_label = style_key_label(sty.columns[6])
-    sty.columns = ["cg", "CG DESC", "Brand", "Supplier ID", "Supplier", "Clearance Cycle",
-                   "Style", "Style DESC"] + list(sty.columns[8:])
+    """Style (or style colour) extract, national. Two layouts:
+    - BigQuery view: headings on row 1, every column read by name (Class Group ID, Brand, Supplier, Clearance Cycle,
+      Style Colour, Style Colour description, Product Type, ...); no class group name or supplier ID.
+    - Cube export: a title row, a blank row, then headings, with the first eight columns by position (code then an
+      unheaded description for class group, supplier and style)."""
+    hr = header_row(path, ["Product Type"], default=-1)
+    if hr < 0:
+        hr = header_row(path, ["Product Type ID"], default=2)
+    sty = read_excel(path, header=hr)
+    cols = [str(c).strip() for c in sty.columns]
+    sty.columns = cols
+    unnamed = lambda c: str(c).startswith("Unnamed")
+    # cube export (headings on row 3, whether its description columns have headings or not): positional, as before
+    if len(cols) > 7 and (hr >= 2 or unnamed(cols[1])):
+        key_label = style_key_label(cols[6])
+        sty.columns = ["cg", "CG DESC", "Brand", "Supplier ID", "Supplier", "Clearance Cycle",
+                       "Style", "Style DESC"] + cols[8:]
+    else:
+        low = {c.lower(): c for c in cols}
+        ren, key_label = {}, "Style"
+        for target, names in STYLE_NAMED:
+            src = next((low[n.lower()] for n in names if n.lower() in low and low[n.lower()] not in ren), None)
+            if src is None and target == "Style DESC" and "Style" in ren.values():
+                # the description in an unheaded column right after the code
+                i = cols.index(next(k for k, v in ren.items() if v == "Style")) + 1
+                src = cols[i] if i < len(cols) and unnamed(cols[i]) else None
+            if src is None:
+                if target in ("cg", "Style"):
+                    raise SystemExit(f"STYLE INFO: no {' / '.join(names)} column")
+                continue
+            ren[src] = target
+            if target == "Style":
+                key_label = style_key_label(src)
+        sty = sty.rename(columns=ren)
+        # SKU joins to Style Colour (and SKU description to Style Colour description): one file can key some rows on
+        # style colour (Apparel) and others on SKU (Cosmetics, Hardgoods, ...), each row filled in one or the other
+        for target, names in STYLE_NAMED:
+            if target in ("Style", "Style DESC") and target in sty.columns:
+                for n in names:
+                    if n.lower().startswith("style ") and "col" not in n.lower() or n == "Style":
+                        continue  # a style-level column never fills a style colour / SKU row
+                    src = low.get(n.lower())
+                    if src is not None and src not in ren and src in sty.columns:
+                        sty[target] = join_blank(sty[target], sty[src])
+        for c in ("Brand", "Supplier", "Clearance Cycle", "Style DESC"):
+            if c not in sty.columns:
+                sty[c] = ""
+        sty["cg"] = pd.to_numeric(sty["cg"], errors="coerce")
+        sty = sty[sty["cg"].notna()].copy()
+        sty["cg"] = sty["cg"].astype("int64")
     sty.attrs["key_label"] = key_label
     classifications = {"Product Type": "pt", "Primary Colour": "Primary Colour", "Supplier Colour": "Supplier Colour"}
     return sty.rename(columns={name if name in sty.columns else f"{name} ID": target
                                for name, target in classifications.items()})
+
+
+def cycle_colour(label):
+    """Full price or the clearance colour of a cycle (the location upload's Clearance Cycle column, and the style
+    data's): "No Clearance Cycle" (or "No Clearance Cycle Label") is full price; every other cycle is clearance,
+    named by its colour ("Orange", or the part after the dash of "NCV OCT 2026-Orange"). A blank cycle is clearance
+    too, as "(blank)". The older NCV ID column keeps its own reading (ncv_colour: "No NCV" = full price)."""
+    s = clean_str(label, "")
+    if not s:
+        return "(blank)"
+    if s.lower().startswith(("no clearance", "no ncv")):
+        return NO_COLOUR
+    return ncv_colour(s) if "-" in s else s.title()
+
+
+# the Newness tab's weeks ranged column, right after Replenishment Ind (read by name, loosely, so older headings still work)
+WEEKS_RANGED = "# Weeks Ranged|# of wks ranged|# Wks Ranged"
+
+# headings the location upload's cycle column may have, first found wins: Clearance Cycle replaces NCV ID
+CYCLE_COLS = ("NCV ID", "Clearance Cycle", "Clearance Cycle Label", "Clearance Cycle ID", "Clearance Cycle Label ID", "NCV")
 
 
 def ncv_colour(label):
@@ -128,6 +229,66 @@ def clean_str(v, blank="(blank)"):
         return blank
     s = str(v).strip()
     return s if s and s != "0" else blank
+
+
+def class_index(cgi):
+    """The Class Group Index, one row per class group code (index: the code as an int).
+
+    The code is the key everywhere; names and the hierarchy only ever come from here, so a renamed class group
+    just shows its new name. The first nine columns are positional; Remit is optional and found by its heading,
+    so files without it still build (every class group is then "Unmapped" for Remit). Rows without a numeric
+    code (blank rows, a Total row) are skipped, a code saved as text ("1234") counts as 1234, and a code listed
+    twice keeps its first row."""
+    def named(*names):
+        col = next((c for c in cgi.columns if re.sub(r"[^a-z]", "", str(c).lower()) in names), None)
+        return cgi[col] if col is not None else pd.Series([None] * len(cgi), index=cgi.index)
+    remit, gmd = named("remit"), named("gmdepartment", "gmdepartments", "gmdept", "gmdepartmentdesc")
+    cgi = cgi.iloc[:, :9].copy()
+    cgi.columns = ["id", "desc", "tpc_id", "tpc", "cat_id", "cat", "mcat_id", "mcat", "mix"]
+    cgi["remit"] = remit.to_numpy()
+    cgi["gmd"] = gmd.to_numpy()
+    ids = pd.to_numeric(cgi["id"].map(lambda v: str(v).strip() if isinstance(v, str) else v), errors="coerce")
+    keep = ids.notna() & (ids == ids.round())
+    cgi = cgi[keep].assign(id=ids[keep].astype("int64"))
+    dup = sorted(set(cgi.loc[cgi["id"].duplicated(), "id"]))
+    if dup:
+        print(f"class group index: {len(dup)} code{'s' if len(dup) > 1 else ''} listed more than once, first row used: "
+              f"{', '.join(map(str, dup[:10]))}{' ...' if len(dup) > 10 else ''}")
+    return cgi.drop_duplicates("id").set_index("id")
+
+
+# GM Departments: the level above TPC. A "GM Department" column in the Class Group Index wins; otherwise the
+# department comes from the class group's TPC code. TPCs not listed here show as "Unmapped".
+GM_DEPARTMENTS = {
+    "B15": "Cosmetics",
+    "B20": "Apparel", "B25": "Apparel", "B30": "Apparel", "B40": "Apparel", "B45": "Apparel",
+    "B50": "Hardgoods", "B55": "Hardgoods",
+    "B75": "Marketplace & Services", "B77": "Marketplace & Services", "B78": "Marketplace & Services",
+}
+GM_ORDER = ["Cosmetics", "Apparel", "Hardgoods", "Marketplace & Services"]
+
+
+def gm_department(tpc, explicit=None):
+    """GM Department of a class group from its TPC ("B15 Cosmetics", "B40 - Menswear" or "B40"), unless the index gives one."""
+    given = clean_str(explicit, "")
+    if given and given.lower() != "unmapped":
+        return given
+    m = re.match(r"\s*([A-Z]\d{2})", str(tpc or ""))
+    return GM_DEPARTMENTS.get(m.group(1), "Unmapped") if m else "Unmapped"
+
+
+def store_index(sti):
+    """Store Index -> id, name, type, region_id, region, cluster, fulfil, dj. Two layouts: the current file (ten
+    columns, with a second Location / Location Name pair in columns 7 and 8 that isn't read) and the plan's
+    eight columns (Location ID, Location name, Store type, Region ID, Region, Store cluster, Fulfilment type,
+    David Jones index)."""
+    norm = lambda c: re.sub(r"[^a-z]", "", str(c).lower())
+    heads = [norm(c) for c in sti.columns]
+    old = len(heads) >= 10 and heads[6].startswith("location")
+    sti = sti.iloc[:, :6].join(sti.iloc[:, 8:10]) if old else sti.iloc[:, :8].copy()
+    sti.columns = ["id", "name", "type", "region_id", "region", "cluster", "fulfil", "dj"]
+    ids = pd.to_numeric(sti["id"], errors="coerce")
+    return sti[ids.notna()].assign(id=ids[ids.notna()].astype("int64"))
 
 
 def scale_of(money):
@@ -200,74 +361,107 @@ def data_uri(path):
 def upload_rules():
     """What each upload must contain, for the Data refresh page to check a file before the rebuild starts.
     row = the heading row (1-based); cols = headings read by name ("A|B" = either); min = columns read by position;
-    prefix = headings matched on their first N letters and digits (the ASR reader); sheet = a sheet read by name."""
-    from mfp import MEASURES, ASR_COLS
+    prefix = headings matched on their first N letters and digits (the ASR reader); sheet = a sheet read by name;
+    opt = optional headings [heading, expected after, what waits on it]: missing ones only warn.
+    alt = layouts the build accepts, newest (the BigQuery view) first: the page checks the file against the first
+    one whose headings it finds, else reports against the first."""
+    from mfp import MEASURES, ASR_COLS, AGED_COLS
+    loc_cols = ["Location ID", "Class Group ID", "Brand ID", "Product Type ID", "Clearance Cycle|Clearance Cycle Label ID|Clearance Cycle Label|Clearance Cycle ID|NCV ID"] + [c for _, c, _ in FACT_METRICS]
+    sty_cols = [c for _, c, _ in STYLE_METRICS]
+    from mfp import OL_COLS
+    cycle = "Clearance Cycle|Clearance Cycle Label ID|Clearance Cycle Label|Clearance Cycle ID"
+    sc = [["Style Colour|SKU", "Clearance Cycle", "the style pages key on style colour (or SKU); a Style column still builds, at style level."],
+          ["Style Colour description|SKU description|Style description", None, "the style tables show codes only (descriptions fill in from the ASR file where it has them)."],
+          ["Replen-Quintile|Replen-Quintile ID", None, "the replenishment filter falls back to the ASR quintiles or Replenishment Ind."],
+          ["Replenishment Ind|Replenishment Ind ID", None, "replenishment comes from the quintile alone."],
+          [WEEKS_RANGED, "Replenishment Ind|Replenishment Ind ID", "the Newness tab (styles ranged 1-4 or 1-8 weeks) stays empty."]]
+    ol_cols = [c for _, c in OL_COLS if c != "Aged SOH WAC $ (>=26Wks)"]
+    ol_opt = [["Location ID", None, "without it the file is national (no store or region views)."],
+              ["Brand ID", None, "the OOS views can't be cut by brand."],
+              ["Aged SOH WAC $ (>=26Wks)", None, "aged stock on the OOS views shows as zero."]]
     return {
-        "location": {"row": 3, "cols": ["Location ID", "Location DESC", "Class Group ID", "Class Group DESC", "Brand ID",
-                                        "Product Type ID", "NCV ID"] + [c for _, c, _ in FACT_METRICS], "ids": ["Location ID", "Class Group ID"]},
-        "style": {"row": 3, "min": 8, "cols": ["Product Type|Product Type ID", "Primary Colour|Primary Colour ID",
-                                               "Supplier Colour|Supplier Colour ID"] + [c for _, c, _ in STYLE_METRICS]},
-        "mfp": {"row": 2, "cols": [c for _, c, _ in MEASURES]},
-        "aged": {"row": 2, "min": 17},
-        "asr": {"row": 1, "prefix": 14, "cols": ["Style", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]},
-        "oos_loc": {"row": 1, "cols": ["Class Group ID", "Supplier DESC", "Quintile SHORT_DESC|Quintile"]},
-        "promo": {"row": 1, "cols": ["Season", "Week", "OFFER name", "tpc_name", "business_name", "start_date", "end_date", "online"]},
-        "cs": {"row": 1, "cols": ["Day", "Class Group", "Class Group Name", "Week", "Customer Spend $", "B&M", "Online Spend"], "ids": ["Class Group"]},
+        "location": {"alt": [{"row": 1, "cols": loc_cols, "ids": ["Location ID", "Class Group ID"]},
+                             {"row": 3, "cols": loc_cols, "ids": ["Location ID", "Class Group ID"]}]},
+        "style": {"alt": [{"row": 1, "cols": ["Class Group ID|Class Group", "Style Colour|SKU|Style", "Brand", "Supplier", cycle, "Product Type|Product Type ID",
+                                              "Primary Colour|Primary Colour ID", "Supplier Colour|Supplier Colour ID", "Avg Sales Un L4Wks"] + sty_cols, "opt": sc},
+                          {"row": 3, "min": 8, "cols": ["Product Type|Product Type ID", "Primary Colour|Primary Colour ID",
+                                                        "Supplier Colour|Supplier Colour ID", "Avg Sales Un L4Wks"] + sty_cols, "opt": sc[-1:]}]},
+        "mfp": {"alt": [{"row": 1, "cols": ["Week", "Class Group ID", "Regular or clearance"] + [c for _, c, _ in MEASURES]},
+                        {"row": 2, "cols": [c for _, c, _ in MEASURES]}]},
+        "aged": {"alt": [{"row": 1, "cols": [c for _, c in AGED_COLS]}, {"row": 2, "min": 17}]},
+        "asr": {"row": 1, "prefix": 14, "cols": ["Style|SKU", "Quintile", "Class Group"] + [c for _, c in ASR_COLS],
+                "opt": [["Style Colour|SKU", None, "the ASR style views key on style colour (or SKU); a Style column still builds, at style level."],
+                        ["Location", None, "without it the ASR file is national, so the store views come from the OOS location file only."]]},
+        # the BigQuery view: one heading row; the OOS Data cube export: group headings on row 1, the measures on row 2
+        "oos_loc": {"alt": [{"row": 1, "cols": ["Class Group ID", "Supplier DESC", "Quintile SHORT_DESC|Quintile"] + ol_cols, "opt": ol_opt},
+                            {"row": 2, "cols": ol_cols, "opt": ol_opt[2:]}]},
+        "promo": {"row": 1, "cols": ["Season", "Week", "Campaign", "OFFER name", "tpc_name", "business_name", "start_date", "end_date",
+                                     "Offer status", "online", "store_availability"],
+                  "opt": [["Event Description", "Campaign", "the calendar shows one event per campaign, and Brands We Love offers aren't flagged."],
+                          ["perc_est_sales_mix_offer_to_event", None, "the offers' share of event sales shows as zero."]]},
+        "cs": {"row": 1, "cols": ["Day", "Class Group", "Week", "Customer Spend $", "Customer Spend $ POS|B&M", "Customer Spend $ ORDERS|Online Spend"], "ids": ["Class Group"],
+               "opt": [["Parent Brand", None, "the Consumer Spend Merchandise view's Brand level stays off until the export has it."]]},
         "class_index": {"row": 1, "min": 9, "ids": 0},
-        "store_index": {"row": 1, "min": 10, "ids": 0},
+        "store_index": {"row": 1, "min": 8, "ids": 0},
         "mfp_index": {"row": 2, "min": 5, "sheet": "Sheet1"},
-        "mfp_bridge": {"row": 1, "cols": ["Class Group ID", "TPC", "Major category", "Category", "Merchandise mix"]},
     }
 
 
 def build(args):
     loc = read_extract(args.location)
     sty = read_style_extract(args.style)
-    cgi = pd.read_excel(args.class_index, engine="calamine")
-    sti = pd.read_excel(args.store_index, engine="calamine")
+    # the index files are optional: without one, class groups / locations show as Unmapped (names from the extract)
+    cgi = pd.read_excel(args.class_index, engine="calamine") if args.class_index else pd.DataFrame(columns=range(9))
+    sti = pd.read_excel(args.store_index, engine="calamine") if args.store_index else pd.DataFrame(columns=range(8))
+    for path, what in ((args.class_index, "Class Group Index"), (args.store_index, "Store Index")):
+        if not path:
+            print(f"WARNING: no {what}; its mappings show as Unmapped")
 
     # ---- dimensions -------------------------------------------------------
     loc = loc.rename(columns={"Location ID": "loc", "Class Group ID": "cg", "Brand ID": "brand",
-                              "Product Type ID": "pt", "NCV ID": "ncv"})
+                              "Product Type ID": "pt"})
+    # the cycle: Clearance Cycle (no clearance cycle = full price, any other cycle = clearance), or the older NCV ID
+    # headings compared on letters only, so "Clearance Cycle Label ID", "clearance cycle label id" and the like all count
+    lett = lambda c: re.sub(r"[^a-z]", "", str(c).lower())
+    cyc = next((c for want in CYCLE_COLS for c in loc.columns if lett(c) == lett(want)), None)
+    if cyc is None:
+        raise SystemExit("LOCATION INFO: no Clearance Cycle (or NCV ID) column")
+    loc = loc.rename(columns={cyc: "ncv"})
+    blank_cycle = "No NCV" if lett(cyc) == "ncvid" else "(blank)"  # a blank Clearance Cycle is clearance
     loc["brand"] = loc["brand"].map(clean_str)
     loc["pt"] = loc["pt"].map(clean_str)
-    loc["ncv"] = loc["ncv"].map(lambda v: clean_str(v, "No NCV"))
-    loc["colour"] = loc["ncv"].map(ncv_colour)
+    loc["ncv"] = loc["ncv"].map(lambda v: clean_str(v, blank_cycle))
+    # older NCV ID files keep their reading exactly (a label without "-<colour>" counted as full price)
+    colour_of = ncv_colour if cyc == "NCV ID" else cycle_colour
+    loc["colour"] = loc["ncv"].map(colour_of)
 
     sty["brand"] = sty["Brand"].map(clean_str)
     sty["pt"] = sty["pt"].map(clean_str)
-    sty["colour"] = sty["Clearance Cycle"].map(
-        lambda v: NO_COLOUR if clean_str(v) in ("No Clearance Cycle Label", "(blank)") else clean_str(v).title())
+    sty["colour"] = sty["Clearance Cycle"].map(cycle_colour)  # no clearance cycle = full price, any other = clearance
 
-    # class groups (merch hierarchy from the Class Group Index)
-    # the first nine columns are positional; Remit is optional and found by its heading, so files without it
-    # still build (every class group is then "Unmapped" for Remit)
-    remit_col = next((c for c in cgi.columns if str(c).strip().lower() == "remit"), None)
-    remit = cgi[remit_col] if remit_col is not None else pd.Series([None] * len(cgi), index=cgi.index)
-    cgi = cgi.iloc[:, :9].copy()
-    cgi.columns = ["id", "desc", "tpc_id", "tpc", "cat_id", "cat", "mcat_id", "mcat", "mix"]
-    cgi["remit"] = remit.to_numpy()
-    cg_ids = sorted(set(cgi["id"]) | set(loc["cg"]) | set(sty["cg"]))
-    cgi = cgi.set_index("id")
-    cg_desc_fallback = dict(zip(loc["cg"], loc["Class Group DESC"]))
+    # class groups (names and merch hierarchy from the Class Group Index, keyed on the class group code)
+    cgi = class_index(cgi)
+    cg_ids = sorted(set(cgi.index) | set(loc["cg"]) | set(sty["cg"]))
+    # names only come from the Class Group Index; the cube export's own description is a fallback (the BigQuery view has none)
+    cg_desc_fallback = dict(zip(loc["cg"], loc["Class Group DESC"])) if "Class Group DESC" in loc.columns else {}
     cgs = []
     for cid in cg_ids:
         if cid in cgi.index:
             r = cgi.loc[cid]
-            cgs.append({"id": int(cid), "desc": clean_str(r["desc"]),
-                        "tpc": f'{clean_str(r["tpc_id"])} {clean_str(r["tpc"])}',
+            tpc = f'{clean_str(r["tpc_id"])} {clean_str(r["tpc"])}'
+            cgs.append({"id": int(cid), "desc": clean_str(r["desc"]), "gmd": gm_department(tpc, r["gmd"]),
+                        "tpc": tpc,
                         "mcat": clean_str(r["mcat"]), "cat": clean_str(r["cat"]),
                         "mix": clean_str(r["mix"]), "remit": clean_str(r["remit"], "Unmapped")})
         else:
-            cgs.append({"id": int(cid), "desc": clean_str(cg_desc_fallback.get(cid)),
+            cgs.append({"id": int(cid), "desc": clean_str(cg_desc_fallback.get(cid), str(cid)), "gmd": "Unmapped",
                         "tpc": "Unmapped", "mcat": "Unmapped", "cat": "Unmapped", "mix": "Unmapped", "remit": "Unmapped"})
     cg_index = {c["id"]: i for i, c in enumerate(cgs)}
 
     # locations (regions etc. from the Store Index; first block of columns)
-    sti = sti.iloc[:, :6].join(sti.iloc[:, 8:10])
-    sti.columns = ["id", "name", "type", "region_id", "region", "cluster", "fulfil", "dj"]
+    sti = store_index(sti)
     sti = sti.drop_duplicates("id").set_index("id")
-    loc_names = dict(zip(loc["loc"], loc["Location DESC"]))
+    loc_names = dict(zip(loc["loc"], loc["Location DESC"])) if "Location DESC" in loc.columns else {}
     loc_ids = sorted(set(loc["loc"]))
     locs = []
     for lid in loc_ids:
@@ -277,7 +471,7 @@ def build(args):
                          "region": clean_str(r["region"]), "cluster": clean_str(r["cluster"], "Unclustered"),
                          "fulfil": clean_str(r["fulfil"], "Not fulfilment"), "dj": clean_str(r["dj"], "Other")})
         else:
-            locs.append({"id": int(lid), "name": clean_str(loc_names.get(lid)), "type": "Unmapped",
+            locs.append({"id": int(lid), "name": clean_str(loc_names.get(lid), f"Location {lid}"), "type": "Unmapped",
                          "region": "Unmapped", "cluster": "Unmapped", "fulfil": "Unmapped", "dj": "Unmapped"})
     loc_index = {l["id"]: i for i, l in enumerate(locs)}
 
@@ -311,7 +505,7 @@ def build(args):
 
     # ---- aged stock (NCV page) -------------------------------------------
     # Only the style extract carries ageing, and it has no location, so it is
-    # summarised nationally by class group x brand x product type x NCV colour.
+    # summarised nationally by class group x brand x product type x clearance cycle colour.
     ag = sty.groupby(["cg", "brand", "pt", "colour"])[["Aged >6Mth SOH WAC $", "SOH WAC $"]].sum()
     ag = ag[ag.abs().sum(axis=1) > 0].reset_index()
     aged = {
@@ -412,8 +606,7 @@ def build(args):
             for w in read_calendar(args.mfp_index):
                 if n_wk and w["wk"] == int(n_wk.group()) and w["season"].lower() == season:
                     asat = w["code"]; break
-        ov = pd.read_excel(args.mfp_bridge, engine="calamine") if args.mfp_bridge and pathlib.Path(args.mfp_bridge).exists() else None
-        cgs, mfp_meta, mfp_raw, bridge_table, _u = build_mfp(args.mfp, args.mfp_index, cgs, asat, ov)
+        cgs, mfp_meta, mfp_raw, bridge_table, _u = build_mfp(args.mfp, args.mfp_index, cgs, asat)
         mfp_gz = gzip.compress(mfp_raw, 9, mtime=0)
         if args.mfp_bridge_out:
             bridge_table.to_excel(args.mfp_bridge_out, index=False)
@@ -433,7 +626,7 @@ def build(args):
     if args.promo:
         from promo import read_promo
         promo, n_promo = read_promo(args.promo)
-        print(f"promo: {n_promo:,} apparel offers ({promo['ly']} and {promo['ty']})")
+        print(f"promo: {n_promo:,} offers ({', '.join(x['code'] for x in promo['seasons'])}; TY {promo['ty']}, LY {promo['ly']})")
     cs_gz = b""
     if args.cs:
         from cs import read_cs
@@ -456,6 +649,9 @@ def build(args):
         by_style = styles["key"] == "Style" and any(not str(c).isdigit() for c in asr["styles"]["code"])
         jk = lambda c: (re.match(r"\s*(\d+)", str(c)).group(1) if re.match(r"\s*\d+", str(c)) else str(c)) if by_style else str(c)
         asr["styles"]["k"] = [jk(c) for c in asr["styles"]["code"]]
+        # descriptions: the BigQuery ASR view has none, so they come from the style data (by the same key)
+        sdesc = sty.assign(_k=sty["_code"]).groupby("_k")["Style DESC"].first().map(lambda v: clean_str(v, ""))
+        asr["styles"]["desc"] = [d or sdesc.get(k, "") for d, k in zip(asr["styles"]["desc"], asr["styles"]["k"])]
         asr["jk"] = "style" if by_style else "same"
         codes = pd.Index(asr["styles"]["k"])
         sb = sb.reindex(codes)
@@ -515,6 +711,9 @@ def build(args):
         # locations and brands against the dashboard's own lists (-1 = not in them)
         loc_ix = {l["id"]: i for i, l in enumerate(locs)}
         ol["lx"] = [loc_ix.get(l, -1) for l in ol["lid"]]
+        # names: the BigQuery view has location IDs only, so they come from the store index (then the ID)
+        sname = {l["id"]: l["name"] for l in locs if l.get("name") and l["name"] != "(blank)"}
+        ol["lname"] = [n or sname.get(i) or f"Location {i}" for i, n in zip(ol["lid"], ol["lname"])]
         bl = {b.lower(): i for i, b in enumerate(brands)}
         ol["bx"] = [bl.get(b.lower(), -1) for b in ol["brands"]]
         del ol["sups"]
@@ -537,7 +736,7 @@ def build(args):
         "metrics": [k for k, _, _ in FACT_METRICS],
         "scale": [scale_of(m) for _, _, m in FACT_METRICS],
         "locs": locs, "cgs": cgs, "brands": brands, "pts": pts,
-        "ncvs": [{"name": v, "colour": c_ix[ncv_colour(v)]} for v in ncvs],
+        "ncvs": [{"name": v, "colour": c_ix[colour_of(v)]} for v in ncvs],
         "colours": colours,
         "aged": aged,
         "mfp": mfp_meta,
@@ -592,10 +791,11 @@ def build(args):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--location", required=True)
-    ap.add_argument("--style", required=True)
-    ap.add_argument("--class-index", required=True)
-    ap.add_argument("--store-index", required=True)
+    # weekly reports take one file, or several when a big export is split (same layout; joined in order)
+    ap.add_argument("--location", required=True, nargs="+")
+    ap.add_argument("--style", required=True, nargs="+")
+    ap.add_argument("--class-index", default="", help="Class Group Index; without it every class group shows as Unmapped")
+    ap.add_argument("--store-index", default="", help="Store Index; without it every location shows as Unmapped")
     ap.add_argument("--out", default="weekly_dashboard.html")
     ap.add_argument("--season", default="", help='e.g. "Summer 26"; shown in the header')
     ap.add_argument("--week", default="", help='e.g. "Week 6"; shown in the header')
@@ -604,16 +804,15 @@ if __name__ == "__main__":
     ap.add_argument("--password", default="", help="encrypt the data behind a password (or set DASHBOARD_PASSWORD); never commit it")
     ap.add_argument("--image-cache", default="", help="JSON cache of Top 10 image look-ups (SerpApi)")
     ap.add_argument("--image-limit", type=int, default=30, help="max new SerpApi look-ups per build")
-    ap.add_argument("--mfp", default="", help="MFP Upload workbook (Category report and WSSI)")
+    ap.add_argument("--mfp", default="", nargs="+", help="MFP Upload workbook (Category report and WSSI)")
     ap.add_argument("--mfp-index", default="", help="MFP index workbook (calendar)")
     ap.add_argument("--mfp-asat", default="", help='as-at week code, e.g. "SH27 Wk18" (default: from --season/--week)')
-    ap.add_argument("--mfp-bridge", default="", help="optional override workbook for MFP class group bridging")
     ap.add_argument("--mfp-bridge-out", default="", help="write the class group bridge used to this .xlsx")
-    ap.add_argument("--aged", default="", help="Aged Health workbook (class group level)")
+    ap.add_argument("--aged", default="", nargs="+", help="Aged Health workbook (class group level)")
     ap.add_argument("--aged-bridge-out", default="", help="write the aged health class group bridge to this .xlsx")
-    ap.add_argument("--oos-loc", default="", help="MYER OOS LOCATION: OOS by location, class group, supplier, brand and quintile, TY and LY")
-    ap.add_argument("--promo", default="", help="Promotional activity sheet (offers by season and week)")
-    ap.add_argument("--cs", default="", help="Customer Spend Report (day x class group: customer spend, B&M, online)")
-    ap.add_argument("--asr", default="", help="ASR / OOS workbook (style x location x quintile)")
+    ap.add_argument("--oos-loc", default="", nargs="+", help="MYER OOS LOCATION: OOS by location, class group, supplier, brand and quintile, TY and LY")
+    ap.add_argument("--promo", default="", nargs="+", help="Promotional activity sheet (offers by season and week)")
+    ap.add_argument("--cs", default="", nargs="+", help="Customer Spend Report (day x class group: customer spend, B&M, online)")
+    ap.add_argument("--asr", default="", nargs="+", help="ASR / OOS workbook (style x location x quintile)")
     ap.add_argument("--artifact", action="store_true", help="omit the doctype wrapper (for claude.ai Artifact publishing)")
     build(ap.parse_args())

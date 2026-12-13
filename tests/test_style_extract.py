@@ -1,5 +1,11 @@
 import io
+import os
+import sys
 import unittest
+
+import pandas as pd
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dashboard"))
 
 from dashboard.build_dashboard import read_style_extract
 from make_fixtures import extract_frame
@@ -20,3 +26,163 @@ class StyleExtractTest(unittest.TestCase):
 
                 self.assertEqual(styles[["cg", "Style", "pt", "Primary Colour", "Supplier Colour"]].iloc[0].tolist(),
                                  [1000, 100000000, "Dress", "Blue", "Navy"])
+
+    def test_cube_export_with_headed_description_columns_reads_by_position(self):
+        # the style colour cube export heads every column on row 3 (Class Group DESC, Supplier DESC, Style Colour ID, ...)
+        headers = ["Class Group ID", "Class Group DESC", "Brand ID", "Supplier ID", "Supplier DESC", "Clearance Cycle Label ID",
+                   "Style Colour ID", "Style Colour DESC", "Product Type ID", "Primary Colour ID", "Supplier Colour ID"]
+        row = [1000, "Class Group", "Brand A", 4500000, "Supplier A", "No Clearance Cycle Label", "593670610", "Style", "Dress", "Blue", "Navy"]
+        workbook = io.BytesIO()
+        extract_frame(headers, [row]).to_excel(workbook, engine="openpyxl", index=False, header=False)
+        workbook.seek(0)
+        styles = read_style_extract(workbook)
+        self.assertEqual(styles.attrs["key_label"], "Style colour")
+        self.assertEqual(styles[["cg", "Brand", "Supplier", "Style", "Style DESC", "pt"]].iloc[0].tolist(),
+                         [1000, "Brand A", "Supplier A", 593670610, "Style", "Dress"])
+
+class PlanLayoutTest(unittest.TestCase):
+    def test_reads_the_bigquery_view_style_layout_by_name(self):
+        headers = ["Class Group ID", "Brand", "Supplier", "Clearance Cycle", "Style Colour", "Style Colour description", "Product Type",
+                   "Primary Colour", "Supplier Colour"]
+        row = [1000, "Brand A", "Supplier A", "No Clearance Cycle Label", "100000000-01", "Style", "Dress", "Blue", "Navy"]
+        import pandas as pd
+        workbook = io.BytesIO()
+        pd.DataFrame([row], columns=headers).to_excel(workbook, engine="openpyxl", index=False)
+        workbook.seek(0)
+        styles = read_style_extract(workbook)
+        self.assertEqual(styles.attrs["key_label"], "Style colour")
+        self.assertEqual(styles[["cg", "Style", "Style DESC", "Supplier", "pt"]].iloc[0].tolist(),
+                         [1000, "100000000-01", "Style", "Supplier A", "Dress"])
+
+    def test_gm_departments_from_tpc(self):
+        from dashboard.build_dashboard import gm_department
+        self.assertEqual(gm_department("B15 Cosmetics"), "Cosmetics")
+        self.assertEqual(gm_department("B40 - Menswear"), "Apparel")
+        self.assertEqual(gm_department("B55 Entertainment"), "Hardgoods")
+        self.assertEqual(gm_department("B78 MrktPlc Mirkl Cnc"), "Marketplace & Services")
+        self.assertEqual(gm_department("B70 Concessions"), "Unmapped")
+        self.assertEqual(gm_department("B70 Concessions", "Apparel"), "Apparel")
+
+
+class ClearanceCycleTest(unittest.TestCase):
+    def test_no_clearance_cycle_is_full_price_every_other_cycle_is_clearance(self):
+        from dashboard.build_dashboard import cycle_colour, NO_COLOUR
+        for v in ("No Clearance Cycle", "No Clearance Cycle Label", "No NCV"):
+            self.assertEqual(cycle_colour(v), NO_COLOUR, v)
+        for v in ("", None):  # a blank cycle is clearance
+            self.assertEqual(cycle_colour(v), "(blank)")
+        self.assertEqual(NO_COLOUR, "No clearance cycle")
+        self.assertEqual(cycle_colour("Orange"), "Orange")
+        self.assertEqual(cycle_colour("pink"), "Pink")
+        self.assertEqual(cycle_colour("NCV OCT 2026-Orange"), "Orange")
+
+
+class SkuKeyTest(unittest.TestCase):
+    """Cosmetics, Hardgoods and Marketplace & Services export SKU where Apparel has Style Colour: either is the key."""
+
+    def test_style_data_keyed_on_sku(self):
+        import pandas as pd
+        headers = ["Class Group ID", "Brand", "Supplier", "Clearance Cycle", "SKU", "SKU description", "Product Type",
+                   "Primary Colour", "Supplier Colour"]
+        row = [1500, "Brand C", "Supplier C", "No Clearance Cycle", "4400123", "Lipstick", "Lips", "Red", "Ruby"]
+        workbook = io.BytesIO()
+        pd.DataFrame([row], columns=headers).to_excel(workbook, engine="openpyxl", index=False)
+        workbook.seek(0)
+        styles = read_style_extract(workbook)
+        self.assertEqual(styles.attrs["key_label"], "Style colour")
+        self.assertEqual(styles[["cg", "Style", "Style DESC", "pt"]].iloc[0].tolist(), [1500, 4400123, "Lipstick", "Lips"])
+
+    def test_asr_keyed_on_sku_not_on_the_sku_loc_count(self):
+        import pandas as pd
+        from dashboard.mfp import read_asr, ASR_COLS
+        heads = ["Sku/Loc Count", "SKU", "Location", "", "Quintile", "Class Group"] + [h for _, h in ASR_COLS if h != "Sku/Loc Count"]
+        rows = [[3, "4400123", 1, "Melbourne", "A", 1500] + [1] * (len(heads) - 6),
+                [2, "4400123", 4, "Chadstone", "A", 1500] + [1] * (len(heads) - 6)]
+        workbook = io.BytesIO()
+        pd.DataFrame(rows, columns=heads).to_excel(workbook, engine="openpyxl", index=False)
+        workbook.seek(0)
+        _, asr, _ = read_asr(workbook, [{"id": 1500, "desc": "Lips", "tpc": "B15 Cosmetics"}])
+        self.assertEqual(asr["styles"]["code"], [4400123])
+        self.assertEqual(sum(asr["sq"]["skuloc"]), 5)
+
+    def test_upload_check_takes_sku(self):
+        from dashboard.build_dashboard import upload_rules
+        r = upload_rules()
+        self.assertIn("Style Colour|SKU|Style", r["style"]["alt"][0]["cols"])
+        self.assertEqual(r["asr"]["cols"][0], "Style|SKU")
+
+
+class ClearanceCycleHeadingTest(unittest.TestCase):
+    def test_upload_check_takes_clearance_cycle_label_id(self):
+        from dashboard.build_dashboard import upload_rules, CYCLE_COLS
+        self.assertIn("Clearance Cycle Label ID", CYCLE_COLS)
+        for alt in upload_rules()["location"]["alt"]:
+            cyc = next(c for c in alt["cols"] if "Clearance Cycle" in c)
+            self.assertIn("Clearance Cycle Label ID", cyc.split("|"))
+
+
+class PlanUploadRulesTest(unittest.TestCase):
+    """The Data refresh checks follow the BigQuery table plan (with Clearance Cycle and Style Colour / SKU)."""
+
+    def test_style_view_needs_the_plan_columns(self):
+        from dashboard.build_dashboard import upload_rules
+        bq = upload_rules()["style"]["alt"][0]
+        cyc = next(c for c in bq["cols"] if c.startswith("Clearance Cycle"))
+        self.assertIn("Clearance Cycle Label ID", cyc.split("|"))
+        self.assertIn("Avg Sales Un L4Wks", bq["cols"])
+        opt = [o[0] for o in bq["opt"]]
+        for want in ("Style Colour description", "Replen-Quintile", "Replenishment Ind"):
+            self.assertTrue(any(want in o.split("|") for o in opt), want)
+
+    def test_oos_location_needs_its_measures(self):
+        from dashboard.build_dashboard import upload_rules
+        bq, cube = upload_rules()["oos_loc"]["alt"]
+        for c in ("Sku/Loc Count", "OOS Count", "SOH Un", "13 Wk Avg Gross Sales Un / Sku Loc"):
+            self.assertIn(c, bq["cols"]); self.assertIn(c, cube["cols"])
+        self.assertEqual(cube["row"], 2)
+        self.assertIn("Brand ID", [o[0] for o in bq["opt"]])
+
+    def test_promo_warns_without_event_description_or_mix(self):
+        from dashboard.build_dashboard import upload_rules
+        opt = [o[0] for o in upload_rules()["promo"]["opt"]]
+        self.assertEqual(opt, ["Event Description", "perc_est_sales_mix_offer_to_event"])
+
+    def test_style_view_reads_clearance_cycle_id(self):
+        import io
+        from dashboard.build_dashboard import read_style_extract
+        heads = ["Class Group ID", "Brand", "Supplier", "Clearance Cycle ID", "Style Colour", "Product Type", "Primary Colour", "Supplier Colour"]
+        wb = io.BytesIO()
+        pd.DataFrame([[1500, "B", "S", "No Clearance Cycle", "100 Red", "Tops", "Red", "Red"]], columns=heads).to_excel(wb, engine="openpyxl", index=False)
+        wb.seek(0)
+        self.assertEqual(read_style_extract(wb)["Clearance Cycle"].tolist(), ["No Clearance Cycle"])
+
+
+class SkuJoinsStyleColourTest(unittest.TestCase):
+    """One file can key some rows on Style Colour and others on SKU: the two join into one column, and so do the
+    descriptions."""
+
+    def test_style_data_joins_sku_to_style_colour(self):
+        from dashboard.build_dashboard import read_style_extract, style_codes
+        heads = ["Class Group ID", "Brand", "Supplier", "Clearance Cycle", "Style Colour", "Style Colour description", "SKU",
+                 "SKU description", "Product Type", "Primary Colour", "Supplier Colour"]
+        rows = [[1000, "B", "S", "No Clearance Cycle", "100 Red", "Dress", None, None, "Dress", "Red", "Red"],
+                [1500, "C", "S", "No Clearance Cycle", None, None, 4400123, "Lipstick", "Lips", "Red", "Red"]]
+        wb = io.BytesIO(); pd.DataFrame(rows, columns=heads).to_excel(wb, engine="openpyxl", index=False); wb.seek(0)
+        sty = read_style_extract(wb)
+        self.assertEqual(style_codes(sty["Style"]).tolist(), ["100 Red", "4400123"])  # the codes the build keys on
+        self.assertEqual(sty["Style DESC"].tolist(), ["Dress", "Lipstick"])
+        self.assertEqual(sty.attrs["key_label"], "Style colour")
+
+    def test_asr_joins_sku_to_style_colour(self):
+        from mfp import read_asr, ASR_COLS
+        heads = ["Style Colour", "SKU", "Location", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]
+        rows = [["100 Red", None, 1, "A", 1000] + [1] * len(ASR_COLS), [None, 4400123, 1, "A", 1500] + [1] * len(ASR_COLS)]
+        wb = io.BytesIO(); pd.DataFrame(rows, columns=heads).to_excel(wb, engine="openpyxl", index=False); wb.seek(0)
+        _, asr, _ = read_asr(wb, [{"id": 1000, "desc": "Dresses", "tpc": "B20 Apparel"}, {"id": 1500, "desc": "Lips", "tpc": "B15 Cosmetics"}])
+        self.assertEqual(sorted(map(str, asr["styles"]["code"])), ["100 Red", "4400123"])
+
+    def test_weeks_ranged_is_checked_after_replenishment_ind(self):
+        from dashboard.build_dashboard import upload_rules
+        for alt in upload_rules()["style"]["alt"]:
+            wr = next(o for o in alt["opt"] if "# Weeks Ranged" in o[0].split("|"))
+            self.assertEqual(wr[1], "Replenishment Ind|Replenishment Ind ID")

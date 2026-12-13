@@ -18,19 +18,19 @@ before(async () => {
   await server.start();
   process.env.NETLIFY_BLOBS_CONTEXT = Buffer.from(JSON.stringify({ edgeURL: `http://localhost:${PORT}`, uncachedEdgeURL: `http://localhost:${PORT}`, siteID: "site", token: "tok", deployID: "deploy1", primaryRegion: "us-east-2" })).toString("base64");
   process.env.DASHBOARD_PASSWORD = PW;
-  process.env.REFRESH_BUILD_HOOK = `http://localhost:${HOOK_PORT}/hook`;
+  process.env.REFRESH_BUILD_HOOK = `http://localhost:${HOOK_PORT}/hook?trigger_branch=legacy-branch&other=kept`;
   globalThis.Netlify = { env: { get: k => process.env[k] } };
   hook = http.createServer((q, r) => { hookCalls.push(q.url); r.end("ok"); }).listen(HOOK_PORT);
   handler = (await import("../netlify/functions/refresh.mts")).default;
 });
 after(async () => { await server.stop(); hook.close(); });
 
-const call = async (path, { method = "GET", body, key = KEY, json } = {}) => {
+const call = async (path, { method = "GET", body, key = KEY, json, deployContext = "production" } = {}) => {
   const headers = { "x-refresh-key": key };
   if (json) { headers["content-type"] = "application/json"; body = JSON.stringify(json); }
   const req = new Request("https://site.test/api/refresh/" + path, { method, headers, body });
   const waits = [];
-  const res = await handler(req, { params: {}, waitUntil: p => waits.push(p) });
+  const res = await handler(req, { params: {}, deploy: { context: deployContext }, waitUntil: p => waits.push(p) });
   await Promise.all(waits);
   return res;
 };
@@ -51,7 +51,7 @@ test("rejects bad uploads", async () => {
   assert.equal((await call("upload?file=location&v=ABC&part=0", { method: "PUT", body: "x" })).status, 400);
 });
 
-test("commit needs every required file, then triggers one rebuild", async () => {
+test("commit needs every required file, then triggers one rebuild on main in production", async () => {
   const one = { location: await upload("location", Buffer.from("location-bytes-v1"), "aaaaaaaa1") };
   let r = await call("commit", { method: "POST", json: { season: "Summer", week: "Week 19", files: one } });
   assert.equal(r.status, 409);
@@ -67,11 +67,24 @@ test("commit needs every required file, then triggers one rebuild", async () => 
   const j = await r.json();
   assert.ok(j.built && j.batch);
   assert.equal(hookCalls.length, 1);
-  assert.match(hookCalls[0], /Summer%20Week%2019/);
+  const params = new URLSearchParams(hookCalls[0].split("?")[1]);
+  assert.deepEqual(params.getAll("trigger_branch"), ["main"]);
+  assert.equal(params.get("trigger_title"), "Data refresh: Summer Week 19");
+  assert.equal(params.get("other"), "kept");
 
   const s = await (await call("status")).json();
   assert.equal(s.week, "Week 19");
   assert.equal(s.current.location.size, files.location.size);
+});
+
+test("a deploy preview keeps the hook's configured branch", async () => {
+  const count = hookCalls.length;
+  const r = await call("commit", { method: "POST", deployContext: "deploy-preview", json: { season: "Summer", week: "Week 19" } });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).built, true);
+  assert.equal(hookCalls.length, count + 1);
+  const params = new URLSearchParams(hookCalls[count].split("?")[1]);
+  assert.deepEqual(params.getAll("trigger_branch"), ["legacy-branch"]);
 });
 
 test("a commit with a missing chunk is refused", async () => {

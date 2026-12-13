@@ -196,7 +196,8 @@ The live site rebuilds itself from the dashboard's **Data refresh** page (passwo
 
 - The page uploads each file in 4 MB chunks to `netlify/functions/refresh.mts`, which stores them in the
   private Netlify Blobs store `refresh-data`. Nothing changes until the upload is committed.
-- Commit records the season and week, then calls the build hook in `REFRESH_BUILD_HOOK`.
+- Commit records the season and week, then calls the build hook in `REFRESH_BUILD_HOOK`. In production,
+  it explicitly targets `main` instead of relying on the hook's default branch.
 - The build runs `netlify/plugins/refresh-data` (pulls the files into `.refresh-data/`), then
   `dashboard/netlify_build.py`, which publishes the encrypted page to `site/`. It refuses to publish
   without `DASHBOARD_PASSWORD`.

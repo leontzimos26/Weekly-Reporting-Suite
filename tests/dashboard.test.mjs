@@ -1775,3 +1775,12 @@ test("campaigns: Consumer Spend Days out lists them as dates; the marketing cale
   assert.deepEqual(await named(), all);
   await page.keyboard.press("Escape");
 });
+
+test("opens on the executive summary even when the address names another page", async () => {
+  const p = await browser.newPage();
+  await p.goto(`file://${process.cwd()}/${OUT}/plain.html#brand`); await p.waitForSelector("#tabs a", { timeout: 60000 });
+  await p.waitForSelector("#email", { timeout: 60000 });
+  assert.equal(await p.evaluate(() => location.hash), "");
+  assert.match(await p.$eval('#tabs a[aria-current="page"]', a => a.textContent), /Executive summary/);
+  await p.close();
+});

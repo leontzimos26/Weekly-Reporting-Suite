@@ -186,3 +186,37 @@ class SkuJoinsStyleColourTest(unittest.TestCase):
         for alt in upload_rules()["style"]["alt"]:
             wr = next(o for o in alt["opt"] if "# Weeks Ranged" in o[0].split("|"))
             self.assertEqual(wr[1], "Replenishment Ind|Replenishment Ind ID")
+
+
+class SplitSkuStyleColourTest(unittest.TestCase):
+    """A report uploaded in two files, one headed SKU and the other Style Colour, joins into one table."""
+
+    def _write(self, d, name, heads, rows):
+        import pathlib
+        p = pathlib.Path(d) / name
+        pd.DataFrame(rows, columns=heads).to_excel(p, engine="openpyxl", index=False)
+        return str(p)
+
+    def test_style_data_parts(self):
+        import tempfile
+        from dashboard.build_dashboard import read_style_extract, style_codes
+        base = ["Class Group ID", "Brand", "Supplier", "Clearance Cycle"]
+        tail = ["Product Type", "Primary Colour", "Supplier Colour"]
+        with tempfile.TemporaryDirectory() as d:
+            a = self._write(d, "a.xlsx", base + ["Style Colour", "Style Colour Description"] + tail,
+                            [[1000, "B", "S", "No Clearance Cycle", "100 Red", "Dress", "Dress", "Red", "Red"]])
+            b = self._write(d, "b.xlsx", base + ["SKU", "SKU Description"] + tail,
+                            [[1500, "C", "S", "No Clearance Cycle", 4400123, "Lipstick", "Lips", "Red", "Red"]])
+            sty = read_style_extract([a, b])
+        self.assertEqual(style_codes(sty["Style"]).tolist(), ["100 Red", "4400123"])
+        self.assertEqual(sty["Style DESC"].tolist(), ["Dress", "Lipstick"])
+
+    def test_asr_parts(self):
+        import tempfile
+        from mfp import read_asr, ASR_COLS
+        tail = ["Location", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]
+        with tempfile.TemporaryDirectory() as d:
+            a = self._write(d, "a.xlsx", ["Style Colour"] + tail, [["100 Red", 1, "A", 1000] + [1] * len(ASR_COLS)])
+            b = self._write(d, "b.xlsx", ["SKU"] + tail, [[4400123, 1, "A", 1500] + [1] * len(ASR_COLS)])
+            _, asr, _ = read_asr([a, b], [{"id": 1000, "desc": "Dresses", "tpc": "B20 Apparel"}, {"id": 1500, "desc": "Lips", "tpc": "B15 Cosmetics"}])
+        self.assertEqual(sorted(map(str, asr["styles"]["code"])), ["100 Red", "4400123"])

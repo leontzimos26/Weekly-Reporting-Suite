@@ -2815,6 +2815,11 @@ async function xlsxSheet(file, dir, name) { // the named sheet, else the first o
   return { sheets, name: s.name, ent: dir.get(path) };
 }
 const rfHdr = s => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+// the parts of one report: SKU and Style Colour (and their descriptions) are the same column, as the build joins them
+const RF_SAME = { sku: "style colour", "sku id": "style colour", "sku code": "style colour", "style color": "style colour", "style colour id": "style colour",
+  "style color id": "style colour", "style colour / sku": "style colour", "sku description": "style colour description", "sku desc": "style colour description",
+  "style colour desc": "style colour description", "style color description": "style colour description", "style colour / sku description": "style colour description" };
+const rfPartHdr = s => { const k = rfHdr(s); return RF_SAME[k] || k; };
 const rfLevel = items => items.some(i => i[0] === "fail") ? "fail" : items.some(i => i[0] === "warn") ? "warn" : "pass";
 async function rfCheckFile(id, file) {
   let rule = (META.rfreq || {})[id] || {}; const items = [], res = { items };
@@ -2963,7 +2968,7 @@ async function rfCheckFiles(id, fs) {
   const one = f => rfCheckFile(id, f).then(r => r, e => ({ items: [["warn", `Couldn't check this file in the browser (${e.message}). The build will still try it.`]] }));
   if (fs.length === 1) return one(fs[0]);
   const rs = []; for (const f of fs) rs.push(await one(f)); // one at a time: big files
-  const items = [], k = rfHdr;
+  const items = [], k = rfPartHdr;
   rs.forEach((r, i) => r.items.filter(([l, m]) => l !== "pass" || i === 0 || !/headings found|columns\.$/.test(m)).forEach(([l, m]) => items.push([l, `${fs[i].name}: ${m}`])));
   const h0 = rs[0].head;
   rs.forEach((r, i) => { if (i && h0 && r.head && (r.hr !== rs[0].hr || r.head.map(k).join("|") !== h0.map(k).join("|")))

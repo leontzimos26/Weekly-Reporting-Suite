@@ -1421,6 +1421,23 @@ test("Data refresh takes a report in several files: checks every part, then uplo
   const drop = await p.$eval('[data-rfdrop="location"]', d => d.innerText); // the picked files (the saved ones are listed above)
   assert.ok(drop.indexOf("LOCATION INFO (1).xlsx") < drop.indexOf("LOCATION INFO (2).xlsx"), "parts in name order");
   assert.match(txt, /Every class group is in the Class Group Index|not in the Class Group Index/);
+  // style data in two files, one headed Style Colour and the other SKU: the same layout, joined
+  execFileSync("python3", ["-c", `
+import openpyxl, sys
+S, out = sys.argv[1], sys.argv[2]
+for part, key in ((1, "Style Colour"), (2, "SKU")):
+    wb = openpyxl.load_workbook(f"{S}/STYLE INFO ({part}).xlsx"); ws = wb.active
+    head = [c.value for c in ws[1]]
+    for name in ("SKU description", "SKU"):  # one key column per file, as each export has
+        ws.delete_cols(head.index(name) + 1); head = [c.value for c in ws[1]]
+    ws.cell(1, head.index("Style Colour") + 1).value = key
+    ws.cell(1, head.index("Style Colour description") + 1).value = key + " Description"
+    wb.save(f"{out}/STYLE {key}.xlsx")
+`, S, OUT]);
+  await p.setInputFiles('[data-rfin="style"]', [`${OUT}/STYLE Style Colour.xlsx`, `${OUT}/STYLE SKU.xlsx`]); await settle();
+  txt = await card("style");
+  assert.doesNotMatch(txt, /different layout/); assert.match(txt, /2 files with the same layout; the build joins them/);
+  await p.click('[data-rfclear="style"]');
   // a part in another layout blocks the rebuild
   await p.setInputFiles('[data-rfin="location"]', [`${S}/LOCATION INFO (1).xlsx`, `${OUT}/plan/LOCATION INFO.xlsx`]); await settle();
   assert.match(await card("location"), /has a different layout from LOCATION INFO \(1\)\.xlsx/);

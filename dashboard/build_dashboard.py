@@ -108,8 +108,9 @@ def read_extract(path, must=("Location ID", "Class Group ID")):
 
 
 def style_key_label(heading):
-    """The 7th column of the style export is Style, or Style Colour once the export is at style colour level."""
-    return "Style colour" if re.sub(r"[^a-z]", "", str(heading).lower()).startswith(("stylecol", "stylecolor")) else "Style"
+    """The 7th column of the style export is Style, or Style Colour (or SKU: Cosmetics, Hardgoods and Marketplace &
+    Services are by SKU) once the export is at style colour level. The page names the column by GM Department."""
+    return "Style colour" if re.sub(r"[^a-z]", "", str(heading).lower()).startswith(("stylecol", "stylecolor")) or re.sub(r"[^a-z]", "", str(heading).lower()) in ("sku", "skuid", "skucode") else "Style"
 
 
 def style_codes(series):
@@ -128,8 +129,9 @@ def style_codes(series):
 STYLE_NAMED = [("cg", ("Class Group ID", "Class Group")), ("Brand", ("Brand", "Brand ID", "Brand DESC")),
                ("Supplier", ("Supplier", "Supplier DESC", "Supplier Name")),
                ("Clearance Cycle", ("Clearance Cycle", "Clearance Cycle Label", "Clearance Cycle Label ID")),
-               ("Style", ("Style Colour", "Style Color", "Style")),
-               ("Style DESC", ("Style Colour description", "Style Colour DESC", "Style Color description", "Style description", "Style DESC"))]
+               ("Style", ("Style Colour", "Style Color", "SKU", "Style Colour / SKU", "Style", "Style Colour ID", "Style Color ID", "SKU ID", "Style ID")),
+               ("Style DESC", ("Style Colour description", "Style Colour DESC", "Style Color description", "SKU description", "SKU DESC",
+                               "Style Colour / SKU description", "Style description", "Style DESC"))]
 
 
 def read_style_extract(path):
@@ -145,7 +147,8 @@ def read_style_extract(path):
     cols = [str(c).strip() for c in sty.columns]
     sty.columns = cols
     unnamed = lambda c: str(c).startswith("Unnamed")
-    if len(cols) > 7 and unnamed(cols[1]):  # cube export: positional, descriptions in the unheaded columns
+    # cube export (headings on row 3, whether its description columns have headings or not): positional, as before
+    if len(cols) > 7 and (hr >= 2 or unnamed(cols[1])):
         key_label = style_key_label(cols[6])
         sty.columns = ["cg", "CG DESC", "Brand", "Supplier ID", "Supplier", "Clearance Cycle",
                        "Style", "Style DESC"] + cols[8:]
@@ -346,19 +349,19 @@ def upload_rules():
     from mfp import MEASURES, ASR_COLS, AGED_COLS
     loc_cols = ["Location ID", "Class Group ID", "Brand ID", "Product Type ID", "Clearance Cycle|NCV ID|Clearance Cycle Label"] + [c for _, c, _ in FACT_METRICS]
     sty_cols = [c for _, c, _ in STYLE_METRICS]
-    sc = [["Style Colour", "Clearance Cycle", "the style pages key on style colour; a Style column still builds, at style level."]]
+    sc = [["Style Colour|SKU", "Clearance Cycle", "the style pages key on style colour (or SKU); a Style column still builds, at style level."]]
     return {
         "location": {"alt": [{"row": 1, "cols": loc_cols, "ids": ["Location ID", "Class Group ID"]},
                              {"row": 3, "cols": loc_cols, "ids": ["Location ID", "Class Group ID"]}]},
-        "style": {"alt": [{"row": 1, "cols": ["Class Group ID|Class Group", "Style Colour|Style", "Brand", "Supplier", "Product Type|Product Type ID",
+        "style": {"alt": [{"row": 1, "cols": ["Class Group ID|Class Group", "Style Colour|SKU|Style", "Brand", "Supplier", "Product Type|Product Type ID",
                                               "Primary Colour|Primary Colour ID", "Supplier Colour|Supplier Colour ID"] + sty_cols, "opt": sc},
                           {"row": 3, "min": 8, "cols": ["Product Type|Product Type ID", "Primary Colour|Primary Colour ID",
                                                         "Supplier Colour|Supplier Colour ID"] + sty_cols}]},
         "mfp": {"alt": [{"row": 1, "cols": ["Week", "Class Group ID", "Regular or clearance"] + [c for _, c, _ in MEASURES]},
                         {"row": 2, "cols": [c for _, c, _ in MEASURES]}]},
         "aged": {"alt": [{"row": 1, "cols": [c for _, c in AGED_COLS]}, {"row": 2, "min": 17}]},
-        "asr": {"row": 1, "prefix": 14, "cols": ["Style", "Quintile", "Class Group"] + [c for _, c in ASR_COLS],
-                "opt": [["Style Colour", None, "the ASR style views key on style colour; a Style column still builds, at style level."],
+        "asr": {"row": 1, "prefix": 14, "cols": ["Style|SKU", "Quintile", "Class Group"] + [c for _, c in ASR_COLS],
+                "opt": [["Style Colour|SKU", None, "the ASR style views key on style colour (or SKU); a Style column still builds, at style level."],
                         ["Location", None, "without it the ASR file is national, so the store views come from the OOS location file only."]]},
         "oos_loc": {"row": 1, "cols": ["Class Group ID", "Supplier DESC", "Quintile SHORT_DESC|Quintile"],
                     "opt": [["Location ID", None, "without it the file is national (no store or region views)."]]},

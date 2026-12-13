@@ -133,7 +133,10 @@ export default async (req: Request, context: Context) => {
     const hook = Netlify.env.get("REFRESH_BUILD_HOOK");
     let built = false;
     if (hook) {
-      const r = await fetch(hook + (hook.includes("?") ? "&" : "?") + "trigger_title=" + encodeURIComponent(`Data refresh: ${b.season} ${b.week}`), { method: "POST" });
+      const hookUrl = new URL(hook);
+      if (context.deploy.context === "production") hookUrl.searchParams.set("trigger_branch", "main");
+      hookUrl.searchParams.set("trigger_title", `Data refresh: ${b.season} ${b.week}`);
+      const r = await fetch(hookUrl, { method: "POST" });
       built = r.ok;
     }
     // previous versions are no longer referenced; remove them (best effort)

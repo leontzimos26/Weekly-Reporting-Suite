@@ -148,7 +148,7 @@ body::before { background: #000 }
 .toolbar h2 + .note.cnt { margin-left: -10px }
 .toolbar > label.note[for="viewSel"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .ddm .vopt > span { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600 }
-nav.tabs { overflow: visible; flex-wrap: wrap }
+nav.tabs.grp { overflow: visible; flex-wrap: wrap }
 nav.tabs .ddb { font: inherit; background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px 9px; color: var(--muted); font-weight: 500; cursor: pointer; white-space: nowrap }
 nav.tabs .ddb:hover { color: var(--ink) }
 nav.tabs .ddb.on { color: var(--accent); border-bottom-color: var(--accent) }
@@ -170,26 +170,11 @@ nav.tabs .ddm a[aria-current="page"] { background: var(--accent-soft); color: va
 /* tables: every other column group shaded, a firm line under the total */
 table.t col.band { background: color-mix(in oklab, var(--accent) 5%, transparent) }
 table.t tr.total td { box-shadow: inset 0 -2px 0 var(--ink) }
-/* executive summary: weekly sales trend */
-.trend { padding: 12px 0 0 } .trend h3 { margin-bottom: 4px }
-.trend svg { display: block; width: 100%; height: auto; font: 11px var(--font-data) }
-.trend .key { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap }
-.trend .key i { display: inline-block; width: 16px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px }
-/* mobile: filters fold into one button */
-.fsum { display: none }
+/* phones: the page menus scroll sideways; a menu opens across the screen */
 @media (max-width: 640px) {
-  .mast-top, .mast .band .mast-top { flex-wrap: nowrap; align-items: center; gap: 8px; padding-block: 8px }
-  .mast h1 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0 }
-  .logo { height: 18px } .mast .sub { display: none } .mast .period { font-size: 11.5px; padding: 1px 8px }
-  nav.tabs { flex-wrap: nowrap; overflow-x: auto } nav.tabs .ddb, nav.tabs > a { padding: 6px 10px 7px; font-size: 13.5px }
+  nav.tabs.grp, nav.tabs.grp.at-start, nav.tabs.grp.at-end { flex-wrap: nowrap; overflow-x: auto; -webkit-mask-image: none; mask-image: none } nav.tabs .ddb { padding: 8px 10px 9px }
+  nav.tabs .ddb .cur { display: none } /* the open group is underlined; its pages are in the menu */
   nav.tabs .ddm { position: fixed; top: auto; left: 12px; right: 12px; min-width: 0 }
-  .fsum { display: flex; gap: 10px; align-items: center; width: 100%; font: inherit; font-size: 14px; font-weight: 600; background: var(--surface); color: var(--ink);
-    border: 1px solid var(--line); border-radius: 20px; padding: 7px 14px; cursor: pointer; text-align: left }
-  .fsum .fs { font-weight: 400; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
-  .fsum.on { border-color: var(--accent); background: var(--accent-soft) } .fsum.on .fs { color: var(--accent) }
-  .filters:not(.open) > :not(.fsum) { display: none }
-  main .kpis { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding-bottom: 2px }
-  main .kpis > .kpi { flex: 0 0 calc(50% - 5px); scroll-snap-align: start }
 }
 
 main { padding-block: 4px 40px; display: grid; gap: 14px }
@@ -363,6 +348,9 @@ table.t td.txt.warn, .kpi .val .warn { color: var(--warn) } table.t td.txt.neg {
 .mini { padding: 10px 12px; min-width: 0; overflow-x: auto }
 .mini h4 { margin: 0 0 6px; font-size: 12.5px }
 table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 25px } table.t.sm thead th { position: static }
+/* small tables in their own scroll box keep their headings frozen too (the summary's tables have no box and stay static) */
+.tscroll table.t.sm.asr thead th, .tscroll table.t.sm.heat thead th { position: sticky }
+table.t thead tr.c:first-child th { top: 0 }
 .scards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 12px }
 .scard { position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); display: flex; flex-direction: column; min-width: 0 }
 .scard .rank { position: absolute; top: 10px; right: 10px; z-index: 1; background: var(--ink); color: var(--bg); font: 600 13px var(--font-data); padding: 2px 8px; border-radius: 10px }
@@ -383,7 +371,7 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
 @media print {
   @page { size: A4 landscape; margin: 10mm }
   body { background: #fff; color: #000 } body::before { display: none }
-  header.mast { position: static } nav.tabs, .filters .fbtn .caret, .reset, #popHost, .toolbar .btn, .toolbar .seg, .toolbar select, .toolbar input, details.defs, .toast, #hbar, .ddm, .fsum { display: none !important }
+  header.mast { position: static } nav.tabs, .filters .fbtn .caret, .reset, #popHost, .toolbar .btn, .toolbar .seg, .toolbar select, .toolbar input, details.defs, .toast, #hbar, .ddm { display: none !important }
   .filters .fbtn { border: 0; padding: 0 6px 0 0; background: none }
   .tscroll { max-height: none; overflow: visible } table.t thead th, table.t th.first, table.t td.first, table.t tr.total td { position: static }
   table.t { font-size: 9px } table.t th, table.t td { height: auto; padding: 1px 4px }
@@ -400,6 +388,8 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
 .pgsheet .pghead h2 { margin: 0; font-size: 15px; flex: 1 }
 .pgsheet .pglist { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 12px 16px }
 .pgsheet .pglist a { display: block; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; font-weight: 500; font-size: 14px }
+.pgsheet .pglist .pgg { grid-column: 1 / -1; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; margin: 10px 0 0; padding: 0 2px }
+.pgsheet .pglist .pgg:first-child { margin-top: 0 }
 .pgsheet .pglist a[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600 }
 .pgsheet .pgfoot { padding: 4px 16px 0; color: var(--muted); font-size: 12px }
 .ftog { font: inherit; font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; width: 100%; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; cursor: pointer; margin-top: 10px }
@@ -2308,7 +2298,7 @@ function olTable(rows, firstLabel, { max = 520, extra = [], noLy = false } = {})
   const cell = (c, r) => { const v = c.f(r.a, r); const txt = c.t === "wc" ? wcTxt(v) : c.t === "txt" ? esc(v ?? "") : fmt(v, c.t);
     return `<td class="${c.t === "txt" ? "txt " : ""}${c.c && v !== null ? cls(v) : ""}${c.flag && v !== null && c.flag(v, r) ? " neg flag" : ""}">${txt}</td>`; };
   const tot = { a: olTot(rows) };
-  return { cols, xt: () => xFromRows(cols, rows, firstLabel, tot), html: `<div class="tscroll" style="max-height:${max}px"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(firstLabel)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label + (c.t === "$" && U() === "$000" ? " ($000)" : ""))}</th>`).join("")}</tr></thead><tbody>
+  return { cols, xt: () => xFromRows(cols, rows, firstLabel, tot), html: `<div class="tscroll" style="max-height:min(${max}px, calc(100vh - 150px))"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(firstLabel)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label + (c.t === "$" && U() === "$000" ? " ($000)" : ""))}</th>`).join("")}</tr></thead><tbody>
       <tr class="total"><td class="first">Total</td>${cols.map(c => c.t === "txt" ? "<td></td>" : cell(c, tot)).join("")}</tr>
       ${rows.map(r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td>${cols.map(c => cell(c, r)).join("")}</tr>`).join("")}</tbody></table></div>` };
 }
@@ -2484,7 +2474,7 @@ function asrInfoTable(rows, by, max = 1200, nLevels = 0) {
   const rowHtml = r => r.sub
     ? `<tr class="sub d${Math.min(r.depth, 2)} asub"><td class="first"${pad(r.depth)} title="${esc(ASR_DIM[r.dim] + ": " + r.code)}">${esc(r.code)} <span class="cnt">${nf0.format(r.n)}</span></td>${cols.map(c => td(c, r, true)).join("")}</tr>`
     : `<tr><td class="first"${pad(nLevels)} title="${esc(r.code)}">${esc(r.code)}</td>${cols.map(c => td(c, r)).join("")}</tr>`;
-  const html = rows.length ? `<div class="tscroll" style="max-height:${max}px"><table class="t sm asr asri"><thead>
+  const html = rows.length ? `<div class="tscroll" style="max-height:min(${max}px, calc(100vh - 150px))"><table class="t sm asr asri"><thead>
     <tr class="g"><th class="first"></th>${groups.map(g => `<th colspan="${g.n}">${esc(g.g)}</th>`).join("")}</tr>
     <tr class="c"><th class="first">${esc(first)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label + (c.t === "$" && U() === "$000" ? " ($000)" : ""))}</th>`).join("")}</tr></thead><tbody>
     <tr class="total"><td class="first">Total</td>${cols.map(c => td(c, tot, true)).join("")}</tr>
@@ -2543,7 +2533,7 @@ function asrStyleTable(rows, extra = null, max = 620) {
   const td = (c, r) => { const v = c.f(r); if (c.t === "txt") return `<td class="txt${c.cl ? " " + c.cl(v) : ""}" title="${esc(v ?? "")}">${esc(v ?? "")}</td>`;
     return `<td class="${c.v && v !== null ? cls(v) : ""}${c.flag && v !== null && c.flag(v) ? " neg flag" : ""}">${c.t === "wc" ? wcTxt(v) : c.v ? pctTxt(v) : fmt(v, c.t)}</td>`; };
   const rowHtml = r => `<tr><td class="first" title="${esc(r.code)}">${esc(r.code)}</td>${cols.map(c => td(c, r)).join("")}</tr>`;
-  return { cols, html: rows.length ? `<div class="tscroll" style="max-height:${max}px"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(styleKey().one)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${max > 700 ? firstBatch(rows, rowHtml, cols.length + 1) : rows.map(rowHtml).join("")}</tbody></table></div>` : `<p class="note" style="padding:0 12px">None for this selection.</p>` };
+  return { cols, html: rows.length ? `<div class="tscroll" style="max-height:min(${max}px, calc(100vh - 150px))"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(styleKey().one)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${max > 700 ? firstBatch(rows, rowHtml, cols.length + 1) : rows.map(rowHtml).join("")}</tbody></table></div>` : `<p class="note" style="padding:0 12px">None for this selection.</p>` };
 }
 // ---------- Alerts: out of stock vs LY and limits from the location file, then style opportunities and overages ----------
 function olAlerts() {
@@ -3204,31 +3194,6 @@ function wireTrade() {
     redraw();
   };
 }
-// Weekly sales across the season: TY to the latest week, LY and the forecast (or budget) for every week.
-function trendHtml(cube, X) {
-  const ws = [...mfWeeks("std"), ...mfWeeks("bta")]; if (ws.length < 2) return "";
-  const pts_ = ws.map(i => { const o = mfVal(cube, 0, [i]); return { i, ty: i <= MF_A ? o.s_ty : null, ly: o.s_ly, x: o["s_" + X] }; });
-  const all = pts_.flatMap(p => [p.ty, p.ly, p.x]).filter(v => v !== null && isFinite(v));
-  if (!all.length) return "";
-  const W = 560, H = 170, L = 44, R = 8, T = 10, B = 22;
-  let lo = Math.min(...all), hi = Math.max(...all); const pad = (hi - lo) * 0.1 || hi * 0.1 || 1; lo = Math.max(0, lo - pad); hi += pad;
-  const xs = k => L + (W - L - R) * k / (ws.length - 1), ys = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
-  const path = key => { let d = "", on = false; pts_.forEach((p, k) => { const v = p[key]; if (v === null || !isFinite(v)) { on = false; return; } d += `${on ? "L" : "M"}${xs(k).toFixed(1)},${ys(v).toFixed(1)}`; on = true; }); return d; };
-  const ticks = [0, 1, 2, 3].map(j => lo + (hi - lo) * j / 3);
-  const cur = pts_.findIndex(p => p.i === MF_A), every = Math.ceil(ws.length / 9);
-  const lab = MFVL[X];
-  return `<div class="trend"><h3>Weekly sales · ${esc(MF.weeks[MF_A].season)}</h3>
-    <div class="key"><span><i style="border-color:var(--accent)"></i>TY</span><span><i style="border-color:var(--muted);border-top-style:dashed"></i>${esc(lab)}</span><span><i style="border-color:var(--bly)"></i>LY</span></div>
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weekly sales TY, LY and ${esc(lab)}">
-      ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${ys(v)}" y2="${ys(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${ys(v) + 4}" text-anchor="end" fill="var(--muted)">${fmtBig(v, "$")}</text>`).join("")}
-      ${pts_.map((p, k) => (k % every === 0 && Math.abs(k - cur) >= Math.max(2, every / 2)) || k === cur ? `<text x="${xs(k)}" y="${H - 6}" text-anchor="middle" fill="${k === cur ? "var(--ink)" : "var(--muted)"}"${k === cur ? ' font-weight="600"' : ""}>wk ${MF.weeks[p.i].wk}</text>` : "").join("")}
-      ${cur >= 0 ? `<line x1="${xs(cur)}" x2="${xs(cur)}" y1="${T}" y2="${H - B}" stroke="var(--line)" stroke-dasharray="2 3"/>` : ""}
-      <path d="${path("ly")}" fill="none" stroke="var(--bly)" stroke-width="2"/>
-      <path d="${path("x")}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="5 4"/>
-      <path d="${path("ty")}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
-      ${cur >= 0 && pts_[cur].ty !== null ? `<circle cx="${xs(cur)}" cy="${ys(pts_[cur].ty)}" r="4" fill="var(--accent)"/>` : ""}
-    </svg></div>`;
-}
 function mfSummaryHtml() {
   lastMfSum = null;
   if (!MFD || MF_A === null) return "";
@@ -3270,7 +3235,7 @@ function mfSummaryHtml() {
   lastMfSum = { X, XN, P, V, H, ms: [["Sales $", (o, k) => o["s_" + k], "$"], ["2nd GP $", (o, k) => o["gp_" + k], "$"], ["GP %", (o, k) => div(o["gp_" + k], o["s_" + k]), "r"],
     ["Markdown %", (o, k) => div(o["md_" + k], o["s_" + k]), "r"], ["Intake at cost", (o, k) => o["in_" + k], "$"], ["Closing stock at cost", (o, k) => o["st_" + k], "$"]] };
   return `<section class="card"><div class="toolbar"><h2>Performance to ${XN} and LY</h2><span class="note">MFP, total regular + clearance, as at ${esc(mfWeekLabel(MF_A))}.</span><span class="spacer"></span><label class="note">Commentary to LY and</label>${mfSeg("svs", X, [["cp", "CP (latest forecast)"], ["bd", "Budget"]], "Compare to")}</div>
-    <div class="sumgrid"><div class="hl"><h3>Headlines</h3><ul>${H.map(h => `<li>${hlHtml(h)}</li>`).join("")}</ul></div><div class="alerts" style="min-width:0">${tbl}${trendHtml(cube, X)}</div></div></section>`;
+    <div class="sumgrid"><div class="hl"><h3>Headlines</h3><ul>${H.map(h => `<li>${hlHtml(h)}</li>`).join("")}</ul></div><div class="alerts" style="min-width:0">${tbl}</div></div></section>`;
 }
 
 // Remit (Class Group Index) for pages whose rows aren't class groups: rows are remit x the page's own dimension,
@@ -4647,8 +4612,13 @@ const NAV_NOTE = { category: "Week, MTD, STD and YTD vs LY and plan", wssi: "Wee
   forward: "Cover and stock-outs ahead", merchandise: "Class group, TPC, category, mix", newness: "4 and 8 weeks new", ncv: "Full price vs clearance",
   asr: "Replenishment, out of stock, cover", "aged-health": "Aged stock by class group", location: "Stores, regions, clusters",
   "consumer-spend": "Day by day, TY vs LY", promotions: "Offers live vs LY", "marketing-calendar": "Events and spend by week" };
+// Phones get the pages grouped into menus; wider screens show every page as its own tab.
+const NAV_MQ = window.matchMedia("(max-width: 640px)");
+NAV_MQ.addEventListener("change", () => renderTabs());
 function renderTabs() {
   const vis = PAGES.filter(p => !p.hidden), byId = new Map(vis.map(p => [p.id, p])), used = new Set();
+  $("#tabs").classList.toggle("grp", NAV_MQ.matches);
+  if (!NAV_MQ.matches) { $("#tabs").innerHTML = vis.map(p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`).join(""); return; }
   const link = p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}${NAV_NOTE[p.id] ? ` data-note="${esc(NAV_NOTE[p.id])}"` : ""}>${esc(p.label)}</a>`;
   const out = NAV.map(([g, ids]) => {
     const ps = ids.map(id => byId.get(id)).filter(Boolean); ps.forEach(p => used.add(p.id));
@@ -4659,15 +4629,11 @@ function renderTabs() {
   });
   $("#tabs").innerHTML = out.join("") + vis.filter(p => !used.has(p.id)).map(p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`).join("");
 }
-let filtersOpen = false; // phones: the filters fold into one button until it is tapped
 function renderFilters() {
   const groups = ["Merchandise", "Store", "Product"];
   const anyOn = FILTERS.some(f => sel[f.key]);
   const applies = filterApplies, kept = FILTERS.filter(f => sel[f.key] && !applies(f));
-  const onF = FILTERS.filter(f => sel[f.key] && applies(f));
-  const sumTxt = onF.length ? onF.map(f => `${f.label}: ${sel[f.key].size === 1 ? [...sel[f.key]][0] : sel[f.key].size + " selected"}`).join(" · ") : "All data";
-  $("#filters").classList.toggle("open", filtersOpen);
-  $("#filters").innerHTML = `<button class="fsum${onF.length ? " on" : ""}" id="fsum" aria-expanded="${filtersOpen}">Filters${onF.length ? ` (${onF.length})` : ""}<span class="fs">${esc(sumTxt)}</span></button>` + groups.map(g => {
+  $("#filters").innerHTML = groups.map(g => {
     const fs = FILTERS.filter(f => f.group === g && applies(f)); if (!fs.length) return "";
     return `<div class="fgroup"><span class="glabel">${g}</span>${fs.map(f => {
       const s = sel[f.key];
@@ -5113,13 +5079,15 @@ function closeMenus(except) { $$(".dd .ddm:not([hidden])").forEach(m => { if (m 
 document.addEventListener("click", e => {
   const db = e.target.closest(".ddb");
   if (db) { const m = db.nextElementSibling; closeMenus(m); m.hidden = !m.hidden; db.setAttribute("aria-expanded", String(!m.hidden));
-    if (!m.hidden && !db.closest("nav")) { const r = db.getBoundingClientRect(); m.classList.toggle("r", r.left > window.innerWidth / 2); } return; }
+    const r = db.getBoundingClientRect();
+    if (!m.hidden && !db.closest("nav")) m.classList.toggle("r", r.left > window.innerWidth / 2);
+    if (!m.hidden && db.closest("nav") && NAV_MQ.matches) m.style.top = r.bottom + 2 + "px"; // fixed on phones: just under its button
+    return; }
   const inMenu = e.target.closest(".ddm");
   if (!inMenu || e.target.closest("a, .ddm > .btn")) closeMenus();
 }, true);
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
 document.addEventListener("click", e => {
-  const fs = e.target.closest("#fsum"); if (fs) { filtersOpen = !filtersOpen; $("#filters").classList.toggle("open", filtersOpen); return; }
   const b = e.target.closest(".fbtn"); if (b && !b.disabled) { if (popKey === b.dataset.f) closePop(); else openPop(b.dataset.f, b); return; }
   if (e.target.id === "resetAll") { for (const k in sel) delete sel[k]; if (current && current.styles) styleMix = "user"; closePop(); scheduleUpdate(); }
 });
@@ -5431,7 +5399,11 @@ function tabIntoView() {
 $("#tabs").addEventListener("scroll", tabEdges, { passive: true });
 new MutationObserver(() => requestAnimationFrame(tabIntoView)).observe($("#tabs"), { childList: true });
 function pgOpen() {
-  $("#pgList").innerHTML = PAGES.filter(p => !p.hidden).map(p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`).join("");
+  const vis = PAGES.filter(p => !p.hidden), byId = new Map(vis.map(p => [p.id, p])), used = new Set();
+  const pa = p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`;
+  $("#pgList").innerHTML = NAV.map(([g, ids]) => { const ps = ids.map(id => byId.get(id)).filter(Boolean); ps.forEach(p => used.add(p.id));
+      return ps.length ? `<h3 class="pgg">${esc(g)}</h3>${ps.map(pa).join("")}` : ""; }).join("")
+    + (vis.some(p => !used.has(p.id)) ? `<h3 class="pgg">More</h3>${vis.filter(p => !used.has(p.id)).map(pa).join("")}` : "");
   $("#pgFoot").textContent = $("#sub").textContent;
   $("#pgSheet").hidden = false; const a = $("#pgList a[aria-current]") || $("#pgList a"); if (a) a.focus();
 }

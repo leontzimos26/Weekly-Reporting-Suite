@@ -508,18 +508,22 @@ test("Swing report: a category under more than one merchandise mix rolls up into
   assert.deepEqual(errors, []);
 });
 
-test("tabs in the agreed order, grouped into menus", async () => {
+test("tabs in the agreed order", async () => {
   const ids = await page.$$eval("#tabs a", a => a.map(x => x.getAttribute("href").slice(1)));
-  const want = ["summary", "category", "wssi", "swing", "forward", "merchandise", "brand", "product-type", "newness", "ncv", "top-styles", "asr", "aged-health", "location", "consumer-spend", "promotions", "marketing-calendar"];
+  const want = ["summary", "category", "wssi", "merchandise", "brand", "newness", "product-type", "ncv", "location", "asr", "consumer-spend", "aged-health", "top-styles", "swing", "forward", "promotions", "marketing-calendar"];
   assert.deepEqual(ids.filter(i => want.includes(i)), want);
 });
 
-test("design: page menus, Export and View menus, summary trend, no -0.0", async () => {
+test("design: page menus on phones only, Export and View menus, no -0.0", async () => {
+  assert.equal(await page.$$eval("nav.tabs .ddb", b => b.length), 0, "desktop shows every page as a tab");
+  await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(200);
   await tab(page, "merchandise"); await page.waitForTimeout(300);
   assert.match(await page.$eval("nav.tabs .ddb.on", b => b.textContent), /^Product.*Merchandise/);
   await page.click("nav.tabs .ddb.on"); await page.click('nav.tabs a[href="#brand"]'); await page.waitForTimeout(300);
   assert.equal(await page.evaluate(() => location.hash), "#brand");
   assert.equal(await page.$$eval("nav.tabs .ddm:not([hidden])", m => m.length), 0, "menu closes after a choice");
+  await page.setViewportSize({ width: 1400, height: 1000 }); await page.waitForTimeout(200);
+  assert.equal(await page.$$eval("nav.tabs .ddb", b => b.length), 0, "back to tabs on a wide screen");
   await page.click(".dd.export .ddb");
   assert.deepEqual(await page.$$eval(".dd.export .ddm .btn", b => b.map(x => x.id)), ["copy", "xls", "pdf"]);
   await page.keyboard.press("Escape");
@@ -527,7 +531,7 @@ test("design: page menus, Export and View menus, summary trend, no -0.0", async 
   assert.ok(await page.$('.dd.view .ddm [aria-label="Last year columns"]'), "LY toggle sits in View options");
   assert.ok(await page.$("#main table.t > colgroup.bands col.band"), "column groups banded");
   await tab(page, "summary"); await page.waitForTimeout(500);
-  assert.ok(await page.$(".trend svg path"), "weekly sales trend");
+  assert.equal(await page.$(".trend"), null, "no weekly sales chart on the summary");
   assert.doesNotMatch(await mainText(), /-0\.0(%| pts)/);
 });
 

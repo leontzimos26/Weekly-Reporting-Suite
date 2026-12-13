@@ -69,3 +69,38 @@ class ClearanceCycleTest(unittest.TestCase):
         self.assertEqual(cycle_colour("Orange"), "Orange")
         self.assertEqual(cycle_colour("pink"), "Pink")
         self.assertEqual(cycle_colour("NCV OCT 2026-Orange"), "Orange")
+
+
+class SkuKeyTest(unittest.TestCase):
+    """Cosmetics, Hardgoods and Marketplace & Services export SKU where Apparel has Style Colour: either is the key."""
+
+    def test_style_data_keyed_on_sku(self):
+        import pandas as pd
+        headers = ["Class Group ID", "Brand", "Supplier", "Clearance Cycle", "SKU", "SKU description", "Product Type",
+                   "Primary Colour", "Supplier Colour"]
+        row = [1500, "Brand C", "Supplier C", "No Clearance Cycle", "4400123", "Lipstick", "Lips", "Red", "Ruby"]
+        workbook = io.BytesIO()
+        pd.DataFrame([row], columns=headers).to_excel(workbook, engine="openpyxl", index=False)
+        workbook.seek(0)
+        styles = read_style_extract(workbook)
+        self.assertEqual(styles.attrs["key_label"], "Style colour")
+        self.assertEqual(styles[["cg", "Style", "Style DESC", "pt"]].iloc[0].tolist(), [1500, 4400123, "Lipstick", "Lips"])
+
+    def test_asr_keyed_on_sku_not_on_the_sku_loc_count(self):
+        import pandas as pd
+        from dashboard.mfp import read_asr, ASR_COLS
+        heads = ["Sku/Loc Count", "SKU", "Location", "", "Quintile", "Class Group"] + [h for _, h in ASR_COLS if h != "Sku/Loc Count"]
+        rows = [[3, "4400123", 1, "Melbourne", "A", 1500] + [1] * (len(heads) - 6),
+                [2, "4400123", 4, "Chadstone", "A", 1500] + [1] * (len(heads) - 6)]
+        workbook = io.BytesIO()
+        pd.DataFrame(rows, columns=heads).to_excel(workbook, engine="openpyxl", index=False)
+        workbook.seek(0)
+        _, asr, _ = read_asr(workbook, [{"id": 1500, "desc": "Lips", "tpc": "B15 Cosmetics"}])
+        self.assertEqual(asr["styles"]["code"], [4400123])
+        self.assertEqual(sum(asr["sq"]["skuloc"]), 5)
+
+    def test_upload_check_takes_sku(self):
+        from dashboard.build_dashboard import upload_rules
+        r = upload_rules()
+        self.assertIn("Style Colour|SKU|Style", r["style"]["alt"][0]["cols"])
+        self.assertEqual(r["asr"]["cols"][0], "Style|SKU")

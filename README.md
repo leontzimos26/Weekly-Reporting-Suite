@@ -44,6 +44,10 @@ style value); a blank cycle is clearance too, shown as "(blank)". Older files wi
 price). The style data reads its Clearance Cycle the same way. Pages, filters and columns say "Clearance cycle" (the
 Clearance cycle colour page, the Clearance cycle colour and Clearance cycle filters); full price shows as "No clearance cycle".
 
+**Style colour or SKU.** The style data and the ASR file key on a "Style Colour" or "SKU" column (Cosmetics, Hardgoods and
+Marketplace & Services are by SKU), or an older "Style" column. The cube exports with headings on row 3 are read by position,
+whatever their columns are headed.
+
 **GM Departments.** The level above TPC: Cosmetics (B15), Apparel (B20, B25, B30, B40, B45), Hardgoods (B50, B55) and
 Marketplace & Services (B75, B77, B78), from the class group's TPC code. An optional "GM Department" column in the Class
 Group Index overrides it; TPCs not listed are "Unmapped". GM Department is a filter, a "Rows by" view on Merchandise,

@@ -1204,7 +1204,8 @@ test("Data refresh takes a report in several files: checks every part, then uplo
   await p.setInputFiles('[data-rfin="location"]', [`${S}/LOCATION INFO (1).xlsx`, `${S}/LOCATION INFO (2).xlsx`]); await settle();
   assert.match(await p.$eval("#rfGo", b => b.textContent), /Upload 2 files and rebuild/);
   await p.click("#rfGo");
-  await p.waitForFunction(() => /Files saved/.test(document.querySelector('[data-rfmsg="all"]').textContent), null, { timeout: 30000 });
+  // the page re-renders while it uploads, so the message element can be missing for a moment
+  await p.waitForFunction(() => /Files saved/.test(document.querySelector('[data-rfmsg="all"]')?.textContent || ""), null, { timeout: 30000 });
   assert.ok(Array.isArray(commit.files.location) && commit.files.location.length === 2, JSON.stringify(commit.files));
   assert.deepEqual(commit.files.location.map(f => f.name), ["LOCATION INFO (1).xlsx", "LOCATION INFO (2).xlsx"]);
   assert.ok(commit.files.location[0].rows > 0);

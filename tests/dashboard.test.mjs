@@ -1563,3 +1563,37 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   await page.click('[data-asrv="overview"]'); await page.waitForTimeout(300);
   assert.deepEqual(errors, []);
 });
+
+test("Data refresh templates match the build's checks: every template passes with no missing or optional headings", async () => {
+  const p = await browser.newPage({ acceptDownloads: true }); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  const html = readFileSync(`${OUT}/locked.html`, "utf8");
+  const ids = ["location", "style", "mfp", "aged", "asr", "oos_loc", "promo", "cs"];
+  const F = { ...Object.fromEntries(ids.map(id => [id, { name: id + ".xlsx", weekly: true }])),
+    class_index: { name: "Class Group Index.xlsx", weekly: false }, store_index: { name: "Store Index.xlsx", weekly: false } };
+  await p.route("https://dash.test/**", r => {
+    const u = new URL(r.request().url());
+    if (u.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });
+    if (u.pathname === "/api/refresh/status") return r.fulfill({ json: { files: F, outputs: {}, season: "Summer", week: "Week 18",
+      current: saved(...ids, "class_index", "store_index"), live: { built: "2026-12-01T00:00:00Z", files: {} } } });
+    return r.fulfill({ status: 404, body: "" });
+  });
+  await p.goto("https://dash.test/");
+  await p.fill("#gpw", PASSWORD); await p.click("#gate button");
+  await p.waitForSelector('#tabs a[href="#refresh"]', { timeout: 60000 });
+  await p.click('#tabs a[href="#refresh"]'); await p.waitForSelector('[data-rfin="location"]', { state: "attached" });
+  const settle = () => p.waitForFunction(() => !document.querySelector(".rf-chk .pend"), null, { timeout: 30000 });
+  const bad = {};
+  for (const id of ids) {
+    const [dl] = await Promise.all([p.waitForEvent("download"), p.click(`[data-rftpl="${id}"]`)]);
+    const f = `${OUT}/template-${id}.xlsx`; await dl.saveAs(f);
+    // one row of figures under the headings, as an export would have
+    execFileSync("python3", ["-c", "import openpyxl,sys; wb=openpyxl.load_workbook(sys.argv[1]); ws=wb.active; ws.append([1]*ws.max_column); wb.save(sys.argv[1])", f]);
+    await p.setInputFiles(`[data-rfin="${id}"]`, f); await settle();
+    bad[id] = await p.$eval(`[data-rfdrop="${id}"]`, e => [...e.closest(".rf-card").querySelectorAll(".rf-chk li.warn, .rf-chk li.fail")].map(li => li.innerText));
+  }
+  // only the headings count here: the size and ID comparisons with the saved files don't apply to a one-row template
+  const other = /than last time|not in the (Class Group|Store) Index/;
+  for (const id of ids) assert.deepEqual(bad[id].filter(m => !other.test(m)), [], `${id} template`);
+  assert.deepEqual(errs, []);
+  await p.close();
+});

@@ -1,5 +1,11 @@
 import io
+import os
+import sys
 import unittest
+
+import pandas as pd
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "dashboard"))
 
 from dashboard.build_dashboard import read_style_extract
 from make_fixtures import extract_frame
@@ -113,3 +119,39 @@ class ClearanceCycleHeadingTest(unittest.TestCase):
         for alt in upload_rules()["location"]["alt"]:
             cyc = next(c for c in alt["cols"] if "Clearance Cycle" in c)
             self.assertIn("Clearance Cycle Label ID", cyc.split("|"))
+
+
+class PlanUploadRulesTest(unittest.TestCase):
+    """The Data refresh checks follow the BigQuery table plan (with Clearance Cycle and Style Colour / SKU)."""
+
+    def test_style_view_needs_the_plan_columns(self):
+        from dashboard.build_dashboard import upload_rules
+        bq = upload_rules()["style"]["alt"][0]
+        cyc = next(c for c in bq["cols"] if c.startswith("Clearance Cycle"))
+        self.assertIn("Clearance Cycle Label ID", cyc.split("|"))
+        self.assertIn("Avg Sales Un L4Wks", bq["cols"])
+        opt = [o[0] for o in bq["opt"]]
+        for want in ("Style Colour description", "Replen-Quintile", "Replenishment Ind"):
+            self.assertTrue(any(want in o.split("|") for o in opt), want)
+
+    def test_oos_location_needs_its_measures(self):
+        from dashboard.build_dashboard import upload_rules
+        bq, cube = upload_rules()["oos_loc"]["alt"]
+        for c in ("Sku/Loc Count", "OOS Count", "SOH Un", "13 Wk Avg Gross Sales Un / Sku Loc"):
+            self.assertIn(c, bq["cols"]); self.assertIn(c, cube["cols"])
+        self.assertEqual(cube["row"], 2)
+        self.assertIn("Brand ID", [o[0] for o in bq["opt"]])
+
+    def test_promo_warns_without_event_description_or_mix(self):
+        from dashboard.build_dashboard import upload_rules
+        opt = [o[0] for o in upload_rules()["promo"]["opt"]]
+        self.assertEqual(opt, ["Event Description", "perc_est_sales_mix_offer_to_event"])
+
+    def test_style_view_reads_clearance_cycle_id(self):
+        import io
+        from dashboard.build_dashboard import read_style_extract
+        heads = ["Class Group ID", "Brand", "Supplier", "Clearance Cycle ID", "Style Colour", "Product Type", "Primary Colour", "Supplier Colour"]
+        wb = io.BytesIO()
+        pd.DataFrame([[1500, "B", "S", "No Clearance Cycle", "100 Red", "Tops", "Red", "Red"]], columns=heads).to_excel(wb, engine="openpyxl", index=False)
+        wb.seek(0)
+        self.assertEqual(read_style_extract(wb)["Clearance Cycle"].tolist(), ["No Clearance Cycle"])

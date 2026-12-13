@@ -128,7 +128,7 @@ def style_codes(series):
 # Style extract headings read by name (BigQuery view layout): target -> headings it may go by, first found wins
 STYLE_NAMED = [("cg", ("Class Group ID", "Class Group")), ("Brand", ("Brand", "Brand ID", "Brand DESC")),
                ("Supplier", ("Supplier", "Supplier DESC", "Supplier Name")),
-               ("Clearance Cycle", ("Clearance Cycle", "Clearance Cycle Label", "Clearance Cycle Label ID")),
+               ("Clearance Cycle", ("Clearance Cycle", "Clearance Cycle Label", "Clearance Cycle Label ID", "Clearance Cycle ID")),
                ("Style", ("Style Colour", "Style Color", "SKU", "Style Colour / SKU", "Style", "Style Colour ID", "Style Color ID", "SKU ID", "Style ID")),
                ("Style DESC", ("Style Colour description", "Style Colour DESC", "Style Color description", "SKU description", "SKU DESC",
                                "Style Colour / SKU description", "Style description", "Style DESC"))]
@@ -349,24 +349,36 @@ def upload_rules():
     from mfp import MEASURES, ASR_COLS, AGED_COLS
     loc_cols = ["Location ID", "Class Group ID", "Brand ID", "Product Type ID", "Clearance Cycle|Clearance Cycle Label ID|Clearance Cycle Label|Clearance Cycle ID|NCV ID"] + [c for _, c, _ in FACT_METRICS]
     sty_cols = [c for _, c, _ in STYLE_METRICS]
-    sc = [["Style Colour|SKU", "Clearance Cycle", "the style pages key on style colour (or SKU); a Style column still builds, at style level."]]
+    from mfp import OL_COLS
+    cycle = "Clearance Cycle|Clearance Cycle Label ID|Clearance Cycle Label|Clearance Cycle ID"
+    sc = [["Style Colour|SKU", "Clearance Cycle", "the style pages key on style colour (or SKU); a Style column still builds, at style level."],
+          ["Style Colour description|SKU description|Style description", None, "the style tables show codes only (descriptions fill in from the ASR file where it has them)."],
+          ["Replen-Quintile|Replen-Quintile ID", None, "the replenishment filter falls back to the ASR quintiles or Replenishment Ind."],
+          ["Replenishment Ind|Replenishment Ind ID", None, "replenishment comes from the quintile alone."]]
+    ol_cols = [c for _, c in OL_COLS if c != "Aged SOH WAC $ (>=26Wks)"]
+    ol_opt = [["Location ID", None, "without it the file is national (no store or region views)."],
+              ["Brand ID", None, "the OOS views can't be cut by brand."],
+              ["Aged SOH WAC $ (>=26Wks)", None, "aged stock on the OOS views shows as zero."]]
     return {
         "location": {"alt": [{"row": 1, "cols": loc_cols, "ids": ["Location ID", "Class Group ID"]},
                              {"row": 3, "cols": loc_cols, "ids": ["Location ID", "Class Group ID"]}]},
-        "style": {"alt": [{"row": 1, "cols": ["Class Group ID|Class Group", "Style Colour|SKU|Style", "Brand", "Supplier", "Product Type|Product Type ID",
-                                              "Primary Colour|Primary Colour ID", "Supplier Colour|Supplier Colour ID"] + sty_cols, "opt": sc},
+        "style": {"alt": [{"row": 1, "cols": ["Class Group ID|Class Group", "Style Colour|SKU|Style", "Brand", "Supplier", cycle, "Product Type|Product Type ID",
+                                              "Primary Colour|Primary Colour ID", "Supplier Colour|Supplier Colour ID", "Avg Sales Un L4Wks"] + sty_cols, "opt": sc},
                           {"row": 3, "min": 8, "cols": ["Product Type|Product Type ID", "Primary Colour|Primary Colour ID",
-                                                        "Supplier Colour|Supplier Colour ID"] + sty_cols}]},
+                                                        "Supplier Colour|Supplier Colour ID", "Avg Sales Un L4Wks"] + sty_cols}]},
         "mfp": {"alt": [{"row": 1, "cols": ["Week", "Class Group ID", "Regular or clearance"] + [c for _, c, _ in MEASURES]},
                         {"row": 2, "cols": [c for _, c, _ in MEASURES]}]},
         "aged": {"alt": [{"row": 1, "cols": [c for _, c in AGED_COLS]}, {"row": 2, "min": 17}]},
         "asr": {"row": 1, "prefix": 14, "cols": ["Style|SKU", "Quintile", "Class Group"] + [c for _, c in ASR_COLS],
                 "opt": [["Style Colour|SKU", None, "the ASR style views key on style colour (or SKU); a Style column still builds, at style level."],
                         ["Location", None, "without it the ASR file is national, so the store views come from the OOS location file only."]]},
-        "oos_loc": {"row": 1, "cols": ["Class Group ID", "Supplier DESC", "Quintile SHORT_DESC|Quintile"],
-                    "opt": [["Location ID", None, "without it the file is national (no store or region views)."]]},
+        # the BigQuery view: one heading row; the OOS Data cube export: group headings on row 1, the measures on row 2
+        "oos_loc": {"alt": [{"row": 1, "cols": ["Class Group ID", "Supplier DESC", "Quintile SHORT_DESC|Quintile"] + ol_cols, "opt": ol_opt},
+                            {"row": 2, "cols": ol_cols, "opt": ol_opt[2:]}]},
         "promo": {"row": 1, "cols": ["Season", "Week", "Campaign", "OFFER name", "tpc_name", "business_name", "start_date", "end_date",
-                                     "Offer status", "online", "store_availability"]},
+                                     "Offer status", "online", "store_availability"],
+                  "opt": [["Event Description", "Campaign", "the calendar shows one event per campaign, and Brands We Love offers aren't flagged."],
+                          ["perc_est_sales_mix_offer_to_event", None, "the offers' share of event sales shows as zero."]]},
         "cs": {"row": 1, "cols": ["Day", "Class Group", "Week", "Customer Spend $", "Customer Spend $ POS|B&M", "Customer Spend $ ORDERS|Online Spend"], "ids": ["Class Group"],
                "opt": [["Parent Brand", None, "the Consumer Spend Merchandise view's Brand level stays off until the export has it."]]},
         "class_index": {"row": 1, "min": 9, "ids": 0},

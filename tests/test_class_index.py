@@ -55,15 +55,13 @@ class ClassIndexTest(unittest.TestCase):
         self.assertTrue(pd.isna(cgi.loc[1234, "remit"]))
 
 
-class MfpBridgeOverrideTest(unittest.TestCase):
-    def test_blank_override_rows_are_skipped(self):
+class MfpBridgeTest(unittest.TestCase):
+    def test_class_group_missing_from_the_index_is_unmapped(self):
         from dashboard.mfp import MEASURES
         u = pd.DataFrame({"cgid": [9999], "cgdesc": ["NEW CLASS GROUP"], **{c: [1.0] for _, c, _k in MEASURES}})
-        ov = pd.DataFrame({"Class Group ID": [9999, None], "TPC": ["B20 Footwear", None], "Major category": ["M", None],
-                           "Category": ["C", None], "Merchandise mix": ["MEBs", None]})
-        cgs, table = bridge(u, [], ov)
-        self.assertEqual([c["id"] for c in cgs], [9999])
-        self.assertEqual(table["Bridged by"].tolist(), ["Override"])
+        cgs, table = bridge(u, [])
+        self.assertEqual([(c["id"], c["tpc"]) for c in cgs], [(9999, "Unmapped")])
+        self.assertEqual(table["Bridged by"].tolist(), ["Not in Class Group Index (unmapped)"])
 
 
 if __name__ == "__main__":

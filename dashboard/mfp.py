@@ -3,7 +3,7 @@
 Reads the MFP Upload extract (week x class group x regular/clearance, with
 WP/LY/BD/CP measures) and the MFP index (calendar: season, quarter, month, week).
 Class groups are bridged to the Class Group Index. Ones it doesn't hold are shown as
-"Unmapped" (never guessed); the optional override workbook can map them.
+"Unmapped" (never guessed): add them to the Class Group Index to map them.
 """
 import re
 
@@ -80,41 +80,20 @@ def unmapped(src):
     return {"gmd": "Unmapped", "tpc": "Unmapped", "mcat": f"Unmapped ({src} only)", "cat": f"Unmapped ({src} only)", "mix": "Unmapped", "remit": "Unmapped"}
 
 
-def _gmd(tpc, explicit=None):
-    try:
-        from build_dashboard import gm_department
-    except ImportError:  # imported as dashboard.mfp (tests)
-        from dashboard.build_dashboard import gm_department
-    return gm_department(tpc, explicit)
-
-
-def bridge(u, cgs, overrides=None):
+def bridge(u, cgs):
     """Extend cgs (list of dicts from the Class Group Index) with MFP-only class groups.
     Returns (cgs, bridge_table)."""
     known = {c["id"]: c for c in cgs}
     act = u.groupby("cgid")[[c for _, c, _k in MEASURES]].apply(lambda d: d.abs().to_numpy().sum())
     descs = u.drop_duplicates("cgid").set_index("cgid")["cgdesc"]
-    ov = {}
-    if overrides is not None:
-        for _, r in overrides.iterrows():
-            cid = pd.to_numeric(r["Class Group ID"], errors="coerce")
-            if pd.isna(cid):  # blank or text rows in the override workbook
-                continue
-            ov[int(cid)] = {"gmd": _gmd(r["TPC"], r["GM Department"] if "GM Department" in r else None),
-                                            "tpc": str(r["TPC"]), "mcat": str(r["Major category"]),
-                                            "cat": str(r["Category"]), "mix": str(r["Merchandise mix"]),
-                                            "remit": str(r["Remit"]) if "Remit" in r and pd.notna(r["Remit"]) else "Unmapped"}
     rows = []
     for cid, desc in descs.items():
         if act.get(cid, 0) == 0:
             continue
-        if cid in known and known[cid]["tpc"] != "Unmapped" and cid not in ov:
+        if cid in known and known[cid]["tpc"] != "Unmapped":
             c = known[cid]; how = "Class Group Index"
         else:
-            if cid in ov:
-                h = ov[cid]; how = "Override"
-            else:
-                h = unmapped("MFP"); how = "Not in Class Group Index (unmapped)"
+            h = unmapped("MFP"); how = "Not in Class Group Index (unmapped)"
             if cid in known:
                 known[cid].update(h); c = known[cid]
             else:
@@ -124,10 +103,10 @@ def bridge(u, cgs, overrides=None):
     return cgs, pd.DataFrame(rows).sort_values("Class Group ID")
 
 
-def build_mfp(upload_path, index_path, cgs, asat, overrides=None):
+def build_mfp(upload_path, index_path, cgs, asat):
     weeks = read_calendar(index_path)
     u = read_upload(upload_path)
-    cgs, table = bridge(u, cgs, overrides)
+    cgs, table = bridge(u, cgs)
     cg_index = {c["id"]: i for i, c in enumerate(cgs)}
     wk_index = {w["code"]: i for i, w in enumerate(weeks)}
     u = u[u["wk"].isin(wk_index)]

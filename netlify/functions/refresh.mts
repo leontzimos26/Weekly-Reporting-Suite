@@ -5,6 +5,11 @@
 // commit: it points manifest.json at the new versions, saves the season and week, and calls the
 // build hook. The build (netlify/plugins/refresh-data) assembles the files and reruns the Python build.
 //
+// Rollback: a commit doesn't delete the files it replaces. The manifest keeps "good", the files of the last build
+// that went live; the refresh-data plugin moves "good" forward and deletes the files it no longer needs only after a
+// build succeeds. A failed build is recorded in build-status.json (also by the plugin), which "build" serves so the
+// Data refresh page can say so, and code deploys build from "good" until a new upload replaces the failed one.
+//
 // delete removes a saved upload (a whole file, or one file of a report uploaded in several) from the manifest and
 // storage; nothing changes on the live dashboard until the next rebuild, and a rebuild needs every required file.
 // The index files are optional: a rebuild without a new one uses the last upload (else the copy the live build used).
@@ -48,7 +53,13 @@ function authorised(req: Request): boolean {
 // more: the other files of a weekly report uploaded in several parts (in order; the build joins them)
 type Part = { v: string; parts: number; size: number; name: string };
 type Entry = Part & { uploaded: string; rows?: number; more?: Part[] };
-type Manifest = { files: Record<string, Entry>; season?: string; week?: string; batch?: string; committed?: string };
+type Good = { files: Record<string, Entry>; season?: string; week?: string; batch?: string };
+type Manifest = { files: Record<string, Entry>; season?: string; week?: string; batch?: string; committed?: string; good?: Good; stale?: string[] };
+// every chunk folder an entry points at (the file and the other files of a report uploaded in several)
+const versions = (files: Record<string, Entry> = {}) => Object.values(files).flatMap(e => [e, ...(e.more || [])].map(x => x.v));
+// the last build's outcome, written by the refresh-data plugin: { failed?: { batch, message, at }, live?: { batch, at } }
+type BuildStatus = { failed?: { batch: string; message: string; at: string }; live?: { batch: string; at: string } };
+const buildStatus = async () => ((await store().get("build-status.json", { type: "json" })) as BuildStatus | null) || {};
 async function manifest(): Promise<Manifest> {
   return ((await store().get("manifest.json", { type: "json" })) as Manifest | null) || { files: {} };
 }
@@ -60,7 +71,7 @@ async function liveIndex(): Promise<Live | null> {
 const delPrefix = async (v: string) => { const { blobs } = await store().list({ prefix: `v/${v}/` }); for (const x of blobs) await store().delete(x.key); };
 // chunk folders (v/<key>/) no manifest entry points at: uploads that stopped part-way or were never committed
 async function orphans(m: Manifest): Promise<string[]> {
-  const used = new Set(Object.values(m.files).flatMap(e => [e, ...(e.more || [])].map(x => x.v)));
+  const used = new Set([...versions(m.files), ...versions(m.good?.files)]);
   const { blobs } = await store().list({ prefix: "v/" });
   const keys = new Set<string>();
   for (const b of blobs) { const k = b.key.split("/")[1]; if (k && !used.has(k)) keys.add(k); }
@@ -89,8 +100,12 @@ export default async (req: Request, context: Context) => {
     const m = await manifest();
     const live = await liveIndex();
     const loose = (await orphans(m)).length;
-    return json({ files: FILES, outputs: OUTPUTS, current: m.files, live, loose, season: m.season, week: m.week, batch: m.batch, committed: m.committed, hook: !!Netlify.env.get("REFRESH_BUILD_HOOK") });
+    return json({ files: FILES, outputs: OUTPUTS, current: m.files, live, loose, season: m.season, week: m.week, batch: m.batch, committed: m.committed,
+      hook: !!Netlify.env.get("REFRESH_BUILD_HOOK"), build: await buildStatus(), good: m.good ? { season: m.good.season, week: m.good.week, batch: m.good.batch } : null });
   }
+
+  // the last rebuild's outcome, polled by the Data refresh page while a rebuild runs
+  if (action === "build" && req.method === "GET") return json(await buildStatus());
 
   if (action === "upload" && req.method === "PUT") {
     const id = url.searchParams.get("file") || "", v = url.searchParams.get("v") || "", part = Number(url.searchParams.get("part"));
@@ -105,7 +120,7 @@ export default async (req: Request, context: Context) => {
     type Up = { v: string; parts: number; size: number; name: string; rows?: number };
     const b = await req.json().catch(() => null) as { season?: string; week?: string; files?: Record<string, Up | Up[]> } | null;
     if (!b || typeof b.season !== "string" || typeof b.week !== "string" || !/^Week \d{1,2}$/.test(b.week) || !/^[A-Za-z]+( \d{2})?$/.test(b.season)) return json({ error: "Pick a season and week" }, 400);
-    const m = await manifest(), old: string[] = [], now = new Date().toISOString();
+    const m = await manifest(), now = new Date().toISOString();
     for (const [id, given] of Object.entries(b.files || {})) {
       // one file, or a weekly report in several files (up to 20 parts, in order)
       const ups = Array.isArray(given) ? given : [given];
@@ -118,8 +133,9 @@ export default async (req: Request, context: Context) => {
         if (blobs.length !== f.parts) return json({ error: `${f.name || FILES[id].name} didn't finish uploading (${blobs.length} of ${f.parts} parts)` }, 409);
         done.push({ v: key, parts: f.parts, size: Number(f.size) || 0, name: String(f.name || FILES[id].name).slice(0, 200) });
       }
+      // the files this replaces stay in storage until a build with the new ones succeeds; the plugin then deletes them
       const was = m.files[id];
-      if (was) for (const x of [was, ...(was.more || [])]) if (!done.some(d => d.v === x.v)) old.push(x.v);
+      if (was) for (const x of [was, ...(was.more || [])]) if (!done.some(d => d.v === x.v)) m.stale = [...new Set([...(m.stale || []), x.v])];
       const rows = ups[0].rows;
       m.files[id] = { ...done[0], size: done.reduce((a, d) => a + d.size, 0), uploaded: now,
         ...(done.length > 1 ? { more: done.slice(1) } : {}),
@@ -139,8 +155,6 @@ export default async (req: Request, context: Context) => {
       const r = await fetch(hookUrl, { method: "POST" });
       built = r.ok;
     }
-    // previous versions are no longer referenced; remove them (best effort)
-    context.waitUntil((async () => { for (const v of old) await delPrefix(v); })());
     return json({ ok: true, batch, built });
   }
 
@@ -169,8 +183,11 @@ export default async (req: Request, context: Context) => {
       }
     } else gone = all;
     if (gone === all) delete m.files[id];
+    // files the last good build used stay, so a failed rebuild can still fall back to them
+    const keep = new Set(versions(m.good?.files));
+    for (const x of gone) if (keep.has(x.v)) m.stale = [...new Set([...(m.stale || []), x.v])];
     await store().setJSON("manifest.json", m);
-    context.waitUntil((async () => { for (const x of gone) await delPrefix(x.v); })());
+    context.waitUntil((async () => { for (const x of gone) if (!keep.has(x.v)) await delPrefix(x.v); })());
     const left = m.files[id];
     return json({ ok: true, removed: gone.map(x => x.name), left: left ? 1 + (left.more || []).length : 0, needed: !left && !FILES[id].optional });
   }

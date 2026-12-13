@@ -3854,10 +3854,17 @@ function asrAlerts() {
   return out;
 }
 
-// New brands: no sales LY and sales TY, for the summary period. Top 3 by sales $, and the fastest selling by
+// New brands (wholesale only, see WHOLESALE_MIX): no sales LY and sales TY, for the summary period. Top 3 by sales $, and the fastest selling by
 // wholesale sell-thru (brands with at least NB_MIN_ST sales). A brand that owns an MFP class group (ASR_BRAND share
 // of its sales) also gets its performance to forecast (CP).
 const NB_MIN_ST = 1000;
+// New and fastest selling brands are wholesale brands only (MEBs and National Brand merchandise mix): Marketplace and
+// concession brands are left out. Brand rows summed over the wholesale class groups within the current filters.
+function wholesaleBrandRows() {
+  const keep = masks;
+  masks = { ...keep, cg: Uint8Array.from(keep.cg, (m, i) => m && WS_CG[i] ? 1 : 0) };
+  try { return aggregate({ dim: "brand" }, SUM_BR).rows; } finally { masks = keep; }
+}
 function newBrands(rows) {
   const nb = rows.map(r => ({ label: r.label, p: perf(r.a) })).filter(r => r.p.s > 0 && !(r.p.sly > 0));
   if (!nb.length) return null;
@@ -3926,7 +3933,7 @@ function buildSummary() {
     const ly = list.reduce((a, r) => a + r.p.sly, 0);
     H.push(`${list.length} ${k === "Brand" ? "brand" : "product type"}${list.length > 1 ? "s" : ""} that sold ${fmtBig(ly, "$")} LY had little or no sales this period (${list.sort((a, b) => b.p.sly - a.p.sly).slice(0, 4).map(r => r.label).join(", ")}${list.length > 4 ? "…" : ""}).`);
   }
-  const nb = newBrands(Br.rows);
+  const nb = newBrands(wholesaleBrandRows());
   if (nb) H.push(nb);
   // alerts: category, store and product type; brand and class group alerts only once one category is selected
   const catOn = !!oneCat();

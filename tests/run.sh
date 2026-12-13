@@ -30,6 +30,16 @@ python3 dashboard/build_dashboard.py --location "$P/LOCATION INFO.xlsx" --style 
   --season Summer --week "Week 18" --mfp "$P/MFP Upload.xlsx" --mfp-index "$F/Index MFP.xlsx" --mfp-bridge-out "$OUT/plan_mfp_bridge.xlsx" \
   --aged "$P/Aged Health.xlsx" --aged-bridge-out "$OUT/plan_aged_bridge.xlsx" --asr "$P/ASR OOS.xlsx" --oos-loc "$P/MYER OOS LOCATION.xlsx" --promo "$P/Promo.xlsx" --cs "$P/Customer Spend Report.xlsx" \
   --out "$OUT/plan.html"
+# a report in several files (split in two, overlapping by a row): the same dashboard as from the whole files
+S=$OUT/split; mkdir -p "$S"
+python3 tests/split_fixtures.py "$S" 3 "$F/LOCATION INFO.xlsx" 2 "$F/MFP Upload.xlsx" 2 "$F/Aged Health.xlsx" 1 "$F/ASR OOS.xlsx" 1 "$P/STYLE INFO.xlsx" 1 "$F/Promo.xlsx" 1 "$F/MYER OOS LOCATION.xlsx"
+W_ARGS=(--class-index "$F/Class Group Index.xlsx" --store-index "$F/Store Index.xlsx" --season Summer --week "Week 18" --mfp-index "$F/Index MFP.xlsx" --cs "$F/Customer Spend Report.xlsx")
+python3 dashboard/build_dashboard.py "${W_ARGS[@]}" --location "$F/LOCATION INFO.xlsx" --style "$P/STYLE INFO.xlsx" --mfp "$F/MFP Upload.xlsx" --aged "$F/Aged Health.xlsx" \
+  --asr "$F/ASR OOS.xlsx" --promo "$F/Promo.xlsx" --oos-loc "$F/MYER OOS LOCATION.xlsx" --out "$OUT/whole.html"
+python3 dashboard/build_dashboard.py "${W_ARGS[@]}" --location "$S/LOCATION INFO (1).xlsx" "$S/LOCATION INFO (2).xlsx" --style "$S/STYLE INFO (1).xlsx" "$S/STYLE INFO (2).xlsx" \
+  --mfp "$S/MFP Upload (1).xlsx" "$S/MFP Upload (2).xlsx" --aged "$S/Aged Health (1).xlsx" "$S/Aged Health (2).xlsx" --asr "$S/ASR OOS (1).xlsx" "$S/ASR OOS (2).xlsx" \
+  --promo "$S/Promo (1).xlsx" "$S/Promo (2).xlsx" --oos-loc "$S/MYER OOS LOCATION (1).xlsx" "$S/MYER OOS LOCATION (2).xlsx" --out "$OUT/split.html"
+cmp "$OUT/whole.html" "$OUT/split.html" || { echo "a report built from split files differs from the whole files"; exit 1; }
 # split builds: the style data in its own file, loaded when a style tab opens (as on Netlify)
 mkdir -p "$OUT/split" "$OUT/split-locked"
 python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/split/index.html" --style-out "$OUT/split/styles.bin"

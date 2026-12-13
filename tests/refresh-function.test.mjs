@@ -109,3 +109,22 @@ test("index files come from the live build unless a newer upload is waiting", as
   await out.setJSON("idx_meta", { built: "2000-01-01T00:00:00.000Z", files: { store_index: 22 } });
   assert.equal(Buffer.from(await (await call("download?file=store_index")).arrayBuffer()).toString(), "store_index-content-11");
 });
+
+test("a weekly report can be committed as several files; index files can't", async () => {
+  const a = await upload("location", Buffer.from("location-part-one"), "dddddddd1"), b = await upload("location", Buffer.from("location-part-two!"), "dddddddd2");
+  a.rows = 1234;
+  let r = await call("commit", { method: "POST", json: { season: "Summer", week: "Week 21", files: { location: [a, b] } } });
+  assert.equal(r.status, 200);
+  const s = await (await call("status")).json(), e = s.current.location;
+  assert.equal(e.v, "dddddddd1-location"); assert.equal(e.size, a.size + b.size); assert.equal(e.rows, 1234);
+  assert.deepEqual(e.more.map(x => [x.v, x.size]), [["dddddddd2-location", b.size]]);
+  // one file again: the extra part is gone
+  r = await call("commit", { method: "POST", json: { season: "Summer", week: "Week 21", files: { location: await upload("location", Buffer.from("whole"), "dddddddd3") } } });
+  assert.equal(r.status, 200);
+  assert.equal((await (await call("status")).json()).current.location.more, undefined);
+  // an index file in two parts is refused, and so is a part that didn't finish
+  const c = await upload("class_index", Buffer.from("x1"), "eeeeeeee1"), d = await upload("class_index", Buffer.from("x2"), "eeeeeeee2");
+  assert.equal((await call("commit", { method: "POST", json: { season: "Summer", week: "Week 21", files: { class_index: [c, d] } } })).status, 400);
+  const p1 = await upload("promo", Buffer.from("0123456789"), "ffffffff1"), p2 = await upload("promo", Buffer.from("0123456789"), "ffffffff2"); p2.parts = 3;
+  assert.equal((await call("commit", { method: "POST", json: { season: "Summer", week: "Week 21", files: { promo: [p1, p2] } } })).status, 409);
+});

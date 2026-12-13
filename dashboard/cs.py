@@ -13,6 +13,11 @@ import re
 import numpy as np
 import pandas as pd
 
+try:
+    from books import read_excel
+except ImportError:  # imported as dashboard.<module> (tests)
+    from dashboard.books import read_excel
+
 from mfp import unmapped
 
 COLS = {"day": "Day", "cg": "Class Group", "desc": "Class Group Name", "half": "Half Year", "week": "Week",
@@ -35,7 +40,7 @@ def _days(s):
 
 
 def read_cs(path, cgs):
-    d = pd.read_excel(path, engine="calamine")
+    d = read_excel(path)
     d.columns = [str(c).strip() for c in d.columns]
     ren = {}
     for k, alts in ALT.items():

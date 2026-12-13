@@ -46,14 +46,20 @@ export const onPreBuild = async ({ utils, constants }) => {
   await mkdir(dir, { recursive: true });
   for (const [id, e] of Object.entries(m.files)) {
     if (!NAMES[id]) continue;
-    const bufs = [];
-    for (let i = 0; i < e.parts; i++) {
-      const b = await store.get(`v/${e.v}/${i}`, { type: "arrayBuffer" });
-      if (!b) return utils.build.failBuild(`${NAMES[id]} is incomplete in storage (part ${i} missing). Upload it again.`);
-      bufs.push(Buffer.from(b));
+    // a report uploaded in several files: the first as NAMES[id], the others as "<name> (2).xlsx", "(3)"...;
+    // dashboard/netlify_build.py passes them all to the build, which joins them
+    const all = [e, ...(e.more || [])];
+    for (const [k, f] of all.entries()) {
+      const name = k ? NAMES[id].replace(/\.xlsx$/, ` (${k + 1}).xlsx`) : NAMES[id];
+      const bufs = [];
+      for (let i = 0; i < f.parts; i++) {
+        const b = await store.get(`v/${f.v}/${i}`, { type: "arrayBuffer" });
+        if (!b) return utils.build.failBuild(`${name} is incomplete in storage (part ${i} missing). Upload it again.`);
+        bufs.push(Buffer.from(b));
+      }
+      await writeFile(join(dir, name), Buffer.concat(bufs));
     }
-    await writeFile(join(dir, NAMES[id]), Buffer.concat(bufs));
-    console.log(`refresh-data: ${NAMES[id]} (${(e.size / 1e6).toFixed(1)} MB, uploaded ${e.uploaded})`);
+    console.log(`refresh-data: ${NAMES[id]}${all.length > 1 ? ` in ${all.length} files` : ""} (${(e.size / 1e6).toFixed(1)} MB, uploaded ${e.uploaded})`);
   }
   await writeFile(join(dir, "config.json"), JSON.stringify({ season: m.season || "", week: m.week || "", batch: m.batch || "", committed: m.committed || "" }));
   console.log(`refresh-data: building ${m.season} ${m.week}`);

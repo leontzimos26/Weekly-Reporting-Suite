@@ -9,7 +9,7 @@
 :root {
   --bg: #f3f5f6; --surface: #ffffff; --surface-2: #eef2f3; --ink: #17222b; --muted: #5a6975;
   --line: #d9e0e4; --accent: #0b6e69; --accent-soft: #dcefed; --good: #1b7a3d; --bad: #b4342b;
-  --bad-soft: #f8dedb; --warn: #8a5a00; --warn-soft: #fbeccb;
+  --bad-soft: #f8dedb; --good-soft: #dcf1e3; --warn: #8a5a00; --warn-soft: #fbeccb;
   --total: #e7f0ef; --sub1: #f0f5f4; --sub2: #f7f9f9; --shadow: 0 1px 2px rgba(20,40,50,.06), 0 4px 14px rgba(20,40,50,.05);
   --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --font-data: "IBM Plex Sans Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
@@ -17,12 +17,12 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0e1418; --surface: #151d22; --surface-2: #1b252b; --ink: #e4eaee; --muted: #93a2ad;
   --line: #27333a; --accent: #4cbdb4; --accent-soft: #173533; --good: #5cc785; --bad: #ff8277;
-  --bad-soft: #3a1f1d; --warn: #f2c260; --warn-soft: #3a2f16;
+  --bad-soft: #3a1f1d; --good-soft: #17331f; --warn: #f2c260; --warn-soft: #3a2f16;
   --total: #18302e; --sub1: #172623; --sub2: #161f22; --shadow: none; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #0e1418; --surface: #151d22; --surface-2: #1b252b; --ink: #e4eaee; --muted: #93a2ad;
   --line: #27333a; --accent: #4cbdb4; --accent-soft: #173533; --good: #5cc785; --bad: #ff8277;
-  --bad-soft: #3a1f1d; --warn: #f2c260; --warn-soft: #3a2f16;
+  --bad-soft: #3a1f1d; --good-soft: #17331f; --warn: #f2c260; --warn-soft: #3a2f16;
   --total: #18302e; --sub1: #172623; --sub2: #161f22; --shadow: none; color-scheme: dark }
 * { box-sizing: border-box }
 html, body { margin: 0 }
@@ -105,6 +105,73 @@ nav.tabs a:focus-visible, button:focus-visible, input:focus-visible, select:focu
 .pop li:hover .only, .pop li .only:focus-visible { visibility: visible }
 .pop .count { color: var(--muted); font-size: 12px }
 
+/* MYER header: a black band with the white logo, the page menus below it on the page colour */
+.mast .band { background: #000; color: #fff }
+.mast .band h1 { color: #fff } .mast .band .sub { color: #b9c2c8 } .mast .band .period { background: #fff; color: #000 }
+.mast .band .logo-d { display: none } .mast .band .logo-l { display: block }
+.mast .band .mast-top { padding-block: 12px }
+body::before { background: #000 }
+@media print { .mast .band { background: none; color: #000 } .mast .band h1 { color: #000 } .mast .band .period { background: none; border: 1px solid #000 } .mast .band .logo-d { display: block !important } .mast .band .logo-l { display: none !important } }
+/* Page menus (tabs grouped by topic) and the toolbar's Export / View menus share one dropdown. */
+.dd { position: relative; display: inline-flex }
+.ddm { position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; min-width: 190px; display: grid; gap: 2px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.14) }
+.ddm[hidden] { display: none }
+.ddm.r { left: auto; right: 0 }
+.ddm > .btn { border: 0; text-align: left; background: none; padding: 7px 10px }
+.ddm > .btn:hover { background: var(--surface-2) }
+.ddb .car { display: inline-block; width: 0; height: 0; border: 4px solid transparent; border-top-color: currentColor; margin: 0 0 -2px 6px; opacity: .6 }
+.btn.ddb[aria-expanded="true"] { border-color: var(--accent) }
+.ddm .vopt { display: grid; gap: 4px; padding: 6px 6px 8px }
+.ddm .vopt + .vopt { border-top: 1px solid var(--line) }
+.ddm .vopt .seg button { white-space: nowrap }
+.toolbar h2 + .note.cnt { margin-left: -10px }
+.toolbar > label.note[for="viewSel"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.ddm .vopt > span { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600 }
+nav.tabs { overflow: visible; flex-wrap: wrap }
+nav.tabs .ddb { font: inherit; background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px 9px; color: var(--muted); font-weight: 500; cursor: pointer; white-space: nowrap }
+nav.tabs .ddb:hover { color: var(--ink) }
+nav.tabs .ddb.on { color: var(--accent); border-bottom-color: var(--accent) }
+nav.tabs .ddb .cur { color: var(--ink); font-weight: 600 }
+nav.tabs .ddb .cur::before { content: "·"; margin: 0 6px; color: var(--muted); font-weight: 400 }
+nav.tabs .ddm { min-width: 240px; top: 100% }
+nav.tabs .ddm a { border: 0; padding: 7px 10px; border-radius: 6px; color: var(--ink); white-space: normal }
+nav.tabs .ddm a[data-note]::after { content: attr(data-note); display: block; color: var(--muted); font-weight: 400; font-size: 12px }
+nav.tabs .ddm a:hover { background: var(--surface-2) }
+nav.tabs .ddm a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); border: 0 }
+/* KPI change chips */
+.kpi .k .kq { text-transform: none; letter-spacing: 0; font-weight: 500 }
+.kpi .k { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.kpi .cmp > .pos, .kpi .cmp > .neg { display: inline-block; padding: 0 6px; border-radius: 10px; font-weight: 600; margin-right: 2px }
+.kpi .cmp > .pos { background: var(--good-soft) } .kpi .cmp > .neg { background: var(--bad-soft) }
+.kpi .cmp > .pos::before { content: "▲ "; font-size: 8px; vertical-align: 1px } .kpi .cmp > .neg::before { content: "▼ "; font-size: 8px; vertical-align: 1px }
+/* headlines: lead phrase, $ figures and changes stand out */
+.hl li .lead { font-weight: 600 } .hl li b { font-weight: 600 }
+/* tables: every other column group shaded, a firm line under the total */
+table.t col.band { background: color-mix(in oklab, var(--accent) 5%, transparent) }
+table.t tr.total td { box-shadow: inset 0 -2px 0 var(--ink) }
+/* executive summary: weekly sales trend */
+.trend { padding: 12px 0 0 } .trend h3 { margin-bottom: 4px }
+.trend svg { display: block; width: 100%; height: auto; font: 11px var(--font-data) }
+.trend .key { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap }
+.trend .key i { display: inline-block; width: 16px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px }
+/* mobile: filters fold into one button */
+.fsum { display: none }
+@media (max-width: 640px) {
+  .mast-top, .mast .band .mast-top { flex-wrap: nowrap; align-items: center; gap: 8px; padding-block: 8px }
+  .mast h1 { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0 }
+  .logo { height: 18px } .mast .sub { display: none } .mast .period { font-size: 11.5px; padding: 1px 8px }
+  nav.tabs { flex-wrap: nowrap; overflow-x: auto } nav.tabs .ddb, nav.tabs > a { padding: 6px 10px 7px; font-size: 13.5px }
+  nav.tabs .ddm { position: fixed; top: auto; left: 12px; right: 12px; min-width: 0 }
+  .fsum { display: flex; gap: 10px; align-items: center; width: 100%; font: inherit; font-size: 14px; font-weight: 600; background: var(--surface); color: var(--ink);
+    border: 1px solid var(--line); border-radius: 20px; padding: 7px 14px; cursor: pointer; text-align: left }
+  .fsum .fs { font-weight: 400; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0 }
+  .fsum.on { border-color: var(--accent); background: var(--accent-soft) } .fsum.on .fs { color: var(--accent) }
+  .filters:not(.open) > :not(.fsum) { display: none }
+  main .kpis { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding-bottom: 2px }
+  main .kpis > .kpi { flex: 0 0 calc(50% - 5px); scroll-snap-align: start }
+}
+
 main { padding-block: 4px 40px; display: grid; gap: 14px }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0 }
@@ -114,13 +181,13 @@ main { padding-block: 4px 40px; display: grid; gap: 14px }
 .pos { color: var(--good) } .neg { color: var(--bad) }
 
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); min-width: 0 }
-.toolbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line) }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line) }
 .toolbar h2 { font-size: 15px; margin: 0 8px 0 0 }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden }
 .seg button { font: inherit; font-size: 12.5px; background: var(--surface); color: var(--muted); border: 0; padding: 5px 9px; cursor: pointer }
 .seg button + button { border-left: 1px solid var(--line) }
 .seg button[aria-pressed="true"] { background: var(--accent); color: var(--surface) }
-.toolbar input[type=search] { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); width: 180px; max-width: 100% }
+.toolbar input[type=search] { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); width: 150px; max-width: 100% }
 .toolbar select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink) }
 .toolbar .spacer { flex: 1 }
 .btn { font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer }
@@ -146,9 +213,9 @@ table tr.zr { display: none }
 table.t tr.total td { position: sticky; top: 56px; background: var(--total); font-weight: 600; z-index: 1 }
 table.t tr.total td.first { z-index: 2; background: var(--total) }
 table.t tbody tr:not(.total):hover td { background: var(--surface-2) }
-tr.csnc td.first .csd { background: #fdf0c4; color: #5c4400; border-radius: 3px; padding: 1px 4px; font-weight: 600 }
-tr.csnc.ly td.first .csd { background: #e3e6ea; color: #33404a }
-.cstag { margin-left: 6px; font-size: 10.5px; font-weight: 600; color: #8a6100; text-transform: uppercase; letter-spacing: .02em }
+tr.csnc td.first .csd { background: var(--warn-soft); color: var(--warn); border-radius: 3px; padding: 1px 4px; font-weight: 600 }
+tr.csnc.ly td.first .csd { background: var(--surface-2); color: var(--muted) }
+.cstag { margin-left: 6px; font-size: 10.5px; font-weight: 600; color: var(--warn); text-transform: uppercase; letter-spacing: .02em }
 tr.csnc.ly .cstag { color: var(--muted) }
 tr.cspart td.first { padding-left: 18px; font-style: italic }
 .mkscroll { max-height: 75vh }
@@ -265,7 +332,7 @@ table.t td.txt.warn, .kpi .val .warn { color: var(--warn) } table.t td.txt.neg {
 .rf-week select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink) }
 .chip { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 10px; letter-spacing: .02em; text-transform: none }
 .chip.high { background: var(--bad-soft); color: var(--bad) } .chip.med { background: var(--warn-soft); color: var(--warn) }
-.chip.ot { background: var(--accent-soft); color: var(--good) }
+.chip.ot, .chip.good { background: var(--good-soft); color: var(--good) } .chip.info { background: var(--accent-soft); color: var(--accent) }
 .alerts .dim { color: var(--muted); font-size: 12px }
 .minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 }
 .mini { padding: 10px 12px; min-width: 0; overflow-x: auto }
@@ -291,7 +358,7 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
 @media print {
   @page { size: A4 landscape; margin: 10mm }
   body { background: #fff; color: #000 } body::before { display: none }
-  header.mast { position: static } nav.tabs, .filters .fbtn .caret, .reset, #popHost, .toolbar .btn, .toolbar .seg, .toolbar select, .toolbar input, details.defs, .toast, #hbar { display: none !important }
+  header.mast { position: static } nav.tabs, .filters .fbtn .caret, .reset, #popHost, .toolbar .btn, .toolbar .seg, .toolbar select, .toolbar input, details.defs, .toast, #hbar, .ddm, .fsum { display: none !important }
   .filters .fbtn { border: 0; padding: 0 6px 0 0; background: none }
   .tscroll { max-height: none; overflow: visible } table.t thead th, table.t th.first, table.t td.first, table.t tr.total td { position: static }
   table.t { font-size: 9px } table.t th, table.t td { height: auto; padding: 1px 4px }
@@ -302,13 +369,15 @@ table.t.sm { min-width: 0; width: 100% } table.t.sm td, table.t.sm th { height: 
 </style>
 
 <header class="mast">
-  <div class="wrap">
+  <div class="band"><div class="wrap">
     <div class="mast-top">
       <img class="logo logo-d" src="__LOGO_DARK__" alt="Myer"><img class="logo logo-l" src="__LOGO_LIGHT__" alt="Myer">
       <h1>Apparel Weekly Trading Dashboard</h1>
       <span class="period" id="period" hidden></span>
       <span class="sub" id="sub">Loading data…</span>
     </div>
+  </div></div>
+  <div class="wrap">
     <nav class="tabs" id="tabs" aria-label="Dashboard pages"></nav>
   </div>
 </header>
@@ -628,7 +697,7 @@ function renderMfpTable(page, st, main, { title, cols, rows, total, extraBar, no
     <div class="toolbar"><h2>${title}</h2><label class="note">Rows by</label>${viewSeg}
       <input type="search" id="q" placeholder="Find ${esc(view.label.toLowerCase())}" value="${esc(st.q)}" aria-label="Find a row">
       <span class="spacer"></span>${extraBar}${subSeg}${mfpBars === "show" ? scopeSeg() + showSeg() : mfpBars ? scopeSeg() + vsSeg() : ""}${unitSeg()}
-      <button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
+      ${exportBtns(true)}</div>
     <div class="tscroll"><table class="t">${headerHtml(cols, firstLabel || view.label, st)}<tbody>
       <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
       ${firstBatch(shown, rowHtml, cols.length + 1)}
@@ -920,7 +989,7 @@ function renderWssi(page, st, main) {
   main.innerHTML = `<section class="card">
     <div class="toolbar"><h2>WSSI</h2><span class="note">Weeks up to ${esc(mfWeekLabel(MF_A))} are actualised (shaded).</span>
       <span class="spacer"></span><span class="seg" role="group" aria-label="Subtotals"><button data-subs="1" aria-pressed="${!!st.subs}">Month subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Weeks only</button></span>${scopeSeg()}${showSeg()}${unitSeg()}
-      <button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
+      ${exportBtns(true)}</div>
     <div class="tscroll"><table class="t wssi">${headerHtml(cols, "Week", { sort: "", dir: -1 })}<tbody>
       <tr class="total"><td class="first">Year</td>${cellsHtml(cols, total)}</tr>
       ${out.map(r => `<tr class="${r.sub ? "sub d" + r.depth : ""}${r.sum ? " wsum" : ""}${r.act ? " act" : ""}${r.cur ? " cur" : ""}"><td class="first">${esc(r.label)}${r.cur ? ' <span class="cnt">as at</span>' : ""}</td>${cellsHtml(cols, r.a)}</tr>`).join("")}
@@ -1039,8 +1108,8 @@ function renderPromo(page, st, main) {
     const flags = [];
     if (dl > 0 && dt === 0) flags.push(["high", "Off offer vs LY"]);
     else if (dl - dt >= 2) flags.push(["high", `${dl - dt} fewer days than LY`]);
-    if (dt > 0 && dl === 0) flags.push(["med", "New activity vs LY"]);
-    else if (dt - dl >= 2) flags.push(["med", `${dt - dl} more days than LY`]);
+    if (dt > 0 && dl === 0) flags.push(["info", "New activity vs LY"]);
+    else if (dt - dl >= 2) flags.push(["info", `${dt - dl} more days than LY`]);
     const dTyD = prDepth(g.ty), dLyD = prDepth(g.ly);
     if (dTyD !== null && dLyD !== null && dTyD - dLyD >= 0.1) flags.push(["med", "Deeper than LY"]);
     const np = g.ty.filter(i => !PR_LIVE.has(PR.stats[R.st[i]])).length; if (np) flags.push(["high", `${np} not approved`]);
@@ -1130,7 +1199,7 @@ function renderPromo(page, st, main) {
     total: ["Total", "", ty.length, ly.length, sum(dTy), sum(dLy), sum(dTy) - sum(dLy), prDepth(ty), prDepth(ly), "", ""] };
   main.innerHTML = `<section class="card"><div class="toolbar"><h2>Promotions</h2><label class="note" for="prwk">${esc(PR.ty)} vs ${esc(PR.ly || "LY")}</label><select id="prwk">${wkOpts}</select><label class="note">Group by</label>${bySeg}<span class="spacer"></span><span class="note">Apparel offers only. Follows the TPC filter.</span>${exportBtns()}</div></section>`
     + kp + `<section class="card"><div class="toolbar"><h2>Offer summary · week ${wk}</h2><span class="note">${prDate(wa)} to ${prDate(wb)}, compared with the same week of ${esc(PR.ly || "LY")}.</span></div>
-    <div class="hl" style="padding:4px 16px"><ul>${H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div>
+    <div class="hl" style="padding:4px 16px"><ul>${H.map(h => `<li>${hlHtml(h)}</li>`).join("")}</ul></div>
     <h3 class="sec">Days on offer vs LY</h3>${sumTable}
     <p class="note" style="padding:4px 12px 12px">Days on offer = days in the week with at least one offer running (start and end dates inclusive), out of 7. Off offer vs LY and 2+ fewer days than LY are risks to the LY comparison. Depth is the average % off where the offer name states one. Offers still in worksheet or submitted are flagged.</p></section>
   <section class="card"><div class="toolbar"><h2>Offers live in week ${wk}</h2><span class="note">${offers.length} offers</span></div>${offTable}</section>
@@ -1471,7 +1540,7 @@ function renderCs(page, st, main) {
     total: [csCamp < 0 ? "Season to date" : `${csEv ? "Event" : "Campaign"} to date`, "", ...cols.map(c => c.f(total))], kinds: [...parts.map(() => "sub0"), ...rows.flatMap(g => ["sub0", ...g.days.map(() => "")])] };
   main.innerHTML = `<section class="card">
     <div class="toolbar"><h2>Consumer Spend · ${csCamp < 0 ? "day by day" : esc(PR.camps[csCamp].trim()) + (csEv ? ` · ${esc(csEv)}` : "")}</h2>${PR ? opt : ""}
-      <span class="spacer"></span><button class="btn" id="csAll">${allOpen ? "Collapse all" : "Expand all"}</button>${unitSeg()}<button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
+      <span class="spacer"></span><button class="btn" id="csAll">${allOpen ? "Collapse all" : "Expand all"}</button>${unitSeg()}${exportBtns(true)}</div>
     ${note ? `<p class="note" style="padding:0 12px 8px">${note}</p>` : ""}
     <div class="tscroll"><table class="t">${hdr}<tbody>
       <tr class="total"><td class="first">${tl}</td><td class="txt gs"></td>${cellsHtml(cols, total)}</tr>${parts.map(x => `<tr class="sub d0 cspart${x.k ? " " + x.k : ""}"><td class="first">${esc(x.label)}</td><td class="txt gs"></td>${cellsHtml(cols, x.a)}</tr>`).join("")}${body}
@@ -1639,7 +1708,7 @@ function renderMk(page, st, main) {
       ${mkTpc ? `<button class="btn" id="mkBack">‹ All TPCs</button>` : ""}${mkBus !== null ? `<button class="btn" id="mkBusBack">‹ All businesses</button>` : ""}
       <span class="seg" role="group" aria-label="Season">${segs.map(([v, l]) => `<button data-mks="${v}" aria-pressed="${mkSeason === v}">${esc(l)}</button>`).join("")}</span>
       <label class="note"><input type="checkbox" id="mkAlways"${mkAlways ? " checked" : ""}> Season-long programmes</label>
-      <span class="spacer"></span>${key}<button class="btn" id="copy">Copy table</button>${exportBtns()}</div>
+      <span class="spacer"></span>${key}${exportBtns(true)}</div>
     <div class="tscroll mkscroll" id="mkScroll"><div class="mkgrid" style="width:${GW + blocks.reduce((t, b) => t + b.w, 0)}px">
       <div class="mkhead"><div class="mkh mkg" style="width:${GW}px">Week / day</div>${head}</div>
       <div class="mkbody" style="height:${nd * MK_RH}px"><div class="mkgut" style="width:${GW}px">${gut}</div>${lines}<div class="mkcols">${colHtml}</div></div>
@@ -2553,6 +2622,31 @@ function wireTrade() {
     redraw();
   };
 }
+// Weekly sales across the season: TY to the latest week, LY and the forecast (or budget) for every week.
+function trendHtml(cube, X) {
+  const ws = [...mfWeeks("std"), ...mfWeeks("bta")]; if (ws.length < 2) return "";
+  const pts_ = ws.map(i => { const o = mfVal(cube, 0, [i]); return { i, ty: i <= MF_A ? o.s_ty : null, ly: o.s_ly, x: o["s_" + X] }; });
+  const all = pts_.flatMap(p => [p.ty, p.ly, p.x]).filter(v => v !== null && isFinite(v));
+  if (!all.length) return "";
+  const W = 560, H = 170, L = 44, R = 8, T = 10, B = 22;
+  let lo = Math.min(...all), hi = Math.max(...all); const pad = (hi - lo) * 0.1 || hi * 0.1 || 1; lo = Math.max(0, lo - pad); hi += pad;
+  const xs = k => L + (W - L - R) * k / (ws.length - 1), ys = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const path = key => { let d = "", on = false; pts_.forEach((p, k) => { const v = p[key]; if (v === null || !isFinite(v)) { on = false; return; } d += `${on ? "L" : "M"}${xs(k).toFixed(1)},${ys(v).toFixed(1)}`; on = true; }); return d; };
+  const ticks = [0, 1, 2, 3].map(j => lo + (hi - lo) * j / 3);
+  const cur = pts_.findIndex(p => p.i === MF_A), every = Math.ceil(ws.length / 9);
+  const lab = MFVL[X];
+  return `<div class="trend"><h3>Weekly sales · ${esc(MF.weeks[MF_A].season)}</h3>
+    <div class="key"><span><i style="border-color:var(--accent)"></i>TY</span><span><i style="border-color:var(--muted);border-top-style:dashed"></i>${esc(lab)}</span><span><i style="border-color:var(--bly)"></i>LY</span></div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weekly sales TY, LY and ${esc(lab)}">
+      ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${ys(v)}" y2="${ys(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${ys(v) + 4}" text-anchor="end" fill="var(--muted)">${fmtBig(v, "$")}</text>`).join("")}
+      ${pts_.map((p, k) => (k % every === 0 && Math.abs(k - cur) >= Math.max(2, every / 2)) || k === cur ? `<text x="${xs(k)}" y="${H - 6}" text-anchor="middle" fill="${k === cur ? "var(--ink)" : "var(--muted)"}"${k === cur ? ' font-weight="600"' : ""}>wk ${MF.weeks[p.i].wk}</text>` : "").join("")}
+      ${cur >= 0 ? `<line x1="${xs(cur)}" x2="${xs(cur)}" y1="${T}" y2="${H - B}" stroke="var(--line)" stroke-dasharray="2 3"/>` : ""}
+      <path d="${path("ly")}" fill="none" stroke="var(--bly)" stroke-width="2"/>
+      <path d="${path("x")}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <path d="${path("ty")}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
+      ${cur >= 0 && pts_[cur].ty !== null ? `<circle cx="${xs(cur)}" cy="${ys(pts_[cur].ty)}" r="4" fill="var(--accent)"/>` : ""}
+    </svg></div>`;
+}
 function mfSummaryHtml() {
   lastMfSum = null;
   if (!MFD || MF_A === null) return "";
@@ -2594,7 +2688,7 @@ function mfSummaryHtml() {
   lastMfSum = { X, XN, P, V, H, ms: [["Sales $", (o, k) => o["s_" + k], "$"], ["2nd GP $", (o, k) => o["gp_" + k], "$"], ["GP %", (o, k) => div(o["gp_" + k], o["s_" + k]), "r"],
     ["Markdown %", (o, k) => div(o["md_" + k], o["s_" + k]), "r"], ["Intake at cost", (o, k) => o["in_" + k], "$"], ["Closing stock at cost", (o, k) => o["st_" + k], "$"]] };
   return `<section class="card"><div class="toolbar"><h2>Performance to ${XN} and LY</h2><span class="note">MFP, total regular + clearance, as at ${esc(mfWeekLabel(MF_A))}.</span><span class="spacer"></span><label class="note">Commentary to LY and</label>${mfSeg("svs", X, [["cp", "CP (latest forecast)"], ["bd", "Budget"]], "Compare to")}</div>
-    <div class="sumgrid"><div class="hl"><h3>Headlines</h3><ul>${H.map(h => `<li>${esc(h)}</li>`).join("")}</ul></div><div class="alerts" style="min-width:0">${tbl}</div></div></section>`;
+    <div class="sumgrid"><div class="hl"><h3>Headlines</h3><ul>${H.map(h => `<li>${hlHtml(h)}</li>`).join("")}</ul></div><div class="alerts" style="min-width:0">${tbl}${trendHtml(cube, X)}</div></div></section>`;
 }
 
 // Remit (Class Group Index) for pages whose rows aren't class groups: rows are remit x the page's own dimension,
@@ -3028,7 +3122,7 @@ function material(rows, total, minShare) {
   const base = Math.max(Math.abs(g(total, "s")), Math.abs(g(total, "s_ly"))) || 1;
   return rows.map(r => ({ label: r.label, g: r.g, p: perf(r.a) })).filter(r => Math.max(Math.abs(r.p.s), Math.abs(r.p.sly)) / base >= minShare);
 }
-const pts = v => (v > 0 ? "+" : "") + nf1.format(v * 100) + " pts";
+const pts = v => (v >= 0.0005 ? "+" : "") + nf1.format(v * 100) + " pts";
 const money = v => (v < 0 ? "-" : v > 0 ? "+" : "") + fmtBig(Math.abs(v), "$");
 let lastSummary = null;
 
@@ -3274,7 +3368,7 @@ function renderSummary(page, st, main) {
   <section class="card">
     <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by TPC, merchandise mix, category${REMIT_ON ? " and remit" : ""} above.</span><span class="spacer"></span><button class="btn pri" id="email" title="Build the weekly executive email with pictures and commentary">Generate executive email</button>${perSeg()}${unitSeg()}${exportBtns()}</div>
     <div class="sumgrid">
-      <div class="hl"><h3>Highlights</h3><ul>${D.H.map(h => `<li>${esc(h)}</li>`).join("")}</ul>${D.K ? otAlertsHtml(D.K) : ""}</div>
+      <div class="hl"><h3>Highlights</h3><ul>${D.H.map(h => `<li>${hlHtml(h)}</li>`).join("")}</ul>${D.K ? otAlertsHtml(D.K) : ""}</div>
       <div class="alerts"><h3>Alerts <span class="chip high">${D.counts.high} high</span> <span class="chip med">${D.counts.med} watch</span></h3>
         ${D.A.length ? `<ul>${D.A.slice(0, 14).map(a => `<li><span class="chip ${a.sev}">${a.sev === "high" ? "High" : "Watch"}</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("")}</ul>${D.A.length > 14 ? `<p class="note">${D.A.length - 14} more alerts. Export to see all of them.</p>` : ""}` : `<p class="note">No alerts for this selection.</p>`}
         <p class="note">Alerts flag sales down 15%+ (high at 25%), GP % down 3+ pts (high at 6), markdown % up 5+ pts, and stock at cost up 10%+ while sales fall, by category, store and product type. Categories and product types under 0.5% of sales are left out. Select one category to add brand and class group / brand alerts${oneCat() ? " (shown below for this category; brands under 0.3% of sales are left out)" : ""}.${ASR && MF && oneCat() ? ` Class group / brand alerts (listed first) use MFP sales for class groups in the ASR extract: under or over by 10%+ (high at 20%) on a weighted variance (70% CP, 30% LY: weighted $ variance over the weighted CP and LY sales), ${per === "wk" ? "for the week" : "season to date"}, for class groups at 0.5%+ of those sales. Where one brand is over 99% of a class group's sales, that brand is named.` : ""}</p>
@@ -3613,7 +3707,7 @@ function openEmail() {
 }
 
 // ---------- formatted export ----------
-const exportBtns = () => `<button class="btn" id="xls" title="Download a formatted Excel file of this page">Export to Excel</button><button class="btn" id="pdf" title="Print, or save as PDF">Print / PDF</button>`;
+const exportBtns = copy => `<div class="dd export"><button class="btn ddb" aria-haspopup="true" aria-expanded="false">Export<span class="car"></span></button><div class="ddm" hidden>${copy ? `<button class="btn" id="copy" title="Copy the table, to paste into Excel or an email">Copy table</button>` : ""}<button class="btn" id="xls" title="Download a formatted Excel file of this page">Export to Excel</button><button class="btn" id="pdf" title="Print, or save as PDF">Print / PDF</button></div></div>`;
 const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
 function wireExport() {
   const x = $("#xls"), p = $("#pdf");
@@ -3837,16 +3931,16 @@ function renderTop10(page, st, main) {
 }
 
 // ---------- formatting ----------
-const nf0 = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
-const nf1 = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const nf2 = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nf0 = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0, signDisplay: "negative" });
+const nf1 = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "negative" });
+const nf2 = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "negative" });
 function fmt(v, t) {
   if (v === null || v === undefined || (typeof v === "number" && !isFinite(v))) return "–";
   if (t === "int") return nf0.format(v);
   if (t === "dec") return nf1.format(v);
   if (t === "wc") return nf1.format(v) + " wks";
   if (t === "pct") return nf1.format(v * 100) + "%";
-  if (t === "pts") return (v > 0 ? "+" : "") + nf1.format(v * 100) + " pts";
+  if (t === "pts") return (v >= 0.0005 ? "+" : "") + nf1.format(v * 100) + " pts";
   if (t === "$") { if (U() === "$000") return nf0.format(Math.round(v / 1000) || 0); return (v < 0 ? "-$" : "$") + nf0.format(Math.abs(v)); }
   if (t === "$full") return (v < 0 ? "-$" : "$") + nf0.format(Math.abs(v));
   if (t === "$2") return (v < 0 ? "-$" : "$") + nf2.format(Math.abs(v));
@@ -3860,20 +3954,53 @@ function fmtBig(v, t) {
   if (a >= 1e4) return sign + pre + nf1.format(a / 1e3) + "k";
   return sign + pre + nf0.format(a);
 }
-const cls = v => v === null || !isFinite(v) || v === 0 ? "" : v > 0 ? "pos" : "neg";
-const pctTxt = v => v === null ? "–" : (v > 0 ? "+" : "") + nf1.format(v * 100) + "%";
+const cls = v => v === null || !isFinite(v) || Math.abs(v) < 0.0005 ? "" : v > 0 ? "pos" : "neg";
+const pctTxt = v => v === null ? "–" : (v >= 0.0005 ? "+" : "") + nf1.format(v * 100) + "%";
 const SWATCH = { Orange: "#f08a24", Blue: "#2f6fd6", Pink: "#e7609b", Yellow: "#f2c62c", White: "#ffffff", Black: "#111111", Purple: "#7d4bc2" };
+// A headline with its lead phrase (before the first colon) and $ figures in bold, and changes coloured by sign.
+function hlHtml(h) {
+  let s = esc(h);
+  s = s.replace(/(^|[\s(])([+-]\d[\d,]*(?:\.\d+)?(?:%| pts))/g, (m, a, v) => `${a}<b class="${v[0] === "+" ? "pos" : "neg"}">${v}</b>`);
+  s = s.replace(/(^|[\s(])(-?\$[\d,]+(?:\.\d+)?[mk]?)/g, "$1<b>$2</b>");
+  const c = s.indexOf(":"); if (c > 0 && c < 70 && !s.slice(0, c).includes("<")) s = `<span class="lead">${s.slice(0, c)}</span>${s.slice(c)}`;
+  return s;
+}
 function swatchFor(name) { const c = String(name).split("-").pop().trim(); const k = c.charAt(0).toUpperCase() + c.slice(1).toLowerCase(); return SWATCH[k] ? `<span class="sw" style="background:${SWATCH[k]}"></span>` : ""; }
 
 // ---------- rendering ----------
+// The pages, grouped by topic into menus. A group with one page is a plain tab; a page in no group gets its own tab.
+const NAV = [
+  ["Overview", ["summary"]],
+  ["Plan & trade", ["category", "wssi", "swing", "forward"]],
+  ["Product", ["merchandise", "brand", "product-type", "newness", "ncv", "top-styles", "top-10"]],
+  ["Stock", ["asr", "aged-health", "location"]],
+  ["Customer & marketing", ["consumer-spend", "promotions", "marketing-calendar"]],
+];
+const NAV_NOTE = { category: "Week, MTD, STD and YTD vs LY and plan", wssi: "Weekly sales, stock and intake", swing: "Last 4 vs next 4 weeks, BTA risk",
+  forward: "Cover and stock-outs ahead", merchandise: "Class group, TPC, category, mix", newness: "4 and 8 weeks new", ncv: "Full price vs clearance",
+  asr: "Replenishment, out of stock, cover", "aged-health": "Aged stock by class group", location: "Stores, regions, clusters",
+  "consumer-spend": "Day by day, TY vs LY", promotions: "Offers live vs LY", "marketing-calendar": "Events and spend by week" };
 function renderTabs() {
-  $("#tabs").innerHTML = PAGES.filter(p => !p.hidden).map(p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`).join("");
+  const vis = PAGES.filter(p => !p.hidden), byId = new Map(vis.map(p => [p.id, p])), used = new Set();
+  const link = p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}${NAV_NOTE[p.id] ? ` data-note="${esc(NAV_NOTE[p.id])}"` : ""}>${esc(p.label)}</a>`;
+  const out = NAV.map(([g, ids]) => {
+    const ps = ids.map(id => byId.get(id)).filter(Boolean); ps.forEach(p => used.add(p.id));
+    if (!ps.length) return "";
+    if (ps.length === 1) return `<a href="#${ps[0].id}" ${ps[0] === current ? 'aria-current="page"' : ""}>${esc(ps[0].label)}</a>`;
+    const on = ps.includes(current);
+    return `<div class="dd"><button class="ddb${on ? " on" : ""}" aria-haspopup="true" aria-expanded="false">${esc(g)}${on ? `<span class="cur">${esc(current.label)}</span>` : ""}<span class="car"></span></button><div class="ddm" hidden>${ps.map(link).join("")}</div></div>`;
+  });
+  $("#tabs").innerHTML = out.join("") + vis.filter(p => !used.has(p.id)).map(p => `<a href="#${p.id}" ${p === current ? 'aria-current="page"' : ""}>${esc(p.label)}</a>`).join("");
 }
+let filtersOpen = false; // phones: the filters fold into one button until it is tapped
 function renderFilters() {
   const groups = ["Merchandise", "Store", "Product"];
   const anyOn = FILTERS.some(f => sel[f.key]);
   const applies = filterApplies, kept = FILTERS.filter(f => sel[f.key] && !applies(f));
-  $("#filters").innerHTML = groups.map(g => {
+  const onF = FILTERS.filter(f => sel[f.key] && applies(f));
+  const sumTxt = onF.length ? onF.map(f => `${f.label}: ${sel[f.key].size === 1 ? [...sel[f.key]][0] : sel[f.key].size + " selected"}`).join(" · ") : "All data";
+  $("#filters").classList.toggle("open", filtersOpen);
+  $("#filters").innerHTML = `<button class="fsum${onF.length ? " on" : ""}" id="fsum" aria-expanded="${filtersOpen}">Filters${onF.length ? ` (${onF.length})` : ""}<span class="fs">${esc(sumTxt)}</span></button>` + groups.map(g => {
     const fs = FILTERS.filter(f => f.group === g && applies(f)); if (!fs.length) return "";
     return `<div class="fgroup"><span class="glabel">${g}</span>${fs.map(f => {
       const s = sel[f.key];
@@ -3950,7 +4077,7 @@ function kpiHtml(t, tyOnly) {
   return `<section class="kpis" aria-label="Totals for the current filters">${[
     tile("Sales $", fmtBig(s, "$"), vp(s, g(t, "s_ly"), "$")),
     tile("Sales units", fmtBig(su), vp(su, g(t, "su_ly"))),
-    tile("Sell-thru (wholesale)", fmt(stTY(t), "pct"), `vs LY ${fmt(stLY(t), "pct")}`),
+    tile('Sell-thru <span class="kq">wholesale</span>', fmt(stTY(t), "pct"), `vs LY ${fmt(stLY(t), "pct")}`),
     tile("Markdown %", fmt(div(g(t, "md"), s), "pct"), `vs LY ${fmt(div(g(t, "md_ly"), g(t, "s_ly")), "pct")}`),
     tile("2nd GP $", fmtBig(g(t, "gp"), "$"), vp(g(t, "gp"), g(t, "gp_ly"), "$")),
     tile("GP %", fmt(div(g(t, "gp"), s), "pct"), `vs LY ${fmt(div(g(t, "gp_ly"), g(t, "s_ly")), "pct")}`),
@@ -4187,7 +4314,7 @@ function renderPage() {
       <input type="search" id="q" placeholder="Find ${esc(view.label.toLowerCase())}" value="${esc(st.q)}" aria-label="Find a row">
       <span class="spacer"></span>
       ${page.newness ? `<span class="seg" role="group" aria-label="Newness window" title="Styles by # of weeks ranged"><button data-nw="4" aria-pressed="${newWks === 4}">4 Weeks New</button><button data-nw="8" aria-pressed="${newWks === 8}">8 Weeks New</button></span>` : ""}${brandSeg}${subSeg}${perSeg()}${tyOnly ? "" : `<span class="seg" role="group" aria-label="Last year columns"><button data-ly="0" aria-pressed="${!hideLY}">Show LY</button><button data-ly="1" aria-pressed="${hideLY}">Hide LY</button></span>`}${unitSeg()}
-      <button class="btn" id="copy">Copy table</button>${exportBtns()}
+      ${exportBtns(true)}
       <span class="note">${leaves.length} of ${rows.length} rows${page.newness ? `. New = styles ranged 1–${newWks} weeks (# of wks ranged in the style info export), national; % of sales and % of SOH cost are against every style in the row (a style's, against every style in its ${esc(view.label.toLowerCase())})` : ""}${page.aged && !showAged ? (storeFilterOn() ? ". Aged stock is national, so it's hidden while a store filter is on" : `. Aged stock shows in the ${page.views.filter(v => v.agedKey).map(v => v.label).join(" and ")} view${page.views.filter(v => v.agedKey).length > 1 ? "s" : ""}`) : ""}</span></div>
     <div class="tscroll"><table class="t">${headerHtml(cols, view.label, st)}<tbody>
       <tr class="total"><td class="first">Total</td>${cellsHtml(cols, total)}</tr>
@@ -4233,7 +4360,7 @@ function renderStyles(page, st, main) {
       <input type="search" id="q" placeholder="Find style or brand" value="${esc(st.q)}" aria-label="Find a style">
       <span class="spacer"></span>
       ${perSeg()}${unitSeg()}
-      <button class="btn" id="copy">Copy table</button>${exportBtns()}
+      ${exportBtns(true)}
       <span class="note">National totals. LY is the comparable period; online units are this week only; OOS % is from the ASR extract (blank when a style isn't on it); aged stock is over 6 months at cost.${S.reps ? "" : " Replen Ind isn't in this build: the uploaded style info export has no Replenishment Ind or Replen-Quintile column."}</span></div>
     <div class="tscroll"><table class="t">${headerHtml(STYLE_COLS, "Rank", st)}<tbody>
       <tr class="total"><td class="first">Top ${rows.length}</td>${cellsHtml(STYLE_COLS.map(c => c.txt ? { ...c, f: () => "" } : { ...c, f: () => c.f(total) }), total)}</tr>
@@ -4302,10 +4429,48 @@ function fallbackCopy(text, done) {
 }
 function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2500); }
 
+// dropdown menus: open on their button, close on a choice, a click elsewhere or Escape
+function closeMenus(except) { $$(".dd .ddm:not([hidden])").forEach(m => { if (m !== except) { m.hidden = true; m.previousElementSibling.setAttribute("aria-expanded", "false"); } }); }
 document.addEventListener("click", e => {
+  const db = e.target.closest(".ddb");
+  if (db) { const m = db.nextElementSibling; closeMenus(m); m.hidden = !m.hidden; db.setAttribute("aria-expanded", String(!m.hidden));
+    if (!m.hidden && !db.closest("nav")) { const r = db.getBoundingClientRect(); m.classList.toggle("r", r.left > window.innerWidth / 2); } return; }
+  const inMenu = e.target.closest(".ddm");
+  if (!inMenu || e.target.closest("a, .ddm > .btn")) closeMenus();
+}, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenus(); });
+document.addEventListener("click", e => {
+  const fs = e.target.closest("#fsum"); if (fs) { filtersOpen = !filtersOpen; $("#filters").classList.toggle("open", filtersOpen); return; }
   const b = e.target.closest(".fbtn"); if (b && !b.disabled) { if (popKey === b.dataset.f) closePop(); else openPop(b.dataset.f, b); return; }
   if (e.target.id === "resetAll") { for (const k in sel) delete sel[k]; if (current && current.styles) styleMix = "user"; closePop(); scheduleUpdate(); }
 });
+
+// After each render: view toggles that are set once and left go into a "View" menu, and every other column group of a
+// wide table is shaded. Runs on any change under <main>, so each page's own render code stays as it is.
+const VIEW_SEGS = /^(Last year columns|Show .* underneath|New styles underneath|Show the rows under the subtotals)$/;
+function polishMain() {
+  for (const tb of $$("#main .toolbar")) {
+    if (tb.querySelector(":scope > .dd.view")) continue;
+    const segs = [...tb.querySelectorAll(":scope > .seg")].filter(g => VIEW_SEGS.test(g.getAttribute("aria-label") || ""));
+    if (!segs.length) continue;
+    const dd = document.createElement("div"); dd.className = "dd view";
+    dd.innerHTML = `<button class="btn ddb" aria-haspopup="true" aria-expanded="false">View options<span class="car"></span></button><div class="ddm" hidden></div>`;
+    const m = dd.lastChild;
+    segs.forEach(g => { const w = document.createElement("div"); w.className = "vopt"; w.innerHTML = `<span>${esc(g.getAttribute("aria-label"))}</span>`; g.before(dd); w.appendChild(g); m.appendChild(w); });
+    const ex = tb.querySelector(":scope > .dd.export"); if (ex) ex.before(dd);
+  }
+  // the row count sits beside the title, so the toolbar keeps to one row
+  for (const n of $$("#main .toolbar > .note")) { const h = n.parentNode.querySelector(":scope > h2");
+    if (h && !n.classList.contains("cnt") && /^\d[\d,]* of \d[\d,]* /.test(n.textContent)) { n.classList.add("cnt"); h.after(n); } }
+  for (const t of $$("#main table.t")) {
+    const g = t.tHead && t.tHead.querySelector("tr.g"); if (!g || t.querySelector(":scope > colgroup.bands")) continue;
+    const cg = document.createElement("colgroup"); cg.className = "bands";
+    [...g.children].forEach((th, i) => { const n = th.colSpan || 1; for (let k = 0; k < n; k++) { const c = document.createElement("col"); if (i > 0 && i % 2 === 0) c.className = "band"; cg.appendChild(c); } });
+    t.prepend(cg);
+  }
+}
+let polishQ = false;
+new MutationObserver(() => { if (polishQ) return; polishQ = true; queueMicrotask(() => { polishQ = false; polishMain(); }); }).observe(document.getElementById("main"), { childList: true, subtree: true });
 
 // One set of filters for every tab. A tab shows and applies only the filters its data supports; the others are kept
 // and apply again on the tabs that have them. The style pages start on MEBs and National Brand when no merchandise

@@ -23,6 +23,9 @@ before(async () => {
 after(async () => { await browser?.close(); });
 
 const tabs = async () => page.$$eval("#tabs a", as => as.map(a => ({ id: a.getAttribute("href").slice(1), label: a.textContent })));
+// pages sit in menus and the export buttons in an Export menu: click them as a person would after opening it
+const tab = (pg, id) => pg.$eval(`#tabs a[href="#${id}"]`, a => a.click());
+const tap = (pg, sel) => pg.$eval(sel, el => el.click());
 const mainText = () => page.$eval("#main", m => m.innerText);
 const isXlsx = buf => buf[0] === 0x50 && buf[1] === 0x4b && buf.includes(Buffer.from("xl/worksheets/sheet1.xml"));
 
@@ -31,7 +34,7 @@ test("every tab renders without errors or broken numbers", async () => {
   assert.ok(list.length >= 10, `expected the full set of tabs, got ${list.map(t => t.label)}`);
   assert.ok(!list.some(t => t.id === "refresh"), "Data refresh is only for the password-protected build");
   for (const t of list) {
-    await page.click(`#tabs a[href="#${t.id}"]`);
+    await tab(page, t.id);
     await page.waitForTimeout(400);
     const txt = await mainText();
     assert.ok(txt.trim().length > 50, `${t.label} is empty`);
@@ -41,24 +44,24 @@ test("every tab renders without errors or broken numbers", async () => {
 });
 
 test("table views and toggles", async () => {
-  await page.click('#tabs a[href="#merchandise"]');
-  await page.click('[data-brands="1"]'); await page.waitForTimeout(300);
+  await tab(page, "merchandise");
+  await tap(page, '[data-brands="1"]'); await page.waitForTimeout(300);
   assert.match(await mainText(), /Brand [A-L]/, "brands listed under class groups");
   // a class group with only one brand doesn't list it: every run of brand rows has at least two
   const runs = await page.$$eval("#main tbody tr", trs => { const out = []; let n = 0; for (const tr of trs) { if (tr.classList.contains("brand")) n++; else { if (n) out.push(n); n = 0; } } if (n) out.push(n); return out; });
   assert.ok(runs.length && runs.every(n => n > 1), runs.join(","));
   for (const id of ["product-type", "brand", "location", "ncv"]) {
-    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);
+    await tab(page, id); await page.waitForTimeout(300);
     assert.match(await mainText(), /% of stock/, `${id} has the stock to sales columns`);
   }
-  await page.click('#tabs a[href="#asr"]');
+  await tab(page, "asr");
   for (const v of ["styles", "overview"]) { await page.click(`[data-asrv="${v}"]`); await page.waitForTimeout(300); }
   assert.match(await mainText(), /By supplier/i);
   assert.deepEqual(errors, []);
 });
 
 test("filter 'only' selects just the hovered item", async () => {
-  await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(300);
+  await tab(page, "merchandise"); await page.waitForTimeout(300);
   await page.click(".fbtn:not(:disabled)"); await page.waitForSelector("#popList li");
   await page.hover("#popList li:nth-child(2)");
   assert.ok(await page.$eval("#popList li:nth-child(2) .only", b => getComputedStyle(b).visibility === "visible"), "only shows on hover");
@@ -79,24 +82,24 @@ test("filters hold across tabs", async () => {
     await page.click(`#popList li:nth-child(${nth}) .only`); await page.keyboard.press("Escape"); await page.waitForTimeout(300); return v;
   };
   const val = key => page.$eval(`.fbtn[data-f="${key}"] .v`, e => e.textContent).catch(() => null);
-  await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(300);
+  await tab(page, "merchandise"); await page.waitForTimeout(300);
   const tpc = await pick("tpc", 1), reg = await pick("region", 1);
   // a class group tab keeps the TPC and holds the store filter for later
-  await page.click('#tabs a[href="#aged-health"]'); await page.waitForTimeout(300);
+  await tab(page, "aged-health"); await page.waitForTimeout(300);
   assert.equal(await val("tpc"), tpc); assert.equal(await val("region"), null);
   assert.match(await page.$eval("#filters .kept", e => e.textContent), /Region/);
   // the style page keeps the TPC too, plus its own MEBs / National Brand default
-  await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(300);
+  await tab(page, "top-styles"); await page.waitForTimeout(300);
   assert.equal(await val("tpc"), tpc); assert.equal(await val("mix"), "2 selected");
   // back on a tab with store filters, both are applied again and the style default is gone
-  await page.click('#tabs a[href="#location"]'); await page.waitForTimeout(300);
+  await tab(page, "location"); await page.waitForTimeout(300);
   assert.equal(await val("tpc"), tpc); assert.equal(await val("region"), reg); assert.equal(await val("mix"), "All");
   await page.click("#resetAll"); await page.waitForTimeout(300);
   assert.deepEqual(errors, []);
 });
 
 test("executive summary alerts: category, store and product type; brand and class group once a category is picked", async () => {
-  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  await tab(page, "summary"); await page.waitForTimeout(500);
   const dims = () => page.$$eval(".sumgrid .alerts li .dim", ds => [...new Set(ds.map(d => d.textContent))]);
   const notes = () => page.$$eval(".alerts", es => es.map(e => e.innerText).join("\n"));
   for (const d of await dims()) assert.ok(["Category", "Location", "Product type", "Quintile"].includes(d), `no ${d} alerts without a category`);
@@ -113,7 +116,7 @@ test("executive summary alerts: category, store and product type; brand and clas
 });
 
 test("executive summary lists ASR out of stock alerts by quintile, product type and location", async () => {
-  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  await tab(page, "summary"); await page.waitForTimeout(500);
   const txt = await page.$$eval(".alerts", es => es.map(e => e.innerText).join("\n"));
   assert.match(txt, /ASR alerts/);
   assert.match(txt, /Quintiles A and B are flagged over 5%/);
@@ -127,7 +130,7 @@ test("executive summary lists ASR out of stock alerts by quintile, product type 
 });
 
 test("executive summary shows Key overtrade as alerts under the Highlights, ranked by extra dollars", async () => {
-  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  await tab(page, "summary"); await page.waitForTimeout(500);
   assert.ok(await page.$(".sumgrid .hl #otHead"), "Key overtrade header sits in the Highlights column");
   assert.equal(await page.$(".ot table"), null, "the old Key overtrade tables are gone");
   const txt = await page.$eval(".sumgrid .hl", e => e.innerText);
@@ -142,7 +145,7 @@ test("executive summary shows Key overtrade as alerts under the Highlights, rank
 });
 
 test("ASR tab has a supplier filter that narrows every ASR table", async () => {
-  await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(400);
+  await tab(page, "asr"); await page.waitForTimeout(400);
   const kpi = () => page.$eval(".kpis", e => e.innerText);
   const before = await kpi();
   await page.click('.fbtn[data-f="sup"]'); await page.waitForSelector("#popList li");
@@ -152,15 +155,15 @@ test("ASR tab has a supplier filter that narrows every ASR table", async () => {
   const sups = await page.$$eval("table.asr", ts => { const t = ts.find(x => x.querySelector("th.first")?.textContent === "Supplier"); return t ? [...t.querySelectorAll("tbody tr:not(.total) td.first")].map(td => td.textContent) : []; });
   assert.deepEqual(sups, [sup]);
   // the supplier filter is only on the ASR tab
-  await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(300);
+  await tab(page, "merchandise"); await page.waitForTimeout(300);
   assert.equal(await page.$('.fbtn[data-f="sup"]'), null);
-  await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(300);
+  await tab(page, "asr"); await page.waitForTimeout(300);
   await page.click("#resetAll"); await page.waitForTimeout(300);
   assert.deepEqual(errors, []);
 });
 
 test("executive summary KPI table: Week, STD, Following week, BTA, each as LY, CP, TY, vs LY, vs CP", async () => {
-  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  await tab(page, "summary"); await page.waitForTimeout(500);
   const groups = await page.$$eval("table.fc thead tr.g th.gs", t => t.map(x => x.textContent));
   assert.deepEqual(groups.map(g => g.split(" · ")[0]), ["Week", "STD", "Following week (plan)", "BTA (plan)"]);
   assert.match(groups[2], /19/, "the week after the as-at week");
@@ -172,7 +175,7 @@ test("executive summary KPI table: Week, STD, Following week, BTA, each as LY, C
 });
 
 test("executive summary: headline tiles first, DJs closure line in the Headlines", async () => {
-  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  await tab(page, "summary"); await page.waitForTimeout(500);
   assert.equal(await page.$eval("#main > *", e => e.className), "kpis");
   const [heads, hl] = await page.$$eval(".sumgrid .hl ul", u => u.map(e => e.innerText));
   assert.match(heads, /DJs store performance vs LY this week: closing locations \(\d+ stores, 2026 closures\) \$[^;]+; shared DJ locations \(\d+ stores\)[^;]+; other locations \(\d+ stores\)/);
@@ -182,7 +185,7 @@ test("executive summary: headline tiles first, DJs closure line in the Headlines
 });
 
 test("rows with all values 0 or blank are hidden on every report; totals and text rows stay", async () => {
-  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
+  await tab(page, "summary"); await page.waitForTimeout(300);
   const cls = await page.evaluate(async () => {
     const d = document.createElement("div");
     d.innerHTML = `<table class="t"><tbody>
@@ -198,17 +201,17 @@ test("rows with all values 0 or blank are hidden on every report; totals and tex
   assert.deepEqual(cls, ["total", "zr", "", ""]);
   // and on the real tabs, no visible row is all zeros
   for (const id of ["product-type", "brand", "category", "wssi"]) {
-    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(400);
+    await tab(page, id); await page.waitForTimeout(400);
     const bad = await page.$$eval("#main table tbody tr:not(.total):not(.zr)", rs => rs.filter(r => { const t = [...r.cells].slice(1).filter(c => !c.classList.contains("txt")).map(c => c.textContent.trim());
       return t.length && t.every(s => s === "–" || /^[+\-−]?\$?0(\.0+)?(%| pts|k|m)?$/.test(s)); }).length);
     assert.equal(bad, 0, id);
   }
-  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
+  await tab(page, "summary"); await page.waitForTimeout(300);
   assert.deepEqual(errors, []);
 });
 
 test("executive summary shows the Category report, collapsed to TPC level", async () => {
-  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  await tab(page, "summary"); await page.waitForTimeout(500);
   assert.match(await page.$eval("#trade h2", e => e.textContent), /^Category report/);
   const rows = () => page.$$eval("#trade tbody tr", rs => rs.map(r => r.className.trim() || "leaf"));
   const start = await rows();
@@ -226,16 +229,16 @@ test("executive summary shows the Category report, collapsed to TPC level", asyn
   const sumCols = await page.$$eval("#trade thead tr.c th", t => t.length);
   assert.doesNotMatch(await page.$eval("#trade", e => e.innerText), /NaN|undefined|Infinity/);
   // the same columns as the Category report tab
-  await page.click('#tabs a[href="#category"]'); await page.waitForTimeout(500);
+  await tab(page, "category"); await page.waitForTimeout(500);
   assert.equal(await page.$$eval("#main thead tr.c th", t => t.length), sumCols);
-  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
+  await tab(page, "summary"); await page.waitForTimeout(300);
   assert.deepEqual(errors, []);
 });
 
 test("Excel exports are real workbooks", async () => {
   for (const id of ["summary", "merchandise", "asr", "category"]) {
-    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);
-    const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+    await tab(page, id); await page.waitForTimeout(300);
+    const [d] = await Promise.all([page.waitForEvent("download"), tap(page, "#xls")]);
     const buf = readFileSync(await d.path());
     assert.ok(isXlsx(buf), `${id} export is not an .xlsx`);
     assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_[^_]+_Apparel\.xlsx$/, d.suggestedFilename());
@@ -243,7 +246,7 @@ test("Excel exports are real workbooks", async () => {
 });
 
 test("Top styles: the search finds the top N of the matching styles, not just matches inside the top N", async () => {
-  await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400);
+  await tab(page, "top-styles"); await page.waitForTimeout(400);
   await page.selectOption("#topN", "50"); await page.waitForTimeout(300);
   const brandIx = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent).indexOf("Brand"));
   const brands = await page.$$eval("#main tbody tr:not(.total)", (trs, i) => trs.map(tr => tr.cells[i] && tr.cells[i].textContent), brandIx);
@@ -259,7 +262,7 @@ test("Top styles: the search finds the top N of the matching styles, not just ma
 });
 
 test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, aged stock; aged stock on Brand and Product type", async () => {
-  await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400);
+  await tab(page, "top-styles"); await page.waitForTimeout(400);
   const grab = async () => {
     const h = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
     const g = await page.$$eval("#main thead tr.g th", t => t.map(x => [x.textContent.trim(), x.colSpan || 1]));
@@ -321,9 +324,9 @@ test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, a
     ({ h, rows } = await grab());
     assert.ok(rows.length > 1 && rows.slice(1).every(r => r[ii] === "Replenishment"), rows.slice(1, 4).map(r => r[ii]).join("|"));
     await page.click('.fbtn[data-f="ri"]'); await page.waitForSelector("#popAll"); await page.click("#popAll"); await page.keyboard.press("Escape"); await page.waitForTimeout(300);
-    await page.click('#tabs a[href="#brand"]'); await page.waitForTimeout(300);
+    await tab(page, "brand"); await page.waitForTimeout(300);
     assert.equal(await page.$('.fbtn[data-f="rep"]'), null, "no replenishment filter off the style page");
-    await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400); }
+    await tab(page, "top-styles"); await page.waitForTimeout(400); }
   // up to the top 2000, drawn 200 rows at a time
   await page.selectOption("#topN", "2000"); await page.waitForTimeout(600);
   { const n = await page.$$eval("#main tbody tr:not(.total):not(.more)", t => t.length), more = await page.$("#moreRows");
@@ -331,7 +334,7 @@ test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, a
     assert.ok(n <= 200 && (+tot.replace(/\D/g, "") <= 200 || more), `${n} rows, ${tot}`); }
   await page.selectOption("#topN", "100"); await page.waitForTimeout(400);
   for (const id of ["brand", "product-type"]) {
-    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(400);
+    await tab(page, id); await page.waitForTimeout(400);
     const hh = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
     assert.ok(hh.includes("% of SOH cost"), id + " has aged stock");
     const tot = await page.$eval("#main tbody tr.total", tr => [...tr.cells].map(c => c.textContent.trim()));
@@ -341,7 +344,7 @@ test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, a
 });
 
 test("Newness: brand report of styles ranged 1-4 or 1-8 weeks, with ASP, online mix and newness mix", async () => {
-  await page.click('#tabs a[href="#newness"]'); await page.waitForTimeout(500);
+  await tab(page, "newness"); await page.waitForTimeout(500);
   const read = async () => ({ h: await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim())),
     g: await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent.trim())),
     rows: await page.$$eval("#main tbody tr", trs => trs.map(tr => [...tr.cells].map(c => c.textContent.trim()))) });
@@ -358,12 +361,12 @@ test("Newness: brand report of styles ranged 1-4 or 1-8 weeks, with ASP, online 
   assert.ok(n(rows[0][ns]) > four, `8 weeks ${rows[0][ns]} vs 4 weeks ${four}`);
   assert.match((await page.$$eval("#main .toolbar .note", e => e.map(x => x.textContent))).join(" "), /ranged 1–8 weeks/);
   // the new styles under each brand, each with its share of the brand
-  await page.click('[data-nstyles="1"]'); await page.waitForTimeout(400);
+  await tap(page, '[data-nstyles="1"]'); await page.waitForTimeout(400);
   { const br = await page.$$eval("#main tbody tr", t => t.map(x => [x.className, x.cells[0].textContent.trim(), x.cells[1].textContent.trim()]));
     const st_ = br.filter(r => /brand/.test(r[0]));
     assert.equal(st_.length, n(br[0][2]), "one row per new style");
     assert.ok(st_.every(r => /^· \d+ /.test(r[1]) || /^\d+ /.test(r[1])), st_.slice(0, 2).join("|")); }
-  await page.click('[data-nstyles="0"]'); await page.waitForTimeout(300);
+  await tap(page, '[data-nstyles="0"]'); await page.waitForTimeout(300);
   // product type rows too, and no broken numbers
   await page.click('[data-view="pt"]'); await page.waitForTimeout(400);
   assert.equal((await read()).h[0], "Product type");
@@ -373,7 +376,7 @@ test("Newness: brand report of styles ranged 1-4 or 1-8 weeks, with ASP, online 
 });
 
 test("Swing report: BTA sales risk at the STD run rate", async () => {
-  await page.click('#tabs a[href="#swing"]'); await page.waitForTimeout(500);
+  await tab(page, "swing"); await page.waitForTimeout(500);
   const g = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent));
   assert.ok(g.some(x => x.startsWith("BTA sales risk at STD run rate")), g.join("|"));
   const h = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
@@ -392,14 +395,31 @@ test("Swing report: BTA sales risk at the STD run rate", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("tabs in the agreed order", async () => {
+test("tabs in the agreed order, grouped into menus", async () => {
   const ids = await page.$$eval("#tabs a", a => a.map(x => x.getAttribute("href").slice(1)));
-  const want = ["summary", "category", "wssi", "merchandise", "brand", "newness", "product-type", "ncv", "location", "asr", "consumer-spend", "aged-health", "top-styles", "swing", "forward", "promotions", "marketing-calendar"];
+  const want = ["summary", "category", "wssi", "swing", "forward", "merchandise", "brand", "product-type", "newness", "ncv", "top-styles", "asr", "aged-health", "location", "consumer-spend", "promotions", "marketing-calendar"];
   assert.deepEqual(ids.filter(i => want.includes(i)), want);
 });
 
+test("design: page menus, Export and View menus, summary trend, no -0.0", async () => {
+  await tab(page, "merchandise"); await page.waitForTimeout(300);
+  assert.match(await page.$eval("nav.tabs .ddb.on", b => b.textContent), /^Product.*Merchandise/);
+  await page.click("nav.tabs .ddb.on"); await page.click('nav.tabs a[href="#brand"]'); await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => location.hash), "#brand");
+  assert.equal(await page.$$eval("nav.tabs .ddm:not([hidden])", m => m.length), 0, "menu closes after a choice");
+  await page.click(".dd.export .ddb");
+  assert.deepEqual(await page.$$eval(".dd.export .ddm .btn", b => b.map(x => x.id)), ["copy", "xls", "pdf"]);
+  await page.keyboard.press("Escape");
+  await tab(page, "merchandise"); await page.waitForTimeout(300);
+  assert.ok(await page.$('.dd.view .ddm [aria-label="Last year columns"]'), "LY toggle sits in View options");
+  assert.ok(await page.$("#main table.t > colgroup.bands col.band"), "column groups banded");
+  await tab(page, "summary"); await page.waitForTimeout(500);
+  assert.ok(await page.$(".trend svg path"), "weekly sales trend");
+  assert.doesNotMatch(await mainText(), /-0\.0(%| pts)/);
+});
+
 test("Consumer Spend: season to date, latest week open, LY on retail week and weekday, campaigns", async () => {
-  await page.click('#tabs a[href="#consumer-spend"]'); await page.waitForTimeout(500);
+  await tab(page, "consumer-spend"); await page.waitForTimeout(500);
   const rows = () => page.$$eval("#main tbody tr", trs => trs.map(tr => ({ cls: tr.className, td: [...tr.querySelectorAll("td")].map(x => x.textContent.trim()) })));
   let r = await rows();
   assert.match(r[0].td[0], /^Season to date · Wk 1–18$/);
@@ -441,7 +461,7 @@ test("Consumer Spend: season to date, latest week open, LY on retail week and we
   const nc = await page.$$eval("tr.csnc", r => r.length), lfl = await page.$$eval("tr.cspart", r => r.map(x => x.textContent));
   if (nc) assert.ok(lfl.some(t => /^(LFL days|Incremental TY days|LY-only days)/.test(t)), lfl.join("|"));
   await page.selectOption("#csEv", ""); await page.waitForTimeout(300);
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const [d] = await Promise.all([page.waitForEvent("download"), tap(page, "#xls")]);
   assert.ok(isXlsx(readFileSync(await d.path())));
   assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_Consumer Spend_/);
   await page.selectOption("#csCamp", "-1"); await page.waitForTimeout(300);
@@ -450,7 +470,7 @@ test("Consumer Spend: season to date, latest week open, LY on retail week and we
 });
 
 test("Marketing calendar: campaign bars by TPC, drill to businesses, offer detail", async () => {
-  await page.click('#tabs a[href="#marketing-calendar"]'); await page.waitForTimeout(500);
+  await tab(page, "marketing-calendar"); await page.waitForTimeout(500);
   const heads = () => page.$$eval(".mkh", h => h.map(x => x.textContent.trim()));
   let h = await heads();
   assert.equal(h[0], "Week / day");
@@ -497,14 +517,14 @@ test("Marketing calendar: campaign bars by TPC, drill to businesses, offer detai
   assert.equal(tipN, barN);
   await page.mouse.move(0, 0);
   await page.click('[data-mks="1"]'); await page.uncheck("#mkAlways"); await page.waitForTimeout(300);
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const [d] = await Promise.all([page.waitForEvent("download"), tap(page, "#xls")]);
   assert.ok(isXlsx(readFileSync(await d.path())));
   assert.doesNotMatch(await mainText(), /NaN|undefined/);
   assert.deepEqual(errors, []);
 });
 
 test("Marketing calendar: depth key, consumer spend by day opening to B&M and online, no class group filter on this tab only", async () => {
-  await page.click('#tabs a[href="#marketing-calendar"]'); await page.waitForTimeout(500);
+  await tab(page, "marketing-calendar"); await page.waitForTimeout(500);
   // six event colours and three depth tones in the key; every bar has a colour family, and a badge when it has a % off
   assert.equal(await page.$$eval(".mkkey .mkbar", k => k.length), 9);
   const fams = await page.$$eval(".mkbar[data-mk]", b => b.map(x => [x.dataset.fam, x.querySelector(".mkl b").textContent]));
@@ -560,14 +580,14 @@ test("Marketing calendar: depth key, consumer spend by day opening to B&M and on
   assert.equal(await page.$$eval(".mkcsh .mksub span", s => s.length), 3);
   await page.click('[data-mks="1"]'); await page.waitForTimeout(200);
   for (const t of ["promotions", "merchandise"]) {
-    await page.click(`#tabs a[href="#${t}"]`); await page.waitForTimeout(300);
+    await tab(page, t); await page.waitForTimeout(300);
     assert.ok((await page.$$eval("#filters .fbtn", b => b.map(x => x.textContent))).some(x => /^Class group/.test(x)), t);
   }
   assert.deepEqual(errors, []);
 });
 
 test("Forward look: projected cover against a target band, with flags, export and a summary headline", async () => {
-  await page.click('#tabs a[href="#forward"]'); await page.waitForTimeout(500);
+  await tab(page, "forward"); await page.waitForTimeout(500);
   const txt = await mainText();
   assert.match(txt, /Forward look · next 6 weeks/);
   assert.match(txt, /Heading for a stock-out/i); assert.match(txt, /Projected cover/); assert.match(txt, /Against 6–16 wks/);
@@ -594,10 +614,10 @@ test("Forward look: projected cover against a target band, with flags, export an
   await page.click('[data-fwdh="4"]'); await page.waitForTimeout(300);
   assert.match(await mainText(), /next 4 weeks/);
   assert.ok((await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()))).includes("L4 trend vs LY"));
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const [d] = await Promise.all([page.waitForEvent("download"), tap(page, "#xls")]);
   assert.ok(isXlsx(readFileSync(await d.path())));
   await page.click('[data-fwdh="6"]'); await page.fill("#fwdLo", "6"); await page.dispatchEvent("#fwdLo", "change"); await page.waitForTimeout(300);
-  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(500);
+  await tab(page, "summary"); await page.waitForTimeout(500);
   assert.match(await mainText(), /Forward look to \S+ wk \d+, categories at the current trend:/);
   assert.deepEqual(errors, []);
 });
@@ -609,9 +629,9 @@ test("Excel export name: Weekly Trade WkNN_tab_TPC_mix_category", async () => {
     await page.click(`#popList li:nth-child(${nth}) .only`); await page.keyboard.press("Escape"); await page.waitForTimeout(300); return v;
   };
   const clean = s => s.replace(/[\\/:*?"<>|_]+/g, " ").replace(/\s+/g, " ").trim();
-  await page.click('#tabs a[href="#category"]'); await page.waitForTimeout(300);
+  await tab(page, "category"); await page.waitForTimeout(300);
   const tpc = await pick("tpc", 1), mix = await pick("mix", 1), cat = await pick("cat", 1);
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  const [d] = await Promise.all([page.waitForEvent("download"), tap(page, "#xls")]);
   assert.equal(d.suggestedFilename(), `Weekly Trade Wk18_Category report_${clean(tpc)}_${clean(mix)}_${clean(cat)}.xlsx`);
   await page.click("#resetAll"); await page.waitForTimeout(300);
 });
@@ -620,9 +640,9 @@ test("Excel exports style the label column like the rest of its row (fill, borde
   const pages = await page.$$eval("#tabs a", as => as.map(a => a.getAttribute("href").slice(1)));
   let checked = 0;
   for (const id of pages) {
-    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(300);
+    await tab(page, id); await page.waitForTimeout(300);
     if (id === "summary" || !(await page.$("#xls"))) continue; // the summary's alert rows colour the severity cell on purpose
-    const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+    const [d] = await Promise.all([page.waitForEvent("download"), tap(page, "#xls")]);
     const s = readFileSync(await d.path()).toString("latin1");
     const xfs = [...s.slice(s.indexOf("<cellXfs")).matchAll(/<xf [^>]*fontId="(\d+)" fillId="(\d+)" borderId="(\d+)"/g)].map(m => m.slice(1, 4).join("/"));
     const sheet = s.slice(s.indexOf("<sheetData>"), s.indexOf("</sheetData>"));
@@ -636,14 +656,14 @@ test("Excel exports style the label column like the rest of its row (fill, borde
   }
   assert.ok(checked > 100, `only ${checked} rows checked`);
   // WSSI: actualised weeks are shaded and the period rows styled, as on screen
-  await page.click('#tabs a[href="#wssi"]'); await page.waitForTimeout(300);
-  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+  await tab(page, "wssi"); await page.waitForTimeout(300);
+  const [d] = await Promise.all([page.waitForEvent("download"), tap(page, "#xls")]);
   const s = readFileSync(await d.path()).toString("latin1");
   assert.match(s, /<i\/>/); assert.match(s, /FFF3F5F6/);
 });
 
 test("executive email builds with sections in the agreed order", async () => {
-  await page.click('#tabs a[href="#summary"]');
+  await tab(page, "summary");
   await page.click("#email");
   await page.waitForSelector(".modal .mbody img");
   const imgs = await page.$$eval(".modal .mbody img", is => is.length);
@@ -666,13 +686,13 @@ test("executive email builds with sections in the agreed order", async () => {
 });
 
 test("Remit from the Class Group Index: a filter, and a Rows by view on Merchandise, Category report, Swing, Aged health, Brand, Product type and NCV; a Remit filter on the summary", async () => {
-  await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(400);
+  await tab(page, "merchandise"); await page.waitForTimeout(400);
   await page.click('.fbtn[data-f="remit"]'); await page.waitForSelector("#popList li");
   const opts = await page.$$eval("#popList li", l => l.map(x => x.textContent));
   assert.ok(opts.some(o => o.includes("Remit A")) && opts.some(o => o.includes("Unmapped")), opts.join(" / "));
   await page.keyboard.press("Escape"); await page.waitForTimeout(200);
   for (const id of ["merchandise", "category", "swing", "aged-health", "brand", "product-type", "ncv"]) {
-    await page.click(`#tabs a[href="#${id}"]`); await page.waitForTimeout(400);
+    await tab(page, id); await page.waitForTimeout(400);
     const b = await page.$('[data-view="remit"]'); assert.ok(b, `no Remit view on ${id}`);
     await b.click(); await page.waitForTimeout(400);
     const rows = await page.$$eval("#main table tbody tr:not(.total):not(.zr) td.first", t => t.map(x => x.textContent.trim()));
@@ -680,7 +700,7 @@ test("Remit from the Class Group Index: a filter, and a Rows by view on Merchand
     assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined/);
     await page.click('[data-view]'); await page.waitForTimeout(200);
   }
-  await page.click('#tabs a[href="#top-styles"]'); await page.waitForTimeout(400);
+  await tab(page, "top-styles"); await page.waitForTimeout(400);
   // Top styles: Supplier in place of Remit, Supplier colour before Colour, unit cost and current RRP after Colour
   { const h = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
     assert.ok(!h.includes("Remit") && h.includes("Supplier"), h.join("|"));
@@ -694,7 +714,7 @@ test("Remit from the Class Group Index: a filter, and a Rows by view on Merchand
     // cells: shown in $000 or $, so check the ratio to the units rather than exact cents
     assert.match(r[3], /^\$[\d,]+\.\d\d$/); assert.match(r[4], /^\$[\d,]+\.\d\d$/);
     assert.ok(n(r[4]) > n(r[3]), "retail above cost"); }
-  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
+  await tab(page, "summary"); await page.waitForTimeout(300);
   assert.ok(!(await page.$$eval("#main h2", h => h.map(x => x.textContent))).includes("Remit performance"));
   assert.ok(await page.$('.fbtn[data-f="remit"]'), "Remit is a merchandise filter on the summary");
   // remit performance in the headlines and the email: vs LY, and vs forecast or budget per the toggle
@@ -710,7 +730,7 @@ test("Remit from the Class Group Index: a filter, and a Rows by view on Merchand
 });
 
 test("executive email drills to class groups when one category is selected", async () => {
-  await page.click('#tabs a[href="#summary"]'); await page.waitForTimeout(300);
+  await tab(page, "summary"); await page.waitForTimeout(300);
   await page.click('.fbtn[data-f="cat"]'); await page.waitForSelector("#popList li");
   await page.hover("#popList li:nth-child(1)");
   const cat = await page.$eval("#popList li:nth-child(1) .only", b => b.dataset.only);
@@ -747,7 +767,7 @@ test("split build: style data loads from its own file when a style tab opens, pl
       await p.waitForSelector("#tabs a", { timeout: 60000 }); await p.waitForTimeout(500);
       assert.equal(styleHits, 0, `${dir}: style data is not fetched before a style tab opens`);
       for (const id of ["top-styles", "newness"]) {
-        await p.click(`#tabs a[href="#${id}"]`);
+        await tab(p, id);
         await p.waitForFunction(() => !document.querySelector("#main .loading"), null, { timeout: 30000 }); await p.waitForTimeout(300);
         const txt = await p.$eval("#main", m => m.innerText);
         assert.ok(txt.trim().length > 50 && !/could not be loaded|\bNaN\b|undefined/.test(txt), `${dir} ${id}: ${txt.slice(0, 200)}`);
@@ -763,14 +783,14 @@ test("style colour exports: the heading Style Colour replaces Style on the style
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/stylecolour.html`); await p.waitForSelector("#tabs a", { timeout: 60000 });
   assert.equal(await p.$eval('#tabs a[href="#top-styles"]', a => a.textContent), "Top 100 style colours");
-  await p.click('#tabs a[href="#top-styles"]'); await p.waitForTimeout(800);
+  await tab(p, "top-styles"); await p.waitForTimeout(800);
   const head = await p.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
   const ix = head.indexOf("Style colour"), io = head.indexOf("OOS %");
   assert.ok(ix > 0 && io > 0, head.join("|"));
   const rows = await p.$$eval("#main tbody tr:not(.total)", (t, ix) => t.map(x => [x.cells[ix[0]].textContent.trim(), x.cells[ix[1]].textContent.trim()]), [ix, io]);
   assert.ok(rows.length > 10 && rows.every(r => /^\d+-01$/.test(r[0])), rows.slice(0, 3).join("|"));
   assert.ok(rows.some(r => /%/.test(r[1])), "OOS % matched on the style colour codes");
-  await p.click('#tabs a[href="#asr"]'); await p.waitForTimeout(400);
+  await tab(p, "asr"); await p.waitForTimeout(400);
   await p.click('[data-asrv="styles"]'); await p.waitForTimeout(600);
   assert.match(await p.$eval("#main", m => m.innerText), /\d+-01/, "ASR lists style colour codes");
   { // the ASR style colours join to the style data (STD units come from it)
@@ -778,7 +798,7 @@ test("style colour exports: the heading Style Colour replaces Style on the style
     const k = h.indexOf("Units"); assert.ok(k > 0, h.join("|"));
     const v = await p.$$eval("table.asr tbody tr", (t, k) => t.map(x => x.cells[k] ? x.cells[k].textContent.trim() : ""), k);
     assert.ok(v.some(x => /^[1-9]/.test(x)), v.slice(0, 5).join("|")); }
-  await p.click('#tabs a[href="#newness"]'); await p.waitForTimeout(600);
+  await tab(p, "newness"); await p.waitForTimeout(600);
   assert.ok((await p.$$eval("#main thead th", t => t.map(x => x.textContent.trim()))).includes("New style colours"));
   assert.deepEqual(errs, []);
   await p.close();
@@ -787,7 +807,7 @@ test("style colour exports: the heading Style Colour replaces Style on the style
 test("national OOS file: regions and stores from the ASR style file, without LY", async () => {
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/national.html`); await p.waitForSelector("#tabs a", { timeout: 60000 });
-  await p.click('#tabs a[href="#asr"]'); await p.waitForTimeout(600);
+  await tab(p, "asr"); await p.waitForTimeout(600);
   const t = await p.$eval("#main", m => m.innerText);
   assert.match(t, /vs LY/, "national tiles keep LY");
   assert.match(t, /Out of stock % by region and quintile/);
@@ -820,7 +840,7 @@ test("password gate and Data refresh tab", async () => {
   await p.waitForSelector("#gerr:has-text(\"isn't right\")");
   await p.fill("#gpw", PASSWORD); await p.click("#gate button");
   await p.waitForSelector('#tabs a[href="#refresh"]', { timeout: 60000 });
-  await p.click('#tabs a[href="#refresh"]'); await p.waitForTimeout(800);
+  await tab(p, "refresh"); await p.waitForTimeout(800);
   // no refresh service from file://, so the page explains instead of failing
   assert.match(await p.$eval("#main", m => m.innerText), /Data refresh/);
   assert.deepEqual(errs, []);
@@ -844,7 +864,7 @@ test("Data refresh offers the latest index files, including ones only in the liv
   await p.goto("https://dash.test/");
   await p.fill("#gpw", PASSWORD); await p.click("#gate button");
   await p.waitForSelector('#tabs a[href="#refresh"]', { timeout: 60000 });
-  await p.click('#tabs a[href="#refresh"]'); await p.waitForSelector("#rfDlAll");
+  await tab(p, "refresh"); await p.waitForSelector("#rfDlAll");
   assert.equal(await p.$$eval("[data-rfdl]", b => b.length), 2, "class group and store index, not the bridge that isn't anywhere");
   assert.match(await p.$eval("#main", m => m.innerText), /used by the live build/);
   const dls = []; p.on("download", d => dls.push(d.suggestedFilename()));
@@ -880,7 +900,7 @@ wb = openpyxl.load_workbook(src + "/STYLE INFO.xlsx"); ws = wb.active; ws.delete
   await p.goto("https://dash.test/");
   await p.fill("#gpw", PASSWORD); await p.click("#gate button");
   await p.waitForSelector('#tabs a[href="#refresh"]', { timeout: 60000 });
-  await p.click('#tabs a[href="#refresh"]'); await p.waitForSelector('[data-rfin="location"]', { state: "attached" });
+  await tab(p, "refresh"); await p.waitForSelector('[data-rfin="location"]', { state: "attached" });
   const card = id => p.$eval(`[data-rfdrop="${id}"]`, e => e.closest(".rf-card").innerText);
   const settle = () => p.waitForFunction(() => !document.querySelector(".rf-chk .pend"), null, { timeout: 30000 });
   // good files pass; the location file is checked against the indexes and last week's row count
@@ -913,7 +933,7 @@ test("a wide table's left-right scrollbar stays at the bottom of the window", as
   const p = await browser.newPage({ viewport: { width: 700, height: 500 } }); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/plain.html`);
   await p.waitForSelector("#tabs a", { timeout: 60000 });
-  await p.click('#tabs a[href="#brand"]'); await p.waitForSelector(".tscroll table");
+  await tab(p, "brand"); await p.waitForSelector(".tscroll table");
   await p.waitForTimeout(1500); // let the tab finish rendering, which replaces the table
   // find a wide table whose bottom is below the window, and bring its top into view
   const ok = await p.evaluate(() => {
@@ -941,7 +961,7 @@ test("a wide table's left-right scrollbar stays at the bottom of the window", as
 });
 
 test("WSSI: quarter, season to date, balance to achieve and LFL totals placed inline", async () => {
-  await page.click('#tabs a[href="#wssi"]'); await page.waitForTimeout(500);
+  await tab(page, "wssi"); await page.waitForTimeout(500);
   const labels = await page.$$eval("#main table.wssi tbody tr.wsum td.first", t => t.map(x => x.textContent));
   const all = await page.$$eval("#main table.wssi tbody tr td.first", t => t.map(x => x.textContent.trim()));
   const at = re => all.findIndex(l => re.test(l));
@@ -960,7 +980,7 @@ test("WSSI: quarter, season to date, balance to achieve and LFL totals placed in
 });
 
 test("Location: stock to demand columns (shares of SOH units and demand units, alignment, index)", async () => {
-  await page.click('#tabs a[href="#location"]'); await page.waitForTimeout(500);
+  await tab(page, "location"); await page.waitForTimeout(500);
   const heads = await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent));
   for (const h of ["% of SOH units", "% of demand units", "Stock:demand index"]) assert.ok(heads.includes(h), h);
   const g = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent));
@@ -969,13 +989,13 @@ test("Location: stock to demand columns (shares of SOH units and demand units, a
   const tot = await page.$$eval("#main tbody tr.total td", t => t.map(x => x.textContent.trim()));
   const i = heads.indexOf("% of SOH units");
   assert.equal(tot[i], "100.0%"); assert.equal(tot[i + 1], "100.0%");
-  await page.click('#tabs a[href="#brand"]'); await page.waitForTimeout(300);
+  await tab(page, "brand"); await page.waitForTimeout(300);
   assert.ok(!(await page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent))).includes("% of demand units"));
   assert.deepEqual(errors, []);
 });
 
 test("Merchandise: Online mix then ASP $ inc GST after Sales $ (sales $ ÷ units × 1.1)", async () => {
-  await page.click('#tabs a[href="#merchandise"]'); await page.waitForTimeout(500);
+  await tab(page, "merchandise"); await page.waitForTimeout(500);
   const g = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent.trim()));
   const si = g.findIndex(x => x.startsWith("Sales $"));
   assert.deepEqual(g.slice(si + 1, si + 3), ["Online mix", "ASP $ inc GST"]);
@@ -988,20 +1008,20 @@ test("Merchandise: Online mix then ASP $ inc GST after Sales $ (sales $ ÷ units
   const asp = num(cells[tyAt(4)]);
   const onl = num(cells[tyAt(3)]); assert.ok(onl > 0 && onl < 100, "online mix TY is a share");
   assert.ok(Math.abs(asp - (s * 1000 / su) * 1.1) / asp < 0.01, `${asp} vs ${s} / ${su}`);
-  await page.click('#tabs a[href="#brand"]'); await page.waitForTimeout(300);
+  await tab(page, "brand"); await page.waitForTimeout(300);
   assert.ok(!(await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent.trim()))).includes("ASP $ inc GST"));
   assert.deepEqual(errors, []);
 });
 
 test("Category report and WSSI: six show toggles, variances to LY, Budget and CP by default", async () => {
-  for (const tab of ["category", "wssi"]) {
-    await page.click(`#tabs a[href="#${tab}"]`); await page.waitForTimeout(500);
+  for (const id of ["category", "wssi"]) {
+    await tab(page, id); await page.waitForTimeout(500);
     const heads = () => page.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
-    assert.equal(await page.$$eval("[data-mval], [data-mvar]", b => b.length), 6, `${tab}: six toggles`);
+    assert.equal(await page.$$eval("[data-mval], [data-mvar]", b => b.length), 6, `${id}: six toggles`);
     let h = await heads();
     // default: TY plus the three variances, in the order LY, Budget, CP, and no LY / BD / CP value columns
     const sales = h.slice(1, 8);
-    assert.deepEqual(sales, ["TY", "Var $ vs LY", "Var % vs LY", "Var $ vs BD", "Var % vs BD", "Var $ vs CP", "Var % vs CP"], `${tab}: ${sales}`);
+    assert.deepEqual(sales, ["TY", "Var $ vs LY", "Var % vs LY", "Var $ vs BD", "Var % vs BD", "Var $ vs CP", "Var % vs CP"], `${id}: ${sales}`);
     assert.ok(!h.includes("LY") && !h.includes("BD") && !h.includes("CP"));
     // each toggle works on its own
     await page.click('[data-mval="bd"]'); await page.waitForTimeout(300);
@@ -1015,7 +1035,7 @@ test("Category report and WSSI: six show toggles, variances to LY, Budget and CP
 });
 
 test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, TPC quintile mix), Style info, Alerts", async () => {
-  await page.click('#tabs a[href="#asr"]'); await page.waitForTimeout(300);
+  await tab(page, "asr"); await page.waitForTimeout(300);
   assert.deepEqual(await page.$$eval("[data-asrv]", b => b.map(x => x.textContent)), ["Overview", "Style info", "Alerts"]);
   await page.click('[data-asrv="overview"]'); await page.waitForTimeout(500);
   const ov = await mainText();
@@ -1067,13 +1087,13 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
       // nested supplier > brand > product type: the first rows are one of each level
       assert.deepEqual(r.slice(1, 4).map(x => (x.cls.match(/\bd(\d)\b/) || [])[1]), ["0", "1", "2"]);
       // hide the styles: only subtotal rows (and the total) remain
-      await page.click('[data-asrleaf="0"]'); await page.waitForTimeout(400);
+      await tap(page, '[data-asrleaf="0"]'); await page.waitForTimeout(400);
       const hid = await page.$$eval("table.asri tbody tr", t => t.map(x => x.className));
       assert.ok(hid.length > 3 && hid.every(c => /total|asub|more/.test(c)), "styles hidden");
       const ci2 = await salesCol();
       assert.equal(num(await page.$eval("table.asri tbody tr.total", (t, ci) => t.cells[ci].textContent, ci2)), tot, "total unchanged with the styles hidden");
-      await page.click('[data-asrleaf="1"]'); await page.waitForTimeout(400);
-      const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
+      await tap(page, '[data-asrleaf="1"]'); await page.waitForTimeout(400);
+      const [d] = await Promise.all([page.waitForEvent("download"), tap(page, "#xls")]);
       const buf = readFileSync(await d.path()); assert.ok(isXlsx(buf));
       assert.ok(buf.includes(Buffer.from(" total")), "subtotal rows in the export");
     }

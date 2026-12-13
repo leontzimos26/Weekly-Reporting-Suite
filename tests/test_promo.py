@@ -63,5 +63,23 @@ class Pairing(unittest.TestCase):
         self.assertEqual((pr["ty"], pr["ly"]), ("WH27", "WH26"))
 
 
+class MissingDates(unittest.TestCase):
+    def test_blank_or_unreadable_dates_dont_stop_the_build(self):
+        d = sheet([("SH27", dt.date(2026, 7, 26))])
+        extra = d.iloc[[0, 0, 0, 0]].copy()
+        extra["start_date"] = [d["start_date"][0], None, None, d["start_date"][0]]
+        extra["end_date"] = [None, d["end_date"][0], "TBC", d["end_date"][0]]
+        extra["Week"] = ["Wk01", "Wk01", "Wk01", "TBC"]
+        with tempfile.TemporaryDirectory() as t:
+            p = pathlib.Path(t) / "Promo.xlsx"
+            pd.concat([d, extra]).to_excel(p, index=False)
+            pr, n = read_promo(p)
+        r = pr["rows"]
+        # kept: the 2 complete offers and the one with no start date (a one-day offer);
+        # ignored: no end date (blank or unreadable), and no week number
+        self.assertEqual(len(r["a"]), 3)
+        self.assertEqual(r["a"][2], r["b"][2])
+
+
 if __name__ == "__main__":
     unittest.main()

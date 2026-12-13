@@ -753,8 +753,8 @@ function mfCols(pre = "", only = null, grpPre = "", show = null) {
     for (const v of vals) out.push({ grp: grpPre + grp, id: P(m + "_" + v), label: MFVL[v], f: a => a[P(m + "_" + v)], t: "$", ly: v !== "ty" });
     if (vr) for (const vs of vars) {
       const k = show ? "_" + vs : "";
-      out.push({ grp: grpPre + grp, id: P(m + "_v" + k), label: "Var $ vs " + MFVL[vs], f: a => a[P(m + "_ty")] - a[P(m + "_" + vs)], t: "$", c: 1 });
-      out.push({ grp: grpPre + grp, id: P(m + "_vp" + k), label: "Var % vs " + MFVL[vs], f: a => varp(a[P(m + "_ty")], a[P(m + "_" + vs)]), t: "pct", c: 1 });
+      out.push({ grp: grpPre + grp, id: P(m + "_v" + k), label: "Var $ vs " + MFVL[vs], f: a => a[P(m + "_ty")] - a[P(m + "_" + vs)], t: "$", c: vr });
+      out.push({ grp: grpPre + grp, id: P(m + "_vp" + k), label: "Var % vs " + MFVL[vs], f: a => varp(a[P(m + "_ty")], a[P(m + "_" + vs)]), t: "pct", c: vr });
     }
   };
   const ratio = (id, grp, num, den) => {
@@ -765,7 +765,7 @@ function mfCols(pre = "", only = null, grpPre = "", show = null) {
   // Budget, CP, TY) whatever the show toggles, and no variances. Null (–) where there's no stock or cost of sales.
   const sellThru = () => { for (const v of MF_CS) out.push({ grp: grpPre + "Sell Thru %", id: P("str_" + v), label: MFVL[v], f: a => { const c = a[P("cs_" + v)], t = c + a[P("st_" + v)]; return t > 0 ? c / t : null; }, t: "pct", ly: v !== "ty" }); };
   const all = [["s", () => val("s", "Sales $", 1)], ["str", sellThru], ["mdp", () => ratio("mdp", "Markdown %", "md", "s")], ["dl", () => val("dl", "Deals $", 0)],
-    ["gp", () => val("gp", "2nd GP $", 1)], ["gpp", () => ratio("gpp", "GP %", "gp", "s")], ["in", () => val("in", "Intake (purchases) at cost", 1)], ["st", () => val("st", "Stock at cost", 1)]];
+    ["gp", () => val("gp", "2nd GP $", 1)], ["gpp", () => ratio("gpp", "GP %", "gp", "s")], ["in", () => val("in", "Intake (purchases) at cost", 1)], ["st", () => val("st", "Stock at cost", -1)]];
   for (const [k, fn] of all) if (!only || only.includes(k)) fn();
   return out;
 }
@@ -2526,7 +2526,7 @@ function asrInfoTable(rows, by, max = 1200, nLevels = 0) {
   for (const r of rows) { if (r.depth) continue; tot.n += r.n || 1; for (const x of ASR_SI_K) tot.a[x] += r.a[x]; } // top level: outer subtotals, or the rows when none
   const td = (c, r, isTot) => { if (isTot && c.t === "txt") return "<td></td>"; const v = c.f(r);
     if (c.t === "txt") return `<td class="txt" title="${esc(v ?? "")}">${esc(v ?? "")}</td>`;
-    return `<td class="${c.v && v !== null ? cls(v) : ""}${c.flag && v !== null && c.flag(v) ? " neg flag" : ""}">${c.t === "wc" ? wcTxt(v) : c.v ? pctTxt(v) : fmt(v, c.t)}</td>`; };
+    return `<td class="${c.v && v !== null ? cls(c.v < 0 ? -v : v) : ""}${c.flag && v !== null && c.flag(v) ? " neg flag" : ""}">${c.t === "wc" ? wcTxt(v) : c.v ? pctTxt(v) : fmt(v, c.t)}</td>`; };
   const groups = []; for (const c of cols) { const l = groups[groups.length - 1]; if (l && l.g === c.grp) l.n++; else groups.push({ g: c.grp, n: 1 }); }
   const first = by === "style" ? styleKey().one : ASR_DIM[by];
   const pad = d => d ? ` style="padding-left:${10 + d * 16}px"` : "";
@@ -2585,13 +2585,13 @@ const ASR_SCOLS = () => [
   { label: "STD units", f: r => r.suh, t: "int" }, { label: "STD units vs LY %", f: r => r.suhLy, t: "pct", v: 1 },
   { label: "STD rate / wk", f: r => r.rate, t: "dec" }, { label: "Fcst / wk", f: r => r.fw, t: "dec" },
   { label: "OOS %", f: r => r.oosP, t: "pct", flag: v => v >= 0.1 }, { label: "SOH units", f: r => r.sohu, t: "int" },
-  { label: "SOH units vs LY %", f: r => r.sohLy, t: "pct", v: 1 }, { label: "Inbound", f: r => r.inb, t: "int" },
+  { label: "SOH units vs LY %", f: r => r.sohLy, t: "pct", v: -1 }, { label: "Inbound", f: r => r.inb, t: "int" },
   { label: "Forward cover", f: r => r.cov, t: "wc" }, { label: "Flag", f: r => r.flag, t: "txt", cl: v => v === "Opportunity" ? "pos" : v ? "neg" : "" },
 ];
 function asrStyleTable(rows, extra = null, max = 620) {
   const cols = [...ASR_SCOLS(), ...(extra ? [extra] : [])];
   const td = (c, r) => { const v = c.f(r); if (c.t === "txt") return `<td class="txt${c.cl ? " " + c.cl(v) : ""}" title="${esc(v ?? "")}">${esc(v ?? "")}</td>`;
-    return `<td class="${c.v && v !== null ? cls(v) : ""}${c.flag && v !== null && c.flag(v) ? " neg flag" : ""}">${c.t === "wc" ? wcTxt(v) : c.v ? pctTxt(v) : fmt(v, c.t)}</td>`; };
+    return `<td class="${c.v && v !== null ? cls(c.v < 0 ? -v : v) : ""}${c.flag && v !== null && c.flag(v) ? " neg flag" : ""}">${c.t === "wc" ? wcTxt(v) : c.v ? pctTxt(v) : fmt(v, c.t)}</td>`; };
   const rowHtml = r => `<tr><td class="first" title="${esc(r.code)}">${esc(r.code)}</td>${cols.map(c => td(c, r)).join("")}</tr>`;
   return { cols, html: rows.length ? `<div class="tscroll" style="max-height:min(${max}px, calc(100vh - 150px))"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(styleKey().one)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${max > 700 ? firstBatch(rows, rowHtml, cols.length + 1) : rows.map(rowHtml).join("")}</tbody></table></div>` : `<p class="note" style="padding:0 12px">None for this selection.</p>` };
 }
@@ -3261,16 +3261,18 @@ function mfSummaryHtml() {
   const cube = mfCube(() => 0, 1, "all");
   const P = [["Week", mfWeeks("wk")], ["STD", mfWeeks("std")], ["Following week (plan)", mfWeeks("nw")], ["BTA (plan)", mfWeeks("bta")]];
   const V = P.map(([, ws]) => mfVal(cube, 0, ws));
-  const pct = (a, b) => { const v = varp(a, b); return `<span class="${cls(v)}">${pctTxt(v)}</span>`; };
-  const ptsC = (a, b) => (a === null || b === null) ? "–" : `<span class="${cls(a - b)}">${pts(a - b)}</span>`;
-  const line = (lbl, f, kind) => `<tr><td class="first">${lbl}</td>${V.map(o => {
+  // markdown and stock read the other way: below LY, forecast or budget is good (green), above is bad (red)
+  let sg = 1;
+  const pct = (a, b) => { const v = varp(a, b); return `<span class="${cls(v === null ? v : sg * v)}">${pctTxt(v)}</span>`; };
+  const ptsC = (a, b) => (a === null || b === null) ? "–" : `<span class="${cls(sg * (a - b))}">${pts(a - b)}</span>`;
+  const line = (lbl, f, kind, inv) => (sg = inv ? -1 : 1, `<tr><td class="first">${lbl}</td>`) + `${V.map(o => {
     // LY, CP (or BD), TY, then TY vs LY and vs CP (or BD)
     if (kind === "r") { const r = k => f(o, k); return `<td class="gs">${fmt(r("ly"), "pct")}</td><td>${fmt(r(X), "pct")}</td><td>${fmt(r("ty"), "pct")}</td><td>${ptsC(r("ty"), r("ly"))}</td><td>${ptsC(r("ty"), r(X))}</td>`; }
     const r = k => f(o, k); return `<td class="gs">${fmtBig(r("ly"), "$")}</td><td>${fmtBig(r(X), "$")}</td><td>${fmtBig(r("ty"), "$")}</td><td>${pct(r("ty"), r("ly"))}</td><td>${pct(r("ty"), r(X))}</td>`; }).join("")}</tr>`;
   const tbl = `<div class="tscroll" style="max-height:none"><table class="t sm fc"><thead><tr class="g"><th class="first"></th>${P.map(([l, ws]) => `<th colspan="5" class="gs">${l} · ${esc(mfRange(ws))}</th>`).join("")}</tr>
     <tr class="c"><th class="first">Measure</th>${P.map(() => `<th class="gs">LY</th><th>${MFVL[X]}</th><th>TY</th><th>vs LY</th><th>vs ${MFVL[X]}</th>`).join("")}</tr></thead><tbody>
     ${line("Sales $", (o, k) => o["s_" + k])}${line("2nd GP $", (o, k) => o["gp_" + k])}${line("GP %", (o, k) => div(o["gp_" + k], o["s_" + k]), "r")}
-    ${line("Markdown %", (o, k) => div(o["md_" + k], o["s_" + k]), "r")}${line("Intake at cost", (o, k) => o["in_" + k])}${line("Closing stock at cost", (o, k) => o["st_" + k])}</tbody></table></div>`;
+    ${line("Markdown %", (o, k) => div(o["md_" + k], o["s_" + k]), "r", 1)}${line("Intake at cost", (o, k) => o["in_" + k])}${line("Closing stock at cost", (o, k) => o["st_" + k], "", 1)}</tbody></table></div>`;
   const w = V[0], s = V[1], b = V[3];
   const say = (o, k) => `${pctTxt(varp(o.s_ty, o["s_" + k]))}`;
   const gpTxt = o => `GP % ${fmt(div(o.gp_ty, o.s_ty), "pct")} vs ${fmt(div(o["gp_" + X], o["s_" + X]), "pct")} ${XN} and ${fmt(div(o.gp_ly, o.s_ly), "pct")} LY`;
@@ -4650,9 +4652,11 @@ const cls = v => v === null || !isFinite(v) || Math.abs(v) < 0.0005 ? "" : v > 0
 const pctTxt = v => v === null ? "–" : (v >= 0.0005 ? "+" : "") + nf1.format(v * 100) + "%";
 const SWATCH = { Orange: "#f08a24", Blue: "#2f6fd6", Pink: "#e7609b", Yellow: "#f2c62c", White: "#ffffff", Black: "#111111", Purple: "#7d4bc2" };
 // A headline with its lead phrase (before the first colon) and $ figures in bold, and changes coloured by sign.
+// A headline about markdown or stock reads the other way round: up on LY, forecast or budget is bad (red), down is good.
+const HL_INV = /^(Markdown|SOH|Closing stock|Stock)\b/i;
 function hlHtml(h) {
-  let s = esc(h);
-  s = s.replace(/(^|[\s(])([+-]\d[\d,]*(?:\.\d+)?(?:%| pts))/g, (m, a, v) => `${a}<b class="${v[0] === "+" ? "pos" : "neg"}">${v}</b>`);
+  let s = esc(h); const inv = HL_INV.test(h);
+  s = s.replace(/(^|[\s(])([+-]\d[\d,]*(?:\.\d+)?(?:%| pts))/g, (m, a, v) => `${a}<b class="${(v[0] === "+") !== inv ? "pos" : "neg"}">${v}</b>`);
   s = s.replace(/(^|[\s(])(-?\$[\d,]+(?:\.\d+)?[mk]?)/g, "$1<b>$2</b>");
   const c = s.indexOf(":"); if (c > 0 && c < 70 && !s.slice(0, c).includes("<")) s = `<span class="lead">${s.slice(0, c)}</span>${s.slice(c)}`;
   return s;

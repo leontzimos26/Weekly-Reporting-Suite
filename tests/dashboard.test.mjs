@@ -1775,3 +1775,26 @@ test("campaigns: Consumer Spend Days out lists them as dates; the marketing cale
   assert.deepEqual(await named(), all);
   await page.keyboard.press("Escape");
 });
+
+test("markdown and stock: below LY, forecast or budget is green, above is red", async () => {
+  const p = await browser.newPage();
+  await p.goto(`file://${process.cwd()}/${OUT}/plain.html`); await p.waitForSelector("#email", { timeout: 60000 });
+  // the summary's MFP table: Markdown % and Closing stock read the other way round, Sales $ the usual way
+  const rows = await p.$$eval("table.fc tbody tr", trs => trs.map(tr => ({ m: tr.cells[0].textContent,
+    s: [...tr.querySelectorAll("span.pos, span.neg")].map(x => ({ c: x.className, t: x.textContent.trim() })) })));
+  const check = (name, inv, need = true) => {
+    const r = rows.find(x => x.m.startsWith(name)); assert.ok(r && (r.s.length || !need), name + " has coloured variances");
+    for (const x of r.s) assert.equal(x.c, (x.t.startsWith("+") !== inv) ? "pos" : "neg", `${name} ${x.t}`);
+  };
+  check("Sales $", false); check("Markdown %", true, false); check("Closing stock", true);
+  // headlines about stock or markdown
+  const hl = await p.$$eval(".hl li", li => li.map(l => ({ t: l.textContent, b: [...l.querySelectorAll("b.pos, b.neg")].map(b => ({ c: b.className, t: b.textContent })) })));
+  const st = hl.find(h => /^Closing stock/.test(h.t)); assert.ok(st && st.b.length, "closing stock headline");
+  for (const b of st.b) assert.equal(b.c, b.t.startsWith("+") ? "neg" : "pos", b.t);
+  for (const re of [/^Markdown /, /^SOH at cost/]) {
+    const h = hl.find(x => re.test(x.t)); assert.ok(h && h.b.length, String(re));
+    for (const b of h.b) assert.equal(b.c, b.t.startsWith("+") ? "neg" : "pos", b.t);
+  }
+  const sales = hl.find(x => /^Units /.test(x.t)); for (const b of sales.b) assert.equal(b.c, b.t.startsWith("+") ? "pos" : "neg", b.t);
+  await p.close();
+});

@@ -59,7 +59,10 @@ export const onPreBuild = async ({ utils, constants }) => {
       const styles = await store.get("live/styles.bin", { type: "arrayBuffer" });
       if (styles) await writeFile(join(dir, "styles.bin"), Buffer.from(styles));
     }
-    console.log(`refresh-data: no uploaded data yet; ${live ? "the build will keep the last published dashboard" : "no published copy stored yet"}`);
+    const saved = m && m.files ? Object.keys(m.files).filter(id => NAMES[id]) : [];
+    if (!live && saved.length)  // other files are saved, so the Location upload was deleted, not never made
+      return utils.build.failBuild(`${NAMES.location} isn't in the saved uploads (deleted on the Data refresh page?), so there's nothing to build from. Upload it on the Data refresh page and rebuild. The live dashboard is unchanged.`);
+    console.log(`refresh-data: ${saved.length ? `${NAMES.location} isn't uploaded` : "no uploaded data yet"}; ${live ? "the build will keep the last published dashboard" : "no published copy stored yet"}`);
     return;
   }
   const dir = join(process.cwd(), ".refresh-data");

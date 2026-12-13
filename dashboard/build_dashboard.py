@@ -404,7 +404,6 @@ def upload_rules():
         "class_index": {"row": 1, "min": 9, "ids": 0},
         "store_index": {"row": 1, "min": 8, "ids": 0},
         "mfp_index": {"row": 2, "min": 5, "sheet": "Sheet1"},
-        "mfp_bridge": {"row": 1, "cols": ["Class Group ID", "TPC", "Major category", "Category", "Merchandise mix"]},
     }
 
 
@@ -607,8 +606,7 @@ def build(args):
             for w in read_calendar(args.mfp_index):
                 if n_wk and w["wk"] == int(n_wk.group()) and w["season"].lower() == season:
                     asat = w["code"]; break
-        ov = pd.read_excel(args.mfp_bridge, engine="calamine") if args.mfp_bridge and pathlib.Path(args.mfp_bridge).exists() else None
-        cgs, mfp_meta, mfp_raw, bridge_table, _u = build_mfp(args.mfp, args.mfp_index, cgs, asat, ov)
+        cgs, mfp_meta, mfp_raw, bridge_table, _u = build_mfp(args.mfp, args.mfp_index, cgs, asat)
         mfp_gz = gzip.compress(mfp_raw, 9, mtime=0)
         if args.mfp_bridge_out:
             bridge_table.to_excel(args.mfp_bridge_out, index=False)
@@ -809,7 +807,6 @@ if __name__ == "__main__":
     ap.add_argument("--mfp", default="", nargs="+", help="MFP Upload workbook (Category report and WSSI)")
     ap.add_argument("--mfp-index", default="", help="MFP index workbook (calendar)")
     ap.add_argument("--mfp-asat", default="", help='as-at week code, e.g. "SH27 Wk18" (default: from --season/--week)')
-    ap.add_argument("--mfp-bridge", default="", help="optional override workbook for MFP class group bridging")
     ap.add_argument("--mfp-bridge-out", default="", help="write the class group bridge used to this .xlsx")
     ap.add_argument("--aged", default="", nargs="+", help="Aged Health workbook (class group level)")
     ap.add_argument("--aged-bridge-out", default="", help="write the aged health class group bridge to this .xlsx")

@@ -1154,7 +1154,7 @@ test("Data refresh offers the latest index files, including ones only in the liv
   const p = await browser.newPage({ acceptDownloads: true }); const errs = []; p.on("pageerror", e => errs.push(e.message));
   const html = readFileSync(`${OUT}/locked.html`, "utf8"), got = [];
   const F = { location: { name: "LOCATION INFO.xlsx", weekly: true }, class_index: { name: "Class Group Index.xlsx", weekly: false },
-    store_index: { name: "Store Index.xlsx", weekly: false }, mfp_bridge: { name: "MFP Bridge Overrides.xlsx", weekly: false, optional: true } };
+    store_index: { name: "Store Index.xlsx", weekly: false } };
   await p.route("https://dash.test/**", r => {
     const u = new URL(r.request().url());
     if (u.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });

@@ -16,7 +16,7 @@ DATA = ROOT / ".refresh-data"
 SITE = ROOT / "site"
 OUT_BLOBS = ROOT / ".netlify" / "blobs" / "deploy" / "refresh-out"
 INDEX_FILES = {"class_index": "Class Group Index.xlsx", "store_index": "Store Index.xlsx",
-               "mfp_index": "Index MFP.xlsx", "mfp_bridge": "MFP Bridge Overrides.xlsx"}
+               "mfp_index": "Index MFP.xlsx"}
 
 
 def keep_live():
@@ -82,8 +82,6 @@ def main():
         args += ["--mfp", *parts("MFP Upload.xlsx"), "--mfp-bridge-out", str(OUT_BLOBS / "mfp_bridge_out.xlsx")]
         if have("Index MFP.xlsx"):
             args += ["--mfp-index", f("Index MFP.xlsx")]
-        if have("MFP Bridge Overrides.xlsx"):
-            args += ["--mfp-bridge", f("MFP Bridge Overrides.xlsx")]
     if have("Aged Health.xlsx"):
         args += ["--aged", *parts("Aged Health.xlsx"), "--aged-bridge-out", str(OUT_BLOBS / "aged_bridge_out.xlsx")]
     if have("ASR OOS.xlsx"):

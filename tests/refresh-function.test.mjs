@@ -96,15 +96,15 @@ test("index files come from the live build unless a newer upload is waiting", as
   // the build keeps the index files it used; Store Index and Index MFP were never uploaded after it
   const out = getDeployStore("refresh-out"), built = new Date(Date.now() + 60000).toISOString();
   await out.set("idx_store_index", "store-index-from-build");
-  await out.set("idx_mfp_bridge", "bridge-from-build");
-  await out.setJSON("idx_meta", { built, files: { store_index: 22, mfp_bridge: 17 } });
+  await out.set("idx_mfp_index", "mfp-index-from-build");
+  await out.setJSON("idx_meta", { built, files: { store_index: 22, mfp_index: 20 } });
   const s = await (await call("status")).json();
   assert.equal(s.live.built, built);
   let r = await call("download?file=store_index");
   assert.equal(Buffer.from(await r.arrayBuffer()).toString(), "store-index-from-build");
   assert.match(r.headers.get("content-disposition"), /Store Index\.xlsx/);
-  // an optional index file that was only ever in the build still downloads
-  assert.equal(Buffer.from(await (await call("download?file=mfp_bridge")).arrayBuffer()).toString(), "bridge-from-build");
+  // Index MFP: the build's copy is newer than the upload, so it wins
+  assert.equal(Buffer.from(await (await call("download?file=mfp_index")).arrayBuffer()).toString(), "mfp-index-from-build");
   // not in the build's list: falls back to the last upload
   assert.equal(Buffer.from(await (await call("download?file=class_index")).arrayBuffer()).toString(), "class_index-content-11");
   // an upload newer than the live build wins

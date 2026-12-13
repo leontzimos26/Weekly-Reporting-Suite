@@ -8,7 +8,7 @@ import { join } from "node:path";
 const NAMES = {
   location: "LOCATION INFO.xlsx", style: "STYLE INFO.xlsx", mfp: "MFP Upload.xlsx", aged: "Aged Health.xlsx",
   asr: "ASR OOS.xlsx", oos_loc: "MYER OOS LOCATION.xlsx", promo: "Promo.xlsx", cs: "Customer Spend Report.xlsx", class_index: "Class Group Index.xlsx", store_index: "Store Index.xlsx",
-  mfp_index: "Index MFP.xlsx", mfp_bridge: "MFP Bridge Overrides.xlsx",
+  mfp_index: "Index MFP.xlsx",
 };
 
 // The page that's live now, read through the Netlify API (the public URL sits behind team login).

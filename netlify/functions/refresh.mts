@@ -30,7 +30,6 @@ const FILES: Record<string, { name: string; weekly: boolean; optional?: boolean 
   class_index: { name: "Class Group Index.xlsx", weekly: false, optional: true },
   store_index: { name: "Store Index.xlsx", weekly: false, optional: true },
   mfp_index: { name: "Index MFP.xlsx", weekly: false, optional: true },
-  mfp_bridge: { name: "MFP Bridge Overrides.xlsx", weekly: false, optional: true },
 };
 // files the build writes for checking (deploy-scoped store, so they always match the live deploy)
 const OUTPUTS: Record<string, string> = { mfp_bridge_out: "MFP class group bridge.xlsx", aged_bridge_out: "Aged health class group bridge.xlsx" };

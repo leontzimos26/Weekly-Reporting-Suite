@@ -116,8 +116,7 @@ Remit is read from an optional column headed "Remit" in the Class Group Index (a
 first nine columns). Class groups with a blank remit, or every class group when the file has no Remit column,
 show as "Unmapped". Remit is a filter, a "Rows by" view on Merchandise, Category report, Swing report and
 Aged health, a "Remit, then ..." view on Brand, Product type and Clearance cycle colour (rows subtotalled by remit), a Remit
-filter on the Executive summary, a column in Top 100 styles, and a column in the MFP and aged health bridge downloads. The MFP
-bridge overrides workbook can also carry a Remit column.
+filter on the Executive summary, a column in Top 100 styles, and a column in the MFP and aged health bridge downloads.
 
 ### Column order (Product type, Brand, Clearance cycle colour, Location, Merchandise)
 
@@ -171,7 +170,7 @@ Pass `--mfp "MFP Upload.xlsx" --mfp-index "Index MFP.xlsx"`. The as-at week come
 and the WSSI shading move with each refresh. TY is the working plan (actuals to the as-at week, forecast after),
 BD is budget and CP is the current plan (latest forecast). Class groups missing from the Class Group Index get an
 inferred hierarchy (TPC from the nearest class group ID, merch mix from the name prefix); `--mfp-bridge-out` writes
-the bridge used, and `--mfp-bridge` reads the same layout back as overrides.
+the bridge used (to map a class group, add it to the Class Group Index).
 
 **Forward look** (MFP and ASR). For each category, or other MFP view, the page projects stock at cost week by week
 over the next 4 or 6 weeks.

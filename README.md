@@ -51,7 +51,7 @@ Colour, and SKU description to Style Colour description, so Apparel and the SKU 
 In the style upload, "# Weeks Ranged" comes right after "Replenishment Ind"; the Newness tab reads it.
 
 **GM Departments.** The level above TPC: Cosmetics (B15), Apparel (B20, B25, B30, B40, B45), Hardgoods (B50, B55) and
-Marketplace & Services (B75, B77, B78), from the class group's TPC code. An optional "GM Department" column in the Class
+Marketplace & Services (B75, B76 Services, B77, B78), from the class group's TPC code. An optional "GM Department" column in the Class
 Group Index overrides it; TPCs not listed are "Unmapped". GM Department is a filter, a "Rows by" view on Merchandise,
 Category report, WSSI, Swing, Forward look and Aged health, a subtotal level above TPC once the data holds more than one
 department, and rows in the email's total table. Promotions keep every TPC above plus the B70 apparel concessions and

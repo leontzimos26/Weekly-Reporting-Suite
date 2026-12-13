@@ -621,9 +621,35 @@ function buildMasks() {
   for (let i = 0; i < NCVS.length; i++) nm[i] = masks.ncvOnly[i] && masks.colour[NCVS[i].colour] ? 1 : 0;
   masks.ncv = nm;
 }
+// Which values of one entity still have data under the other filters (merchandise, store and product together), so
+// picking Menswear leaves only Menswear categories, class groups, brands and product types in the other lists.
+// Reads the location rows, and on the style pages the style rows too. null when no other filter narrows it.
+function availableFor(f) {
+  const ROWENT = { cg: 1, loc: 1, brand: 1, pt: 1, ncv: 1, colour: 1 };
+  if (!F || !ROWENT[f.ent]) return null;
+  const other = FILTERS.some(g => g.ent !== f.ent && ROWENT[g.ent] && sel[g.key] && filterApplies(g)) || (scope && f.ent !== "cg");
+  if (!other) return null;
+  const M = {}; for (const e of ["cg", "loc", "brand", "pt", "ncv", "colour"]) M[e] = entityMask(e, f.key);
+  const out = new Uint8Array(ENT_SIZE[f.ent]);
+  for (let r = 0, n = F.n; r < n; r++) {
+    const c = F.cg[r], l = F.loc[r], b = F.brand[r], t = F.pt[r], v = F.ncv[r], co = NCVS[v].colour;
+    if (!(M.cg[c] && M.loc[l] && M.brand[b] && M.pt[t] && M.ncv[v] && M.colour[co])) continue;
+    out[f.ent === "cg" ? c : f.ent === "loc" ? l : f.ent === "brand" ? b : f.ent === "pt" ? t : f.ent === "ncv" ? v : co] = 1;
+  }
+  // the style pages read the style data, which can hold brands and product types the location rows don't
+  if (current && current.styles && S && S.cg && f.ent !== "loc" && f.ent !== "ncv")
+    for (let i = 0, n = S.cg.length; i < n; i++) {
+      const c = S.cg[i], b = S.brand[i], t = S.pt[i], co = S.colour[i];
+      if (!(M.cg[c] && M.brand[b] && M.pt[t] && M.colour[co])) continue;
+      out[f.ent === "cg" ? c : f.ent === "brand" ? b : f.ent === "pt" ? t : co] = 1;
+    }
+  return out;
+}
 function optionsFor(f) {
-  const m = entityMask(f.ent, f.key); const seen = new Map();
-  for (let i = 0; i < ENT_SIZE[f.ent]; i++) if (m[i]) { const v = f.get(i); seen.set(v, true); }
+  const m = entityMask(f.ent, f.key), av = availableFor(f); const seen = new Map();
+  for (let i = 0; i < ENT_SIZE[f.ent]; i++) if (m[i] && (!av || av[i])) { const v = f.get(i); seen.set(v, true); }
+  // keep anything already ticked in the list, so it can be unticked
+  if (sel[f.key]) for (const v of sel[f.key]) seen.set(v, true);
   const vals = [...seen.keys()];
   if (f.ent === "colour") return vals;
   if (f.ent === "rep") return S.reps.filter(v => seen.has(v)); // A to E, then replenishment without a quintile, then non-replen

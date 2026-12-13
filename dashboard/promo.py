@@ -1,7 +1,7 @@
 """Promotional activity sheet -> compact JSON for the Promotions page.
 
 Keeps the offers of every TPC with a GM Department (Cosmetics B15; Apparel B20, B25, B30, B40, B45; Hardgoods
-B50, B55; Marketplace & Services B75, B77, B78), the apparel concession businesses under B70 (mapped to their
+B50, B55; Marketplace & Services B75, B76, B77, B78), the apparel concession businesses under B70 (mapped to their
 apparel TPC) and cross-company offers. The page only shows TPCs that the Class Group Index holds.
 The latest season in the file is this year (TY); LY is the same half (Summer / Winter) of the financial year
 before. Every season of this financial year and last is kept, so the marketing calendar can show either half.

@@ -2742,7 +2742,7 @@ async function rfCheckFile(id, file) {
   if (rule.ids === 0) res.rows = last - hr;
   // headings
   if (rule.cols) {
-    const has = rule.prefix ? (h => { const k = h.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, rule.prefix); return head.some(x => String(x).toLowerCase().replace(/[^a-z0-9]/g, "").startsWith(k)); })
+    const has = rule.prefix ? (h => h.split("|").some(a => { const k = a.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, rule.prefix); return head.some(x => String(x).toLowerCase().replace(/[^a-z0-9]/g, "").startsWith(k)); }))
       : (h => h.split("|").some(a => head.includes(a)));
     const near = h => h.split("|").map(a => { const i = headN.indexOf(rfHdr(a)); return i >= 0 ? head[i] : null; }).find(Boolean);
     const miss = rule.cols.filter(h => !has(h));

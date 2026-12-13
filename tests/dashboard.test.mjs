@@ -243,7 +243,7 @@ test("Excel exports are real workbooks", async () => {
     const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xls")]);
     const buf = readFileSync(await d.path());
     assert.ok(isXlsx(buf), `${id} export is not an .xlsx`);
-    assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_[^_]+_Apparel\.xlsx$/, d.suggestedFilename());
+    assert.match(d.suggestedFilename(), /^Weekly Trade Wk18_[^_]+_MYER\.xlsx$/, d.suggestedFilename());
   }
 });
 

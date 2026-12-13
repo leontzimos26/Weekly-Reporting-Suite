@@ -984,6 +984,36 @@ test("style colour exports: the heading Style Colour replaces Style on the style
   await p.close();
 });
 
+test("BigQuery view layouts: GM Departments, and style pages say style colour, SKU or both by department", async () => {
+  const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.goto(`file://${process.cwd()}/${OUT}/plan.html`); await p.waitForSelector("#tabs a", { timeout: 60000 });
+  const only = async name => {
+    await p.click('.fbtn[data-f="gmd"]'); await p.waitForSelector("#popList li");
+    const i = await p.$$eval("#popList li", (ls, n) => ls.findIndex(l => l.textContent.includes(n)), name); assert.ok(i >= 0, name);
+    await p.hover(`#popList li:nth-child(${i + 1})`); await p.click(`#popList li:nth-child(${i + 1}) .only`);
+    await p.keyboard.press("Escape"); await p.waitForTimeout(400);
+  };
+  const tab = () => p.$eval('#tabs a[href="#top-styles"]', a => a.textContent);
+  // the merchandise page has a GM Department view, subtotalled above TPC on the class group view
+  await p.click('#tabs a[href="#merchandise"]'); await p.waitForTimeout(400);
+  assert.ok(await p.$('[data-view="gmd"]'), "GM Department view");
+  assert.equal(await tab(), "Top 100 style colours / SKUs");
+  await p.click('#tabs a[href="#top-styles"]'); await p.waitForTimeout(800);
+  assert.ok((await p.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()))).includes("Style colour / SKU"));
+  await only("Cosmetics");
+  assert.equal(await tab(), "Top 100 SKUs");
+  assert.ok((await p.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()))).includes("SKU"));
+  await only("Apparel");
+  assert.equal(await tab(), "Top 100 style colours");
+  // ASR descriptions come from the style data (the ASR view has none)
+  await p.click("#resetAll"); await p.waitForTimeout(300);
+  await p.click('#tabs a[href="#asr"]'); await p.waitForTimeout(400);
+  await p.click('[data-asrv="styles"]'); await p.waitForTimeout(600);
+  assert.match(await p.$eval("#main", m => m.innerText), /\d+-01/);
+  assert.deepEqual(errs, []);
+  await p.close();
+});
+
 test("national OOS file: regions and stores from the ASR style file, without LY", async () => {
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/national.html`); await p.waitForSelector("#tabs a", { timeout: 60000 });
@@ -1056,7 +1086,8 @@ test("Data refresh offers the latest index files, including ones only in the liv
 });
 
 test("Data refresh checks each dropped file and blocks the rebuild only on failures", async () => {
-  // broken copies of the fixtures: a heading with a stray space, and a style file whose headings moved to row 1
+  // broken copies of the fixtures: a heading with a stray space, and a style file whose headings moved to row 2
+  // (row 1 is the BigQuery view layout, row 3 the cube export)
   execFileSync("python3", ["-c", `
 import openpyxl, sys
 src, out = sys.argv[1], sys.argv[2]
@@ -1064,7 +1095,7 @@ wb = openpyxl.load_workbook(src + "/LOCATION INFO.xlsx"); ws = wb.active
 for c in ws[3]:
     if c.value == "Sales $": c.value = "Sales $ "
 wb.save(out + "/bad-location.xlsx")
-wb = openpyxl.load_workbook(src + "/STYLE INFO.xlsx"); ws = wb.active; ws.delete_rows(1, 2); wb.save(out + "/bad-style.xlsx")
+wb = openpyxl.load_workbook(src + "/STYLE INFO.xlsx"); ws = wb.active; ws.delete_rows(1, 1); wb.save(out + "/bad-style.xlsx")
 wb = openpyxl.load_workbook(src + "/Customer Spend Report.xlsx"); ws = wb.active; ws.delete_cols(7); ws.delete_rows(50, ws.max_row); wb.save(out + "/cs-no-brand.xlsx")
 `, `${OUT}/fixtures`, OUT]);
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
@@ -1100,7 +1131,7 @@ wb = openpyxl.load_workbook(src + "/Customer Spend Report.xlsx"); ws = wb.active
   // headings on the wrong row
   await p.setInputFiles('[data-rfin="location"]', `${OUT}/fixtures/LOCATION INFO.xlsx`);
   await p.setInputFiles('[data-rfin="style"]', `${OUT}/bad-style.xlsx`); await settle();
-  assert.match(await card("style"), /The headings are on row 1; the build reads them from row 3/);
+  assert.match(await card("style"), /The headings are on row 2; the build reads them from row [13]/);
   await p.setInputFiles('[data-rfin="style"]', `${OUT}/fixtures/STYLE INFO.xlsx`); await settle();
   assert.match(await card("style"), /All \d+ headings found/);
   assert.equal(await p.$eval("#rfGo", b => b.disabled), false);
@@ -1112,9 +1143,17 @@ wb = openpyxl.load_workbook(src + "/Customer Spend Report.xlsx"); ws = wb.active
   txt = await card("cs");
   assert.match(txt, /All 6 headings found/); assert.match(txt, /"Parent Brand" found\./);
   await p.setInputFiles('[data-rfin="cs"]', `${OUT}/cs-no-brand.xlsx`); await settle();
-  assert.match(await card("cs"), /No "Parent Brand" column \(expected right after Weekday\)/);
+  assert.match(await card("cs"), /No "Parent Brand" column: /);
   assert.equal(await p.$eval("#rfGo", b => b.disabled), false, "a missing Parent Brand doesn't block");
   await p.setInputFiles('[data-rfin="cs"]', `${OUT}/fixtures/Customer Spend Report.xlsx`); await settle();
+  // the BigQuery view layouts (headings on row 1, IDs only, style colour) pass too
+  await p.setInputFiles('[data-rfin="location"]', `${OUT}/plan/LOCATION INFO.xlsx`); await settle();
+  txt = await card("location"); assert.match(txt, /All 29 headings found/); assert.match(txt, /Every class group is in the Class Group Index|not in the Class Group Index/);
+  await p.setInputFiles('[data-rfin="style"]', `${OUT}/plan/STYLE INFO.xlsx`); await settle();
+  txt = await card("style"); assert.match(txt, /All \d+ headings found/); assert.match(txt, /"Style Colour" found/);
+  await p.setInputFiles('[data-rfin="cs"]', `${OUT}/plan/Customer Spend Report.xlsx`); await settle();
+  assert.match(await card("cs"), /All 6 headings found/);
+  assert.equal(await p.$eval("#rfGo", b => b.disabled), false);
   assert.deepEqual(errs, []);
   await p.close();
 });

@@ -1158,6 +1158,52 @@ wb = openpyxl.load_workbook(src + "/Customer Spend Report.xlsx"); ws = wb.active
   await p.close();
 });
 
+test("Data refresh takes a report in several files: checks every part, then uploads them all", async () => {
+  const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  const html = readFileSync(`${OUT}/locked.html`, "utf8"), S = `${OUT}/split`;
+  const F = { location: { name: "LOCATION INFO.xlsx", weekly: true }, style: { name: "STYLE INFO.xlsx", weekly: true }, class_index: { name: "Class Group Index.xlsx", weekly: false } };
+  let commit = null; const ups = new Set();
+  await p.route("https://dash.test/**", async r => {
+    const u = new URL(r.request().url());
+    if (u.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });
+    if (u.pathname === "/api/refresh/status") return r.fulfill({ json: { files: F, outputs: {}, season: "Summer", week: "Week 18",
+      current: { location: { name: "LOCATION INFO.xlsx", size: 10, uploaded: "2026-11-01T00:00:00Z", more: [{ name: "LOCATION INFO (2).xlsx", size: 5 }] } }, live: { built: "2026-12-01T00:00:00Z", files: {} } } });
+    if (u.pathname === "/api/refresh/upload") { ups.add(u.searchParams.get("file") + ":" + u.searchParams.get("v")); return r.fulfill({ json: { ok: true } }); }
+    if (u.pathname === "/api/refresh/commit") { commit = JSON.parse(r.request().postData()); return r.fulfill({ json: { ok: true, batch: "b1", built: false } }); }
+    return r.fulfill({ status: 404, body: "" });
+  });
+  await p.goto("https://dash.test/");
+  await p.fill("#gpw", PASSWORD); await p.click("#gate button");
+  await p.waitForSelector('#tabs a[href="#refresh"]', { timeout: 60000 });
+  await p.click('#tabs a[href="#refresh"]'); await p.waitForSelector('[data-rfin="location"]', { state: "attached" });
+  const card = id => p.$eval(`[data-rfdrop="${id}"]`, e => e.closest(".rf-card").innerText);
+  const settle = () => p.waitForFunction(() => !document.querySelector(".rf-chk .pend"), null, { timeout: 30000 });
+  assert.match(await card("location"), /\+ 1 more file/, "the current upload's parts");
+  assert.equal(await p.$eval('[data-rfin="location"]', i => i.multiple), true);
+  assert.equal(await p.$eval('[data-rfin="class_index"]', i => i.multiple), false, "index files are one file");
+  // two parts of one report: same layout, joined
+  await p.setInputFiles('[data-rfin="location"]', [`${S}/LOCATION INFO (2).xlsx`, `${S}/LOCATION INFO (1).xlsx`]); await settle();
+  let txt = await card("location");
+  assert.match(txt, /2 files/); assert.match(txt, /2 files with the same layout; the build joins them/);
+  assert.ok(txt.indexOf("LOCATION INFO (1).xlsx") < txt.indexOf("LOCATION INFO (2).xlsx"), "parts in name order");
+  assert.match(txt, /Every class group is in the Class Group Index|not in the Class Group Index/);
+  // a part in another layout blocks the rebuild
+  await p.setInputFiles('[data-rfin="location"]', [`${S}/LOCATION INFO (1).xlsx`, `${OUT}/plan/LOCATION INFO.xlsx`]); await settle();
+  assert.match(await card("location"), /has a different layout from LOCATION INFO \(1\)\.xlsx/);
+  assert.equal(await p.$eval("#rfGo", b => b.disabled), true);
+  // back to the matching parts: both upload, and the commit lists them in order
+  await p.setInputFiles('[data-rfin="location"]', [`${S}/LOCATION INFO (1).xlsx`, `${S}/LOCATION INFO (2).xlsx`]); await settle();
+  assert.match(await p.$eval("#rfGo", b => b.textContent), /Upload 2 files and rebuild/);
+  await p.click("#rfGo");
+  await p.waitForFunction(() => /Files saved/.test(document.querySelector('[data-rfmsg="all"]').textContent), null, { timeout: 30000 });
+  assert.ok(Array.isArray(commit.files.location) && commit.files.location.length === 2, JSON.stringify(commit.files));
+  assert.deepEqual(commit.files.location.map(f => f.name), ["LOCATION INFO (1).xlsx", "LOCATION INFO (2).xlsx"]);
+  assert.ok(commit.files.location[0].rows > 0);
+  assert.equal(new Set([...ups].filter(x => x.startsWith("location:"))).size, 2, "each part uploaded under its own version");
+  assert.deepEqual(errs, []);
+  await p.close();
+});
+
 test("a wide table's left-right scrollbar stays at the bottom of the window", async () => {
   const p = await browser.newPage({ viewport: { width: 700, height: 500 } }); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/plain.html`);

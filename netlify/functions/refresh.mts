@@ -41,7 +41,9 @@ function authorised(req: Request): boolean {
   return timingSafeEqual(Buffer.from(got, "hex"), sha("weekly-dashboard-refresh:" + pw));
 }
 
-type Entry = { v: string; parts: number; size: number; name: string; uploaded: string; rows?: number };
+// more: the other files of a weekly report uploaded in several parts (in order; the build joins them)
+type Part = { v: string; parts: number; size: number; name: string };
+type Entry = Part & { uploaded: string; rows?: number; more?: Part[] };
 type Manifest = { files: Record<string, Entry>; season?: string; week?: string; batch?: string; committed?: string };
 async function manifest(): Promise<Manifest> {
   return ((await store().get("manifest.json", { type: "json" })) as Manifest | null) || { files: {} };
@@ -86,17 +88,28 @@ export default async (req: Request, context: Context) => {
   }
 
   if (action === "commit" && req.method === "POST") {
-    const b = await req.json().catch(() => null) as { season?: string; week?: string; files?: Record<string, { v: string; parts: number; size: number; name: string; rows?: number }> } | null;
+    type Up = { v: string; parts: number; size: number; name: string; rows?: number };
+    const b = await req.json().catch(() => null) as { season?: string; week?: string; files?: Record<string, Up | Up[]> } | null;
     if (!b || typeof b.season !== "string" || typeof b.week !== "string" || !/^Week \d{1,2}$/.test(b.week) || !/^[A-Za-z]+( \d{2})?$/.test(b.season)) return json({ error: "Pick a season and week" }, 400);
     const m = await manifest(), old: string[] = [], now = new Date().toISOString();
-    for (const [id, f] of Object.entries(b.files || {})) {
-      if (!FILES[id] || !/^[a-z0-9]{8,40}$/.test(f.v) || !Number.isInteger(f.parts) || f.parts < 1) return json({ error: "Bad file " + id }, 400);
-      const key = `${f.v}-${id}`;
-      const { blobs } = await store().list({ prefix: `v/${key}/` });
-      if (blobs.length !== f.parts) return json({ error: `${FILES[id].name} didn't finish uploading (${blobs.length} of ${f.parts} parts)` }, 409);
-      if (m.files[id] && m.files[id].v !== key) old.push(m.files[id].v);
-      m.files[id] = { v: key, parts: f.parts, size: Number(f.size) || 0, name: String(f.name || FILES[id].name).slice(0, 200), uploaded: now,
-        ...(Number.isInteger(f.rows) && (f.rows as number) > 0 ? { rows: f.rows } : {}) };
+    for (const [id, given] of Object.entries(b.files || {})) {
+      // one file, or a weekly report in several files (up to 20 parts, in order)
+      const ups = Array.isArray(given) ? given : [given];
+      if (!FILES[id] || !ups.length || ups.length > 20 || (ups.length > 1 && !FILES[id].weekly)) return json({ error: "Bad file " + id }, 400);
+      const done: Part[] = [];
+      for (const f of ups) {
+        if (!f || !/^[a-z0-9]{8,40}$/.test(f.v) || !Number.isInteger(f.parts) || f.parts < 1) return json({ error: "Bad file " + id }, 400);
+        const key = `${f.v}-${id}`;
+        const { blobs } = await store().list({ prefix: `v/${key}/` });
+        if (blobs.length !== f.parts) return json({ error: `${f.name || FILES[id].name} didn't finish uploading (${blobs.length} of ${f.parts} parts)` }, 409);
+        done.push({ v: key, parts: f.parts, size: Number(f.size) || 0, name: String(f.name || FILES[id].name).slice(0, 200) });
+      }
+      const was = m.files[id];
+      if (was) for (const x of [was, ...(was.more || [])]) if (!done.some(d => d.v === x.v)) old.push(x.v);
+      const rows = ups[0].rows;
+      m.files[id] = { ...done[0], size: done.reduce((a, d) => a + d.size, 0), uploaded: now,
+        ...(done.length > 1 ? { more: done.slice(1) } : {}),
+        ...(Number.isInteger(rows) && (rows as number) > 0 ? { rows } : {}) };
     }
     const missing = Object.entries(FILES).filter(([id, f]) => !f.optional && !m.files[id]).map(([, f]) => f.name);
     if (missing.length) return json({ error: "Still needed: " + missing.join(", ") }, 409);

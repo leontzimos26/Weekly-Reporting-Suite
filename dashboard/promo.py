@@ -11,6 +11,11 @@ import re
 import numpy as np
 import pandas as pd
 
+try:
+    from books import read_excel
+except ImportError:  # imported as dashboard.<module> (tests)
+    from dashboard.books import read_excel
+
 from build_dashboard import GM_DEPARTMENTS
 
 TPCS = set(GM_DEPARTMENTS)  # every TPC with a GM Department
@@ -58,7 +63,7 @@ def season_info(code, start_day):
 
 
 def read_promo(path):
-    d = pd.read_excel(path, engine="calamine")
+    d = read_excel(path)
     d.columns = [str(c).strip() for c in d.columns]
     d["code"] = [_tpc(t, b) for t, b in zip(d["tpc_name"], d["business_name"])]
     d = d[d["code"].notna()].copy()

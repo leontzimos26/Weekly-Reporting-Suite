@@ -28,6 +28,11 @@ import pathlib
 import numpy as np
 import pandas as pd
 
+try:
+    from books import read_excel, paths_of
+except ImportError:  # imported as dashboard.build_dashboard (tests)
+    from dashboard.books import read_excel, paths_of
+
 HERE = pathlib.Path(__file__).resolve().parent
 NO_COLOUR = "No NCV"
 
@@ -87,7 +92,7 @@ def header_row(path, must, scan=6, default=0):
     """The 0-based row holding the headings: the first of the top rows with every heading in must (compared on
     letters and digits). The BigQuery views put the headings on row 1; the older cube exports have title rows
     above them (row 3 for the location and style extracts, row 2 for MFP and aged health)."""
-    top = pd.read_excel(path, header=None, nrows=scan, engine="calamine")
+    top = read_excel(path, header=None, nrows=scan)
     norm = lambda v: re.sub(r"[^a-z0-9]", "", str(v).lower()) if not pd.isna(v) else ""
     want = [norm(m) for m in must]
     for i in range(len(top)):
@@ -99,7 +104,7 @@ def header_row(path, must, scan=6, default=0):
 
 def read_extract(path, must=("Location ID", "Class Group ID")):
     """Location extract: headings on row 1 (BigQuery view) or row 3 (cube export with a title row)."""
-    return pd.read_excel(path, header=header_row(path, must, default=2), engine="calamine")
+    return read_excel(path, header=header_row(path, must, default=2))
 
 
 def style_key_label(heading):
@@ -136,7 +141,7 @@ def read_style_extract(path):
     hr = header_row(path, ["Product Type"], default=-1)
     if hr < 0:
         hr = header_row(path, ["Product Type ID"], default=2)
-    sty = pd.read_excel(path, header=hr, engine="calamine")
+    sty = read_excel(path, header=hr)
     cols = [str(c).strip() for c in sty.columns]
     sty.columns = cols
     unnamed = lambda c: str(c).startswith("Unnamed")
@@ -723,8 +728,9 @@ def build(args):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--location", required=True)
-    ap.add_argument("--style", required=True)
+    # weekly reports take one file, or several when a big export is split (same layout; joined in order)
+    ap.add_argument("--location", required=True, nargs="+")
+    ap.add_argument("--style", required=True, nargs="+")
     ap.add_argument("--class-index", required=True)
     ap.add_argument("--store-index", required=True)
     ap.add_argument("--out", default="weekly_dashboard.html")
@@ -735,16 +741,16 @@ if __name__ == "__main__":
     ap.add_argument("--password", default="", help="encrypt the data behind a password (or set DASHBOARD_PASSWORD); never commit it")
     ap.add_argument("--image-cache", default="", help="JSON cache of Top 10 image look-ups (SerpApi)")
     ap.add_argument("--image-limit", type=int, default=30, help="max new SerpApi look-ups per build")
-    ap.add_argument("--mfp", default="", help="MFP Upload workbook (Category report and WSSI)")
+    ap.add_argument("--mfp", default="", nargs="+", help="MFP Upload workbook (Category report and WSSI)")
     ap.add_argument("--mfp-index", default="", help="MFP index workbook (calendar)")
     ap.add_argument("--mfp-asat", default="", help='as-at week code, e.g. "SH27 Wk18" (default: from --season/--week)')
     ap.add_argument("--mfp-bridge", default="", help="optional override workbook for MFP class group bridging")
     ap.add_argument("--mfp-bridge-out", default="", help="write the class group bridge used to this .xlsx")
-    ap.add_argument("--aged", default="", help="Aged Health workbook (class group level)")
+    ap.add_argument("--aged", default="", nargs="+", help="Aged Health workbook (class group level)")
     ap.add_argument("--aged-bridge-out", default="", help="write the aged health class group bridge to this .xlsx")
-    ap.add_argument("--oos-loc", default="", help="MYER OOS LOCATION: OOS by location, class group, supplier, brand and quintile, TY and LY")
-    ap.add_argument("--promo", default="", help="Promotional activity sheet (offers by season and week)")
-    ap.add_argument("--cs", default="", help="Customer Spend Report (day x class group: customer spend, B&M, online)")
-    ap.add_argument("--asr", default="", help="ASR / OOS workbook (style x location x quintile)")
+    ap.add_argument("--oos-loc", default="", nargs="+", help="MYER OOS LOCATION: OOS by location, class group, supplier, brand and quintile, TY and LY")
+    ap.add_argument("--promo", default="", nargs="+", help="Promotional activity sheet (offers by season and week)")
+    ap.add_argument("--cs", default="", nargs="+", help="Customer Spend Report (day x class group: customer spend, B&M, online)")
+    ap.add_argument("--asr", default="", nargs="+", help="ASR / OOS workbook (style x location x quintile)")
     ap.add_argument("--artifact", action="store_true", help="omit the doctype wrapper (for claude.ai Artifact publishing)")
     build(ap.parse_args())

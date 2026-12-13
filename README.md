@@ -185,6 +185,13 @@ The live site rebuilds itself from the dashboard's **Data refresh** page (passwo
   Day, Class Group, Week, Customer Spend $, Customer Spend $ POS (B&M) and Customer Spend $ ORDERS (online) headings on
   row 1, with the class group name in the unheaded column after Class Group; the older B&M / Online Spend headings still
   work; warned when the optional Parent Brand column, after Weekday, is missing).
+- **A report in several files.** A weekly report too big for one export can be dropped as several files at once (up
+  to 20; the index files stay one file). Each part is checked, the parts must share one layout (the same headings on
+  the same row), and they upload as one report. The refresh function keeps the parts in order (`more` on the
+  manifest entry), the plugin writes them as `<name>.xlsx`, `<name> (2).xlsx`, ..., and the build joins them
+  (`dashboard/books.py`): later parts' title and heading rows are skipped and rows repeated across parts (an overlap
+  where the export was split) are dropped. On the command line, give a report's files one after another
+  (`--location "LOCATION INFO (1).xlsx" "LOCATION INFO (2).xlsx"`).
 - **Upload checks.** Each dropped file is read in the browser before anything uploads, using the rules the build
   publishes (`upload_rules()` in `build_dashboard.py`). The page streams the zip and reads only what it needs.
   - **Fail, which blocks the rebuild:**

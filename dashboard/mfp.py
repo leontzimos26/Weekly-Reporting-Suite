@@ -10,6 +10,11 @@ import re
 import numpy as np
 import pandas as pd
 
+try:
+    from books import read_excel
+except ImportError:  # imported as dashboard.<module> (tests)
+    from dashboard.books import read_excel
+
 # measure key -> (source column, kind); kind "flow" sums over weeks, "stock" is closing
 MEASURES = []
 for m, label, kind in [("s", "Sls inc Conc R", "flow"), ("gp", "2nd GP inc Conc $", "flow"),
@@ -45,10 +50,10 @@ def read_upload(path):
     """MFP upload, two layouts: the BigQuery view (headings on row 1: Week, Class Group ID, Regular or clearance, then
     the measures; one value per cell) and the cube export (a title row, headings on row 2, week and class group
     ("1234 NAME") filled down only on their first row)."""
-    top = pd.read_excel(path, header=None, nrows=2, engine="calamine")
+    top = read_excel(path, header=None, nrows=2)
     first = [_norm(v) for v in top.iloc[0]]
     if "week" in first and any(h.startswith("classgroup") for h in first):
-        u = pd.read_excel(path, engine="calamine")
+        u = read_excel(path)
         u.columns = [str(c).strip() for c in u.columns]
         n = [_norm(c) for c in u.columns]
         pick = lambda *ks: u.columns[next(i for i, h in enumerate(n) if h in ks)]
@@ -57,7 +62,7 @@ def read_upload(path):
         hdr = None
     else:
         hdr = top.iloc[1].tolist()
-        u = pd.read_excel(path, header=None, skiprows=2, engine="calamine")
+        u = read_excel(path, header=None, skiprows=2)
         u.columns = ["wk", "cg", "rc"] + [str(c).strip() for c in hdr[3:]]
     u[["wk", "cg"]] = u[["wk", "cg"]].ffill()
     u["wk"] = u["wk"].astype(str).str.strip()
@@ -76,7 +81,10 @@ def unmapped(src):
 
 
 def _gmd(tpc, explicit=None):
-    from build_dashboard import gm_department
+    try:
+        from build_dashboard import gm_department
+    except ImportError:  # imported as dashboard.mfp (tests)
+        from dashboard.build_dashboard import gm_department
     return gm_department(tpc, explicit)
 
 
@@ -146,10 +154,10 @@ def _aged_frame(path):
     """The aged health file as the cube export's 17 positional columns (0 class group, 1 name, 2 aged LY, 3 aged TY,
     6 / 7 aged mix LY / TY, 9 / 10 / 12 full price TY / var $ / mix, 13 / 14 / 16 clearance TY / var $ / mix).
     The BigQuery view has the eleven kept columns by name on row 1; the cube export has two heading rows."""
-    top = pd.read_excel(path, header=None, nrows=1, engine="calamine")
+    top = read_excel(path, header=None, nrows=1)
     first = [_norm(v) for v in top.iloc[0]]
     if _norm("Aged Stock Over 6Mths TY $") in first:
-        v = pd.read_excel(path, engine="calamine")
+        v = read_excel(path)
         n = {_norm(c): c for c in v.columns}
         a = pd.DataFrame({i: 0.0 for i in range(17)}, index=v.index)
         a[1] = ""
@@ -159,7 +167,7 @@ def _aged_frame(path):
                 raise SystemExit(f"Aged Health: no '{h}' column")
             a[i] = v[n[k]]
         return a
-    return pd.read_excel(path, header=None, skiprows=2, engine="calamine")
+    return read_excel(path, header=None, skiprows=2)
 
 
 def read_aged(path, cgs):
@@ -204,7 +212,7 @@ ASR_COLS = [("sohr", "SOH $"), ("sohu", "SOH Un"), ("sit", "SIT Un"), ("soa", "S
 def read_asr(path, cgs):
     """ASR / OOS extract (style x location x quintile). Aggregated to style x quintile and
     location x class group x quintile so the page stays small."""
-    raw = pd.read_excel(path, header=None, engine="calamine")
+    raw = read_excel(path, header=None)
     head = ["" if pd.isna(h) else str(h).strip() for h in raw.iloc[0]]
     df = raw.iloc[1:].copy()
     norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
@@ -290,7 +298,7 @@ OL_DIMS = ["Location ID", "Location DESC", "Class Group ID", "Supplier DESC", "B
 
 def read_oos_location(path, cgs):
     """Returns (cgs, ol): rows with any figure, as columns; dims are indexes into the lists in ol."""
-    raw = pd.read_excel(path, header=None, engine="calamine")
+    raw = read_excel(path, header=None)
     norm = lambda s: re.sub(r"[^a-z0-9]", "", str(s).lower()) if not pd.isna(s) else ""
     head = [norm(h) for h in raw.iloc[0]]
     body = 1

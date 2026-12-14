@@ -3570,17 +3570,21 @@ const STYLE_COLS = [
   { grp: "Stock on hand", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
   { grp: "Stock on hand", id: "sohu_ly", label: "SOH units LY", f: r => S.sohu_ly ? r.a.sohu_ly : null, t: "int", ly: 1 },
   { grp: "Stock on hand", id: "sohu_vp", label: "SOH units Var %", f: r => S.sohu_ly ? varp(r.a.sohu, r.a.sohu_ly) : null, t: "pct" },
-  // inbound units from the style data (when the export has them): in transit + on order
-  { grp: "Inbound units", id: "sit", label: "In transit", f: r => S.sit ? r.a.sit : null, t: "int" },
-  { grp: "Inbound units", id: "soo", label: "On order", f: r => S.soo ? r.a.soo : null, t: "int" },
-  { grp: "Inbound units", id: "inb", label: "Total", f: r => S.sit || S.soo ? (r.a.sit || 0) + (r.a.soo || 0) : null, t: "int" },
-  { grp: "Inbound units", id: "inbp", label: "% of SOH", f: r => S.sit || S.soo ? div((r.a.sit || 0) + (r.a.soo || 0), r.a.sohu) : null, t: "pct" },
+  // inbound units: in transit + on order, from the style data when the export has them, else from the OOS style file
+  // (the ASR extract); blank for a style with neither
+  { grp: "Inbound units", id: "sit", label: "In transit", f: r => inbOn() ? r.a.sit ?? null : null, t: "int" },
+  { grp: "Inbound units", id: "soo", label: "On order", f: r => inbOn() ? r.a.soo ?? null : null, t: "int" },
+  { grp: "Inbound units", id: "inb", label: "Total", f: r => inbOn() && (r.a.sit != null || r.a.soo != null) ? (r.a.sit || 0) + (r.a.soo || 0) : null, t: "int" },
+  { grp: "Inbound units", id: "inbp", label: "% of SOH", f: r => inbOn() && (r.a.sit != null || r.a.soo != null) ? div((r.a.sit || 0) + (r.a.soo || 0), r.a.sohu) : null, t: "pct" },
   { grp: "Aged stock > 6 mths", id: "aged", label: "SOH cost", f: r => S.aged ? r.a.aged : null, t: "$" },
   { grp: "Aged stock > 6 mths", id: "agedp", label: "% of SOH cost", f: r => S.aged ? div(r.a.aged, r.a.wac) : null, t: "pct" },
   // out of stock rate from the ASR extract: SKU-locations at zero ÷ ranged SKU-locations (all quintiles); blank when the style isn't on ASR
   { grp: "Replenishment (ASR)", id: "oosp", label: "OOS %", f: r => r.a.skuloc ? r.a.oos / r.a.skuloc : null, t: "pct", c: -1 },
   // current average prices of the stock on hand: cost (SOH cost / SOH units) and retail inc GST (SOH $ / SOH units x 1.1)
 ];
+// where the style listing's inbound comes from: "style" (SIT Un / SOO Un in the style export), "asr" (OOS style file) or null
+const inbSrc = () => S.sit || S.soo ? "style" : ASR ? "asr" : null;
+const inbOn = () => inbSrc() !== null;
 const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","sohu_ly","aged","osu","su_ly","suhly","osd","oshd","sit","soo"];
 const STYLE_WS = { wsu: "su", wsuh: "suh", wsohu: "sohu" }; // wholesale-only copies for sell-through
 const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","aged","osd","oshd"]);
@@ -3591,8 +3595,8 @@ function asrOosBy() {
   asrOosMap = new Map(); if (!ASR) return asrOosMap;
   const st = ASR.styles, sq = ASR.sq;
   for (let k = 0; k < sq.s.length; k++) {
-    const c = String(st.code[sq.s[k]]); let o = asrOosMap.get(c); if (!o) asrOosMap.set(c, o = { skuloc: 0, oos: 0 });
-    o.skuloc += sq.skuloc[k]; o.oos += sq.oos[k];
+    const c = String(st.code[sq.s[k]]); let o = asrOosMap.get(c); if (!o) asrOosMap.set(c, o = { skuloc: 0, oos: 0, sit: 0, soo: 0 });
+    o.skuloc += sq.skuloc[k]; o.oos += sq.oos[k]; o.sit += sq.sit ? sq.sit[k] : 0; o.soo += sq.soo ? sq.soo[k] : 0;
   }
   return asrOosMap;
 }
@@ -3645,6 +3649,7 @@ function topStyles(st) {
   const top = idx.slice(0, st.topN).map((x, k) => {
     const i = T.first[x], a = {}; for (const key of keys) a[key] = T.acc[key][x];
     const o = oo.get(String(S.style[i])); a.skuloc = o ? o.skuloc : 0; a.oos = o ? o.oos : 0;
+    if (inbSrc() === "asr") { a.sit = o ? o.sit : null; a.soo = o ? o.soo : null; }
     const r = { style: S.style[i], desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], scol: S.scol ? S.scol[i] : 0, sup: S.supplier ? S.supplier[i] : 0, a, rank: k + 1 };
     if (T.rp && T.rp[x] >= 0) r.rp = T.rp[x];
     if (T.ri && T.ri[x] >= 0) r.ri = T.ri[x];

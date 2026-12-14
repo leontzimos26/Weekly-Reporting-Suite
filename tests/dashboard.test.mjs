@@ -833,6 +833,40 @@ test("Marketing calendar: campaign bars by TPC, drill to businesses, offer detai
   assert.deepEqual(errors, []);
 });
 
+test("Marketing calendar week view: days across, events down, opens on the coming week, any week, TY vs LY", async () => {
+  await tab(page, "marketing-calendar"); await page.waitForTimeout(500);
+  await tap(page, '[data-mktab="week"]'); await page.waitForTimeout(400);
+  // the build reports Summer Week 18, so the coming week is Wk 19; TY vs LY by default
+  assert.match(await page.$eval("#main h2", h => h.textContent), /Wk 19 .+ vs /);
+  assert.equal(await page.$eval("#mkWkSel", s => s.value), "19");
+  const days = await page.$$eval(".mkwh:not(.mkwc0)", d => d.map(x => x.textContent));
+  assert.equal(days.length, 7); assert.match(days[0], /^Sun /); assert.match(days[6], /^Sat .*LY /);
+  assert.ok(await page.$$eval(".mkwl.ly", l => l.length) > 0, "LY rows");
+  // pick another week: bars in the same colours, hover lists every offer, click opens the table
+  await page.selectOption("#mkWkSel", "10"); await page.waitForTimeout(300);
+  assert.match(await page.$eval("#main h2", h => h.textContent), /Wk 10 /);
+  const bars = await page.$$(".mkwb[data-mk]"); assert.ok(bars.length > 0);
+  assert.ok(await page.$$eval(".mkwb.ly[data-mk]", b => b.length) > 0 && await page.$$eval(".mkwb[data-mk]:not(.ly)", b => b.length) > 0);
+  await bars[0].hover(); await page.waitForTimeout(150);
+  assert.equal(await page.$$eval(".mktip li", l => l.length), +(await bars[0].textContent()).match(/(\d+) offers?/)[1]);
+  await page.mouse.move(0, 0);
+  await bars[0].click(); await page.waitForSelector(".modal table.mkoff"); await page.click("#mkClose");
+  await tap(page, "#mkWkNext"); await page.waitForTimeout(200);
+  assert.equal(await page.$eval("#mkWkSel", s => s.value), "11");
+  await tap(page, "#mkWkNow"); await page.waitForTimeout(200);
+  assert.equal(await page.$eval("#mkWkSel", s => s.value), "19");
+  // Total company: one group
+  await tap(page, '[data-mkv="total"]'); await page.waitForTimeout(300);
+  assert.deepEqual(await page.$$eval(".mkwg", g => g.map(x => x.textContent.trim())), ["Total company"]);
+  await tap(page, '[data-mkv="tpc"]');
+  const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
+  assert.ok(isXlsx(readFileSync(await d.path())));
+  assert.doesNotMatch(await mainText(), /NaN|undefined/);
+  await tap(page, '[data-mktab="season"]'); await tap(page, '[data-mks="1"]'); await page.waitForTimeout(300);
+  assert.equal(await page.$$eval(".mkd", d => d.length), 26 * 7);
+  assert.deepEqual(errors, []);
+});
+
 test("Marketing calendar Total company: every TPC in one column, same offers, TPC filter applies", async () => {
   await tab(page, "marketing-calendar"); await page.waitForTimeout(500);
   const offers = () => page.$$eval(".mkbar[data-mk] .mkn", b => b.reduce((t, x) => t + parseInt(x.textContent), 0));

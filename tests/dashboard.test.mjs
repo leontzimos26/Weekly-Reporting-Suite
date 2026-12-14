@@ -694,7 +694,9 @@ test("Consumer Spend Merchandise view: TPC > mix > category > class group > bran
   const n = s => +s.replace(/[$,]/g, "");
   const seasonTotal = n(await page.$eval("#main tbody tr.total td:nth-child(3)", t => t.textContent));
   await page.click('[data-csv="merch"]'); await page.waitForTimeout(400);
-  assert.deepEqual(await page.$$eval("[data-cslv]", b => b.map(x => x.textContent)), ["TPC", "Merchandise mix", "Category", "Class group", "Brand"]);
+  assert.deepEqual(await page.$$eval("[data-cslv]", b => b.map(x => x.textContent)), ["GM Department", "Remit", "TPC", "Merchandise mix", "Category", "Class group", "Brand"]);
+  // GM Department and Remit are on by default; this test starts at TPC (the next one covers them)
+  for (const k of ["gmd", "remit"]) await page.click(`[data-cslv="${k}"]`); await page.waitForTimeout(300);
   const rows = () => page.$$eval("#main tbody tr", trs => trs.map(tr => ({ cls: tr.className, td: [...tr.cells].map(x => x.textContent.trim()) })));
   let r = await rows();
   assert.match(r[0].td[0], /^Season to date/);
@@ -732,6 +734,46 @@ test("Consumer Spend Merchandise view: TPC > mix > category > class group > bran
   assert.ok(isXlsx(readFileSync(await d.path())));
   await page.selectOption("#csCamp", "-1");
   for (const k of ["mix", "cat", "cg"]) await page.click(`[data-cslv="${k}"]`);
+  await page.click('[data-csv="week"]'); await page.waitForTimeout(300);
+  assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
+  assert.deepEqual(errors, []);
+});
+
+test("Consumer Spend Merchandise view: GM Department and Remit above TPC, no repeat where they match; day picker", async () => {
+  await tab(page, "consumer-spend"); await page.click('[data-csv="merch"]'); await page.waitForTimeout(300);
+  const n = s => +s.replace(/[$,]/g, "");
+  const rows = () => page.$$eval("#main tbody tr", trs => trs.map(tr => ({ cls: tr.className, pad: parseInt(tr.cells[0].style.paddingLeft) || 0, td: [...tr.cells].map(x => x.textContent.trim()) })));
+  // GM Department > Remit > TPC only
+  for (const k of ["gmd", "remit", "mix", "cat", "cg", "brand"]) await page.click(`[data-cslv="${k}"]`); await page.waitForTimeout(300);
+  assert.deepEqual(await page.$$eval("[data-cslv][aria-pressed=true]", b => b.map(x => x.dataset.cslv)), ["gmd", "remit", "tpc"]);
+  let r = await rows(); const total = n(r[0].td[1]);
+  const gmds = r.filter(x => x.cls === "sub d0");
+  assert.ok(gmds.some(x => /^Apparel/.test(x.td[0])), gmds.map(x => x.td[0]).join("|"));
+  assert.ok(Math.abs(gmds.reduce((a, x) => a + n(x.td[1]), 0) - total) <= 10, "GM Departments add up to the total");
+  // remits under Apparel: Remit A/B/C as subtotals; the "Apparel" remit isn't a line of its own, its TPCs sit at remit depth
+  const ap = r.findIndex(x => /^Apparel/.test(x.td[0])), end = r.findIndex((x, i) => i > ap && x.cls === "sub d0");
+  const under = r.slice(ap + 1, end < 0 ? undefined : end);
+  assert.ok(under.some(x => x.cls === "sub d1" && /^Remit A/.test(x.td[0])));
+  assert.ok(!under.some(x => x.cls === "sub d1" && /^Apparel/.test(x.td[0])), "no Apparel remit line under Apparel");
+  const d1pad = under.find(x => x.cls === "sub d1").pad;
+  assert.ok(under.some(x => x.cls === "" && x.pad === d1pad), "the matching remit's TPCs sit straight under the GM Department");
+  assert.ok(Math.abs(under.filter(x => x.pad === d1pad).reduce((a, x) => a + n(x.td[1]), 0) - n(r[ap].td[1])) <= 10, "nothing lost or counted twice");
+  // a day of a week: picker shows once a week is picked, its total sits inside the week's
+  assert.equal(await page.$("#csDay"), null);
+  await page.selectOption("#csWk", "17"); await page.waitForTimeout(300);
+  const wk = n((await rows())[0].td[1]);
+  const days = await page.$$eval("#csDay option", o => o.map(x => [x.value, x.textContent]));
+  assert.equal(days.length, 8, days.join("|")); assert.match(days[1][1], /^Sun .*\(LY Sun /);
+  let sum = 0;
+  for (const [v] of days.slice(1)) { await page.selectOption("#csDay", v); await page.waitForTimeout(150); sum += n((await rows())[0].td[1]); }
+  assert.ok(Math.abs(sum - wk) <= 10, `days ${sum} vs week ${wk}`);
+  assert.match((await rows())[0].td[0], /^Sat .* vs Sat /);
+  assert.match(await page.$eval("#main h2", h => h.textContent), /Wk 17 · Sat /);
+  const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
+  assert.ok(isXlsx(readFileSync(await d.path())));
+  await page.selectOption("#csWk", "0"); await page.waitForTimeout(300);
+  assert.equal(await page.$("#csDay"), null);
+  for (const k of ["mix", "cat", "cg", "brand"]) await page.click(`[data-cslv="${k}"]`);
   await page.click('[data-csv="week"]'); await page.waitForTimeout(300);
   assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
   assert.deepEqual(errors, []);

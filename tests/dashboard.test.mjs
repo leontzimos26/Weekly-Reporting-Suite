@@ -74,6 +74,32 @@ test("table views and toggles", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("Brand and Product type: online mix TY, LY and Var, on the rows underneath and the totals", async () => {
+  const pct = x => x && /%/.test(x) ? parseFloat(x.replace(/[^\d.-]/g, "")) : null;
+  for (const [id, under] of [["brand", "pt"], ["product-type", "brand"]]) {
+    await tab(page, id); await page.waitForTimeout(300);
+    await tap(page, '[data-ly="0"]'); await page.waitForTimeout(200); await tap(page, '[data-brands="1"]'); await page.waitForTimeout(300);
+    const ids = await page.$$eval("#main thead tr.c th", t => t.map(x => x.dataset.sort));
+    const at = cid => ids.indexOf(cid);
+    assert.ok(at("onl_ly") > at("s_vp") && at("onl") === at("onl_ly") + 1 && at("onl_v") === at("onl") + 1, `${id}: ${ids.join(",")}`);
+    assert.ok(!ids.includes("asp"), "ASP stays on the Merchandise page");
+    const rows = await page.$$eval("#main tbody tr", trs => trs.map(tr => ({ cls: tr.className, c: [...tr.cells].map(td => td.textContent.trim()) })));
+    const tot = pct(rows.find(r => r.cls.includes("total")).c[at("onl")]);
+    const top = rows.filter(r => !r.cls.trim()).map(r => pct(r.c[at("onl")])).filter(v => v !== null);
+    assert.ok(tot > 0 && tot < 100 && top.length, `${id} total online mix ${tot}`);
+    assert.ok(tot >= Math.min(...top) && tot <= Math.max(...top), `${id}: total ${tot} within the rows`);
+    const kids = rows.filter(r => r.cls.includes("brand")).map(r => pct(r.c[at("onl")]));
+    assert.ok(kids.length && kids.some(v => v > 0), `${id}: online mix on the ${under} rows underneath`);
+    assert.doesNotMatch(await mainText(), /\bNaN\b|undefined|Infinity/);
+    // Hide LY drops the LY column (Var stays, as on the other measures)
+    await tap(page, '[data-ly="1"]'); await page.waitForTimeout(300);
+    const h = await page.$$eval("#main thead tr.c th", t => t.map(x => x.dataset.sort));
+    assert.ok(h.includes("onl") && !h.includes("onl_ly") && h.includes("onl_v"), h.join(","));
+    await tap(page, '[data-ly="0"]'); await page.waitForTimeout(200); await tap(page, '[data-brands="0"]'); await page.waitForTimeout(300);
+  }
+  assert.deepEqual(errors, []);
+});
+
 test("filter 'only' selects just the hovered item", async () => {
   await tab(page, "merchandise"); await page.waitForTimeout(300);
   await page.click(".fbtn:not(:disabled)"); await page.waitForSelector("#popList li");

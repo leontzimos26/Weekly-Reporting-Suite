@@ -3418,13 +3418,17 @@ const ASP_COLS = [
   { grp: "ASP $ inc GST", id: "asp", label: "TY", f: a => { const v = div(g(a, "s"), g(a, "su")); return v === null ? null : v * GST; }, t: "$2" },
   { grp: "ASP $ inc GST", id: "asp_vp", label: "Var %", f: a => varp(div(g(a, "s"), g(a, "su")), div(g(a, "s_ly"), g(a, "su_ly"))), t: "pct", c: 1 },
 ];
-// Online mix (Merchandise page): online stores' sales $ as a share of each row's sales $, TY and LY
+// Online mix (Merchandise, Brand and Product type pages): online stores' sales $ as a share of each row's sales $, TY and LY
 const ONLINE_LOC = Uint8Array.from(LOCS, l => l.type === "ONLINE STORE" ? 1 : 0);
 const onlineMasks = new WeakMap();
-function onlineAgg(page, view) {
+// runs fn with the location filter narrowed to online stores (the other filters stay as they are)
+function withOnline(fn) {
   let m = onlineMasks.get(masks); if (!m) onlineMasks.set(masks, m = { ...masks, loc: Uint8Array.from(masks.loc, (v, i) => v && ONLINE_LOC[i] ? 1 : 0) });
-  const keep = masks; masks = m; try { return aggregate(page, view); } finally { masks = keep; }
+  const keep = masks; masks = m; try { return fn(); } finally { masks = keep; }
 }
+const onlineAgg = (page, view) => withOnline(() => aggregate(page, view));
+const ONL_PAGES = new Set(["merchandise", "brand", "product-type"]);
+const putOnline = (a, o) => { a.on_s = o ? g(o, "s") : 0; a.on_sly = o ? g(o, "s_ly") : 0; };
 const ONL_COLS = [
   { grp: "Online mix", id: "onl_ly", label: "LY", f: a => a.on_sly === undefined ? null : div(a.on_sly, g(a, "s_ly")), t: "pct", ly: 1 },
   { grp: "Online mix", id: "onl", label: "TY", f: a => a.on_s === undefined ? null : div(a.on_s, g(a, "s")), t: "pct" },
@@ -4966,11 +4970,12 @@ function renderPage() {
   let cols = tyOnly ? COLS.filter(c => !c.ly && !/_vp?$/.test(c.id)) : hideLY ? COLS.filter(c => !c.ly) : COLS;
   if (["location", "brand", "ncv", "product-type"].includes(page.id)) cols = [...cols, ...SS_COLS];
   if (page.id === "location") cols = [...cols, ...SD_COLS];
-  if (page.id === "merchandise") {
-    const k = cols.findIndex(c => c.id === "s_vp"), noLy = l => hideLY ? l.filter(c => !c.ly) : l, add = [...noLy(ONL_COLS), ...noLy(ASP_COLS)];
+  const onl = ONL_PAGES.has(page.id) && !page.newness;
+  if (onl) { // online mix after Sales $ Var % (and ASP on the Merchandise page)
+    const k = cols.findIndex(c => c.id === "s_vp"), noLy = l => hideLY ? l.filter(c => !c.ly) : l, add = [...noLy(ONL_COLS), ...(page.id === "merchandise" ? noLy(ASP_COLS) : [])];
     cols = k < 0 ? [...cols, ...add] : [...cols.slice(0, k + 1), ...add, ...cols.slice(k + 1)];
-    const on = onlineAgg(page, view), byG = new Map(on.rows.map(r => [r.g, r.a])), put = (a, o) => { a.on_s = o ? g(o, "s") : 0; a.on_sly = o ? g(o, "s_ly") : 0; };
-    rows.forEach(r => put(r.a, byG.get(r.g))); put(total, on.total);
+    const on = onlineAgg(page, view), byG = new Map(on.rows.map(r => [r.g, r.a]));
+    rows.forEach(r => putOnline(r.a, byG.get(r.g))); putOnline(total, on.total);
   }
   if (showAged) cols = [...cols, ...AGED_COLS];
   if (page.newness) { // ASP and online mix (TY) after Sales $, the newness mix up front
@@ -4993,8 +4998,12 @@ function renderPage() {
   const SB = SUB_BY[page.id], brandable = SB && (!SB.view || SB.view === view.id) && !view.lookup() && !view.pair;
   if (brandable && st.brands) {
     const by = subRows(page.dim, SB.child, SB.names), out = [];
+    // online mix on the rows underneath: the same breakdown with the location filter narrowed to online stores
+    const onBy = onl ? withOnline(() => subRows(page.dim, SB.child, SB.names, true)) : null;
+    const onOf = (pg, label) => { const l = onBy && onBy.get(pg); const b = l && l.find(x => x.label === label); return b ? b.a : null; };
     for (const r of shown) { out.push(r); if (r.sub) continue; // list brands only when more than one is left after dropping hidden and empty ones
       const l = (by.get(r.g) || []).filter(b => !isZero(b.a) && !(page.id === "merchandise" && HIDE_SUB_BRAND.test(b.label)));
+      if (onl) for (const b of l) if (b.a.on_s === undefined) putOnline(b.a, onOf(r.g, b.label));
       if (l.length > 1) l.sort(sortFn).forEach(b => out.push({ label: b.label, a: b.a, brand: true, depth: (r.depth || 0) + 1 })); }
     shown = out;
   }
@@ -5033,8 +5042,9 @@ function renderPage() {
 // Breakdown rows: a child dimension listed under each parent row (class group > brand, product type > brand,
 // brand > product type). Only parents with 2+ children get child rows.
 const SUB_BY = { merchandise: { view: "cg", child: "brand", names: () => BRANDS, label: "brands" }, "product-type": { child: "brand", names: () => BRANDS, label: "brands" }, brand: { child: "pt", names: () => PTS, label: "product types" } };
-function subRows(parentDim, childDim, childNames) { return memo("sub|" + parentDim + "|" + childDim, () => subRowsNow(parentDim, childDim, childNames)); }
-function subRowsNow(parentDim, childDim, childNames) {
+// all = keep parents with a single child too (the online lookup needs every child)
+function subRows(parentDim, childDim, childNames, all) { return memo("sub|" + parentDim + "|" + childDim + (all ? "|all" : ""), () => subRowsNow(parentDim, childDim, childNames, all)); }
+function subRowsNow(parentDim, childDim, childNames, all) {
   const P = F[parentDim], Ch = F[childDim], CN = childNames(), n = F.n, ids = new Map(), arr = new Int32Array(n), names = [], meta = [];
   // brands under class groups: brands sharing a first word in the class group are one row (see brandMerge)
   const merge = parentDim === "cg" && childDim === "brand", byName = new Map();
@@ -5044,7 +5054,7 @@ function subRowsNow(parentDim, childDim, childNames) {
     arr[i] = d; }
   const R = aggregate({ dim: parentDim, dimArr: arr }, { lookup: () => null, names: () => names });
   const by = new Map(); for (const r of R.rows) { const c = meta[r.g]; if (!by.has(c)) by.set(c, []); by.get(c).push(r); }
-  for (const [c, l] of by) if (l.length < 2) by.delete(c);
+  if (!all) for (const [c, l] of by) if (l.length < 2) by.delete(c);
   return by;
 }
 function renderStyles(page, st, main) {

@@ -277,6 +277,30 @@ table.mkoff td.first { white-space: normal; max-width: 440px }
 .mkd .mkly { color: var(--muted); font-size: 10.5px }
 .mksub { display: flex; font-weight: 500; font-size: 11px; color: var(--muted); margin-top: 2px } .mksub span { flex: none; padding-left: 2px }
 .mktip { position: fixed; z-index: 60; max-width: 440px; max-height: 70vh; overflow: auto; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.18); padding: 10px 12px; font-size: 12.5px; pointer-events: none }
+/* marketing calendar week view: days across, events down */
+.mkwk { display: grid; grid-auto-rows: minmax(30px, auto); font-size: 12px }
+.mkwk > div { border-left: 1px solid var(--line); border-top: 1px solid var(--line); padding: 4px 6px; min-width: 0 }
+.mkwk .mkwc0, .mkwk .mkwl, .mkwk .mkwg { position: sticky; left: 0; z-index: 3; background: var(--surface); border-left: 0 }
+.mkwh { position: sticky; top: 0; z-index: 4; background: var(--surface); font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline }
+.mkwk .mkwh.mkwc0 { z-index: 5 }
+.mkwh.past { background: var(--surface-2) } .mkwh.now { color: #c42030; box-shadow: inset 0 -3px 0 rgba(214, 40, 57, .55) }
+.mkwtag { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 9px; background: var(--accent); color: var(--surface) }
+.mkwtag.now { background: #c42030 }
+.mkwh .mkly, .mkwcs .mkly { flex-basis: 100%; font-size: 10.5px; color: var(--muted) }
+.mkwcs { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--accent) 5%, var(--surface)) }
+.mkwk .mkwcs.mkwc0 { background: color-mix(in srgb, var(--accent) 5%, var(--surface)) }
+.mkwcs b { flex-basis: 100% }
+.mkwg { grid-column: 1 / -1; background: var(--surface-2) !important; font-weight: 700; border-top: 2px solid var(--line) !important }
+.mkwk > .mkwg { position: static } .mkwg > * { position: sticky; left: 6px }
+.mkwl { font-size: 11.5px; color: var(--muted) } .mkwl b { color: var(--ink) } .mkwk .mkwl.ly { background: var(--surface-2) }
+.mkwd.ly { background: var(--surface-2) } .mkwd.now { background: color-mix(in srgb, #d62839 5%, var(--surface)) }
+.mkwk .mkwnone { background: transparent; border: 0; align-self: center; z-index: 1 }
+.mkwk > .mkbar.mkwb { position: relative; z-index: 1; margin: 3px; min-width: 0; border-top: 1px solid var(--line); padding: 0; min-height: 40px }
+.mkwb .mkl { position: static; padding: 4px 6px }
+.mkwb .mkl i { -webkit-line-clamp: 1 }
+.mkwb .mkbdg .mkcut { font-size: 10.5px; font-weight: 600; margin-right: auto }
+.mkwsel { display: inline-flex; gap: 4px; align-items: center }
+.mkwsel select { font: inherit; font-size: 12.5px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink) }
 .mktip ul { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px }
 .mktip li { display: grid; grid-template-columns: 1fr auto; gap: 8px; border-top: 1px solid var(--line); padding-top: 4px }
 .mktip em { font-style: normal; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums }
@@ -2106,6 +2130,7 @@ function mkCampMenu(seasons) {
 }
 function renderMk(page, st, main) {
   if (!PR) { main.innerHTML = `<div class="empty">The promotional data isn't in this build.</div>`; return; }
+  if (mkTab === "week") return renderMkWeek(page, st, main);
   const R = PR.rows;
   const halves = mkHalves();
   if (!halves.includes(mkHalf)) mkHalf = mkHalfNow();
@@ -2194,6 +2219,7 @@ function renderMk(page, st, main) {
   const tyNone = P.ty.ix < 0 && S.includes(1);
   main.innerHTML = `<section class="card">
     <div class="toolbar"><h2>Marketing calendar · ${esc(title)}${mkTotal ? " · Total company" : ""}${mkTpc ? ` · ${esc(prTpcName(mkTpc))}` : ""}${mkBus !== null ? ` · ${esc(PR.bus[+mkBus])}` : ""}</h2>
+      ${mkTabSeg()}
       ${mkTpc ? `<button class="btn" id="mkBack">‹ All TPCs</button>` : ""}${mkBus !== null ? `<button class="btn" id="mkBusBack">‹ All businesses</button>` : ""}
       ${mfSeg("mkv", mkTotal ? "total" : "tpc", [["tpc", "By TPC"], ["total", "Total company"]], "View")}
       <span class="seg" role="group" aria-label="Season">${halves.map(h => `<button data-mkh="${h}" aria-pressed="${h === mkHalf}" title="${esc(h)}: this financial year vs last">${h}</button>`).join("")}</span>
@@ -2206,6 +2232,7 @@ function renderMk(page, st, main) {
     </div></div>
     <p class="note" style="padding:8px 12px 12px">${mkTotal ? `Total company combines every TPC in view${scope.has("XC") ? " and cross company offers" : ""} in one column: an event run by several TPCs is one bar, from its first to its last day in any of them, with every TPC's offers in it. ` : ""}Each bar is one event (from the event description) in that ${mkTotal ? "column" : mkTpc ? "business" : "TPC"}, headed by its overall campaign, running from the first to the last day any of its offers run (offers on back-to-back days join up). Colour is the event type and its tone the deepest % off among its offers (light under 30%, mid 30–49%, deep 50%+); badges give the offer count, M-One where any offer reads MYER one, and the range of % off across its offers;  the bar lists as many of its offers as fit, deepest first. Hover a bar for every offer loaded for it; click for the full table.${both ? ` ${esc(P.ty.code)} comes first, then ${esc(P.ly.code)} on the same retail week and weekday (Wk 13 Monday level with Wk 13 Monday LY), in hatched, dashed bars; its own dates show on hover.` : ""}${tyNone ? ` The promo file has no ${esc(P.ty.code)} offers yet; its weeks are laid out from the season dates.` : ""} Pick Summer or Winter to see that half of this financial year${P.ly ? ` against the same half last financial year (${esc(P.ly.code)})` : ""}; it opens on the season today falls in. ${nowK >= 0 && nowK < nd ? "The red line is today; the teal line is the day the data runs to. " : ""}${mkTotal ? "Switch to By TPC to see each TPC in its own column. " : mkTpc ? (mkBus !== null ? "Only this business's offers are shown, beside the TPC-wide offers that cover it; consumer spend stays at TPC level. " : "Pick a business to see only its offers. ") : "Pick a TPC to see it by business. "}${mkAlways ? "" : "Season-long programmes (Always On, Impulse Fixture, End Cap, Instore Tactical and the like) are hidden; tick the box to show them. "}TPCs in the Class Group Index, apparel concessions and cross company; the GM Department and TPC filters apply.${CSs.some(Boolean) ? ` Consumer spend is the Customer Spend Report by day for the class groups in view${mkTpc ? ` (${esc(prTpcName(mkTpc))} only)` : ""}, against LY on the same retail week and weekday${both ? `; ${esc(P.ly.code)}'s own spend leads the ${esc(P.ly.code)} columns` : ""}. Sunday rows carry the week total on hover. Open it for B&M and online spend, with online as a share of consumer spend (one button opens both seasons).` : ""}</p>
   </section>`;
+  $$("[data-mktab]").forEach(b => b.onclick = () => { if (mkTab === b.dataset.mktab) return; mkTab = b.dataset.mktab; if (mkTab === "week" && !mkWk) mkSeason = 2; renderPage(); });
   $$("[data-mks]").forEach(b => b.onclick = () => { mkSeason = +b.dataset.mks; renderPage(); });
   $$("[data-mkv]").forEach(b => b.onclick = () => { const t = b.dataset.mkv === "total"; if (t === mkTotal) return; mkTotal = t; renderPage(); });
   $$("[data-mkh]").forEach(b => b.onclick = () => { if (mkHalf === b.dataset.mkh) return; mkHalf = b.dataset.mkh; renderPage(); });
@@ -2229,6 +2256,173 @@ function renderMk(page, st, main) {
   });
   $("#copy").onclick = copyTable; wireExport();
   const sc = $("#mkScroll"); if (sc && today !== null && !sc.dataset.done) { sc.scrollTop = Math.max(0, (Math.floor((today - d0) / 7) - 1) * 7 * MK_RH); sc.dataset.done = 1; }
+}
+// ---------- Marketing calendar: week view ----------
+// One retail week laid out across the page (Sunday to Saturday), the events down the page as bars spanning the days
+// they run, in the same colours and tones as the season calendar. Opens on the coming week (the week after the
+// reported week) and any week of either half can be picked; TY sits above LY on the same retail week and weekday.
+let mkTab = "season", mkWk = null; // mkWk: { half, wk } shown in the week view; null until first opened (the coming week)
+const mkTabSeg = () => mfSeg("mktab", mkTab, [["season", "Season calendar"], ["week", "Week view"]], "Calendar view");
+// the coming week: the week after the reported week (META.week of META.season); without one, the week after the
+// day the consumer spend runs to, else this week
+function mkComing() {
+  const ps = mkHalves().map(mkPair).filter(p => p.ty.s0 !== null);
+  if (!ps.length) return null;
+  const n = +((META.week || "").match(/\d+/) || [0])[0], hm = (META.season || "").match(/summer|winter/i);
+  let start = null;
+  if (n && hm) { const p = ps.find(q => q.half.toLowerCase() === hm[0].toLowerCase()); if (p) start = p.ty.s0 + 7 * n; }
+  if (start === null) { const a = typeof CSD !== "undefined" && CSD ? CSD.last : mkNowDay() - 7; start = a - (((a - 3) % 7) + 7) % 7 + 7; }
+  for (const p of ps) if (start >= p.ty.s0 && start < p.ty.s0 + 182) return { half: p.half, wk: (start - p.ty.s0) / 7 + 1 };
+  const p = ps.filter(q => q.ty.s0 <= start).pop() || ps[0];
+  return { half: p.half, wk: Math.min(26, Math.max(1, Math.floor((start - p.ty.s0) / 7) + 1)) };
+}
+// consumer spend by day for the class groups in view (one TPC when drilled): day -> [consumer spend, B&M, online]
+function mkCsMap() {
+  if (typeof CSD === "undefined" || !CSD) return null;
+  const D = CSD, mc = masks.cg, tm = mkTpc ? CGS.map(c => c.tpc.slice(0, 3) === mkTpc) : null, m = new Map();
+  for (let k = 0; k < D.d.length; k++) {
+    const c = D.c[k]; if (!mc[c] || (tm && !tm[c])) continue;
+    let o = m.get(D.d[k]); if (!o) m.set(D.d[k], o = [0, 0, 0]);
+    o[0] += D.cs[k]; o[1] += D.bm[k]; o[2] += D.on[k];
+  }
+  return m;
+}
+function renderMkWeek(page, st, main) {
+  const R = PR.rows, halves = mkHalves(), cw = mkComing();
+  if (!mkWk || !halves.includes(mkWk.half)) mkWk = cw ? { ...cw } : { half: halves[0] || "Summer", wk: 1 };
+  const P = mkPair(mkWk.half), wk = mkWk.wk;
+  if (mkSeason !== 1 && !P.ly) mkSeason = 1;
+  const S = mkSeason === 2 ? [1, 0] : [mkSeason], both = S.length > 1;
+  const sIx = s => s ? P.ty.ix : P.ly.ix, sS0 = s => s ? P.ty.s0 : P.ly.s0, sCode = s => s ? P.ty.code : P.ly.code;
+  const wd0 = s => sS0(s) + (wk - 1) * 7; // the week's Sunday in each season
+  const isComing = cw && cw.half === mkWk.half && cw.wk === wk;
+  const codes = new Set(R.tpc), scope = new Set([...prScope()].filter(c => codes.has(c))), tpcs = [...scope].filter(c => c !== "XC").sort();
+  if (mkTotal || (mkTpc && !scope.has(mkTpc))) mkTpc = null;
+  if (!mkTpc) mkBus = null;
+  // groups down the page: TPCs, one TPC's businesses, or Total company (as on the season calendar)
+  let cols, colOf;
+  if (mkTotal) { cols = [{ id: "ALL", label: "Total company" }]; colOf = () => "ALL"; }
+  else if (!mkTpc) { cols = [...tpcs, ...(scope.has("XC") ? ["XC"] : [])].map(c => ({ id: c, label: c === "XC" ? "Cross company" : prTpcName(c) })); colOf = i => R.tpc[i]; }
+  else {
+    const bs = new Set(); for (let i = 0; i < R.s.length; i++) if (S.some(s => sIx(s) === R.sx[i]) && R.tpc[i] === mkTpc) bs.add(R.bus[i]);
+    if (mkBus !== null && !bs.has(+mkBus)) mkBus = null;
+    cols = [...bs].filter(b => mkBus === null || String(b) === mkBus || /^entire tpc/i.test(PR.bus[b])).map(b => ({ id: String(b), label: PR.bus[b] })).sort((x, y) => (/^entire tpc/i.test(y.label) - /^entire tpc/i.test(x.label)) || COLLATE.compare(x.label, y.label));
+    const shown = new Set(cols.map(c => c.id));
+    colOf = i => R.tpc[i] === mkTpc && shown.has(String(R.bus[i])) ? String(R.bus[i]) : null;
+  }
+  const bars = [];
+  for (const s of S) {
+    if (sIx(s) < 0) continue;
+    const w0 = wd0(s);
+    for (const x of mkBars(sIx(s), i => { const c = colOf(i); return c === null ? null : c + "|" + s; })) {
+      if (x.b < w0 || x.a > w0 + 6) continue;
+      x.s = s; x.code = sCode(s); x.ka = Math.max(0, x.a - w0); x.kb = Math.min(6, x.b - w0); bars.push(x);
+    }
+  }
+  // rows: within each group and season, events packed into as few rows as fit (longest first, then by start)
+  const lanes = new Map();
+  for (const x of bars.slice().sort((p, q) => p.ka - q.ka || (q.kb - q.ka) - (p.kb - p.ka) || q.dep - p.dep)) {
+    const L = lanes.get(x.col) || lanes.set(x.col, []).get(x.col);
+    let k = L.findIndex(end => end < x.ka); if (k < 0) { k = L.length; L.push(0); }
+    L[k] = x.kb; x.lane = k;
+  }
+  const colLabel = id => { const [c, s] = id.split("|"); return cols.find(x => x.id === c).label + (both ? (s === "1" ? " TY" : " LY") : ""); };
+  const today = mkNowDay(), asat = typeof CSD !== "undefined" && CSD ? CSD.last : null;
+  const days = Array.from({ length: 7 }, (_, k) => k);
+  let r = 1, cells = "";
+  const put = (html, row, c0, c1, cls = "", extra = "") => `<div class="${cls}" style="grid-row:${row};grid-column:${c0} / ${c1}${extra}">${html}</div>`;
+  // header: the days of the week, TY dates (LY dates beneath when both are shown)
+  cells += put(`<b>Wk ${wk}</b> · ${esc(sCode(S[0]))}${isComing ? `<span class="mkwtag">Coming week</span>` : ""}`, r, 1, 2, "mkwh mkwc0");
+  for (const k of days) { const d = wd0(S[0]) + k;
+    cells += put(`<b>${csDay(d)}</b> ${prDate(d)}${both ? `<span class="mkly">LY ${prDate(wd0(0) + k)}</span>` : ""}${S[0] && d === today ? `<span class="mkwtag now">Today</span>` : ""}`, r, k + 2, k + 3, `mkwh${S[0] && d === today ? " now" : ""}${S[0] && asat !== null && d <= asat ? " past" : ""}`); }
+  r++;
+  // consumer spend by day: TY, LY on the same retail week and weekday, and the variance
+  const cm = mkCsMap(), csOn = cm && [...days].some(k => S.some(s => sIx(s) >= 0 && cm.get(wd0(s) + k)));
+  let csTot = null;
+  if (csOn) {
+    const get = (s, k) => { const d = wd0(s) + k; return s && asat !== null && d > asat ? null : cm.get(d) || null; };
+    const hasLy = !!P.ly, tyOn = S.includes(1);
+    const tot = s => days.reduce((t, k) => { const v = get(s, k); return v ? (t || 0) + v[0] : t; }, null);
+    const tT = tyOn ? tot(1) : null, tL = hasLy ? tot(0) : null;
+    csTot = [tT, tL];
+    const fmtC = (t, l) => `${tyOn ? `<span>${t !== null ? fmtBig(t, "$") : "–"}</span>` : ""}${hasLy ? `<span class="mkly">LY ${l !== null ? fmtBig(l, "$") : "–"}</span>` : ""}${tyOn && hasLy && t !== null && l ? `<span class="${cls(varp(t, l))}">${pctTxt(varp(t, l))}</span>` : ""}`;
+    cells += put(`<b>Consumer spend</b>${fmtC(tT, tL)}`, r, 1, 2, "mkwcs mkwc0");
+    for (const k of days) { const t = tyOn ? get(1, k) : null, l = hasLy ? get(0, k) : null;
+      const tip = t || l ? `Consumer spend ${t ? fmtBig(t[0], "$") : "–"}${l ? ` · LY ${fmtBig(l[0], "$")}` : ""}\nB&M ${t ? fmtBig(t[1], "$") : "–"}${l ? ` · LY ${fmtBig(l[1], "$")}` : ""}\nOnline ${t ? fmtBig(t[2], "$") : "–"}${l ? ` · LY ${fmtBig(l[2], "$")}` : ""}${t && t[0] ? `\nOnline share ${fmt(t[2] / t[0], "pct")}` : ""}` : "";
+      cells += put(fmtC(t ? t[0] : null, l ? l[0] : null), r, k + 2, k + 3, "mkwcs", "", ).replace('class="mkwcs"', `class="mkwcs" title="${esc(tip)}"`); }
+    r++;
+  }
+  const barHtml = x => {
+    const n = x.rows.length, span = x.kb - x.ka + 1, list = mkOrder(x.rows).slice(0, span >= 3 ? 4 : span === 2 ? 3 : 2), more = n - list.length;
+    const w0 = wd0(x.s);
+    return `<button class="mkbar mkwb${x.fam.dk ? " dk" : ""}${x.dep ? "" : " nod"}${x.s ? "" : " ly"}" data-fam="${x.fam.k}" data-mk="${bars.indexOf(x)}" style="grid-row:${x.row};grid-column:${x.ka + 2} / ${x.kb + 3};${mkStyle(x.fam, x.dep)}" aria-label="${esc(`${x.label}, ${n} offers${x.dep ? `, ${mkPct(x)} off` : ""}`)}">
+      <span class="mkl"><span class="mkbdg">${x.a < w0 ? `<span class="mkcut">◂ from ${csDay(x.a)} ${prDate(x.a)}</span>` : ""}${x.b > w0 + 6 ? `<span class="mkcut">to ${csDay(x.b)} ${prDate(x.b)} ▸</span>` : ""}<span class="mkn">${n} offer${n === 1 ? "" : "s"}</span>${x.m1 ? `<span class="mk1" title="${x.m1} of ${n} offers read MYER one">M-One</span>` : ""}${x.dep ? `<span class="mkpct">${mkPct(x)}</span>` : ""}</span><b>${esc(x.campName)}</b>${x.label !== x.campName ? `<em>${esc(x.event)}</em>` : ""}${list.map(i => `<i>${esc(R.name[i])}${R.dep[i] > 0 ? ` · ${R.dep[i]}%` : ""}</i>`).join("")}${more > 0 ? `<span>+${more} more</span>` : ""}</span></button>`;
+  };
+  let nb = 0;
+  for (const c of cols) {
+    const any = S.some(s => (lanes.get(c.id + "|" + s) || []).length);
+    if (!any && !mkTotal) continue; // groups with nothing on this week are left out (listed in the note)
+    const lab = c.id === "XC" || c.id === "ALL" || (mkTpc && (mkBus !== null || /^entire tpc/i.test(c.label))) ? `<span>${esc(c.label)}</span>` : mkTpc ? `<button class="lnk" data-mkbus="${esc(c.id)}" title="Show only ${esc(c.label)}'s offers">${esc(c.label)} ›</button>` : `<button class="lnk" data-mktpc="${esc(c.id)}" title="Show ${esc(c.label)} by business">${esc(c.label)} ›</button>`;
+    cells += put(lab, r, 1, 9, "mkwg");
+    r++;
+    for (const s of S) {
+      const id = c.id + "|" + s, nl = Math.max(1, (lanes.get(id) || []).length);
+      cells += put(`${both ? `<b>${s ? "TY" : "LY"}</b> ${esc(sCode(s))}` : esc(sCode(s))}`, `${r} / span ${nl}`, 1, 2, `mkwl${s ? "" : " ly"}`);
+      for (let l = 0; l < nl; l++) for (const k of days) cells += put("", r + l, k + 2, k + 3, `mkwd${s ? "" : " ly"}${s && wd0(1) + k === today ? " now" : ""}`);
+      for (const x of bars.filter(b => b.col === id)) { x.row = r + x.lane; cells += barHtml(x); nb++; }
+      if (!(lanes.get(id) || []).length) cells += put(`<span class="note">No offers${sIx(s) < 0 ? ` (no ${esc(sCode(s))} offers in the promo file)` : ""}</span>`, r, 2, 9, "mkwnone");
+      r += nl;
+    }
+  }
+  const empty = cols.filter(c => !S.some(s => (lanes.get(c.id + "|" + s) || []).length)).map(c => c.label);
+  const segs = [[1, P.ty.code], ...(P.ly ? [[0, P.ly.code], [2, `${P.ty.code} vs ${P.ly.code}`]] : [])];
+  const sw = (f, d, ly) => `<i class="mkbar${ly ? " ly" : ""}" style="${mkStyle(f, d)}"></i>`, oth = MK_FAM[MK_FAM.length - 1];
+  const key = `<span class="mkkey">${MK_FAM.map(f => `${sw(f, 30)}${esc(f.label)}`).join("")}</span>
+      <span class="mkkey">Tone = deepest % off:${sw(oth, 10)}under 30%${sw(oth, 30)}30–49%${sw(oth, 50)}50%+${both ? `${sw(oth, 30, 1)}LY (hatched)` : ""}<span class="mk1">M-One</span>an offer reads MYER one</span>`;
+  const wkOpt = Array.from({ length: 26 }, (_, i) => i + 1).map(w => `<option value="${w}"${w === wk ? " selected" : ""}>Wk ${w} · ${prDate(P.ty.s0 + (w - 1) * 7)}–${prDate(P.ty.s0 + (w - 1) * 7 + 6)}${cw && cw.half === mkWk.half && cw.wk === w ? " (coming week)" : ""}</option>`).join("");
+  lastTable = { cols: [{ grp: "", label: "Season", t: "txt" }, { grp: "", label: "Row", t: "txt" }, { grp: "", label: "Campaign", t: "txt" }, { grp: "", label: "Event", t: "txt" }, { grp: "", label: "Start", t: "txt" }, { grp: "", label: "End", t: "txt" }, { grp: "", label: "Days", t: "int" }, { grp: "", label: "Offers", t: "int" }, { grp: "", label: "Lowest % off", t: "int" }, { grp: "", label: "Deepest % off", t: "int" }, { grp: "", label: "Headline offer", t: "txt" }],
+    first: "Week", rows: bars.slice().sort((p, q) => q.s - p.s || p.a - q.a).map(x => [`Wk ${wk}`, x.code, colLabel(x.col), x.campName, x.event || x.campName, prDate(x.a), prDate(x.b), x.b - x.a + 1, x.rows.length, x.lo || null, x.dep || null, x.head]),
+    total: ["", "", "", "", "", "", "", "", bars.reduce((t, x) => t + x.rows.length, 0), "", "", ""] };
+  const dates = `${prDate(wd0(S[0]))} – ${prDate(wd0(S[0]) + 6)}`;
+  main.innerHTML = `<section class="card">
+    <div class="toolbar"><h2>Marketing calendar · Wk ${wk} ${esc(sCode(S[0]))} (${dates})${both ? ` vs ${esc(P.ly.code)}` : ""}${mkTotal ? " · Total company" : ""}${mkTpc ? ` · ${esc(prTpcName(mkTpc))}` : ""}${mkBus !== null ? ` · ${esc(PR.bus[+mkBus])}` : ""}</h2>
+      ${mkTabSeg()}
+      ${mkTpc ? `<button class="btn" id="mkBack">‹ All TPCs</button>` : ""}${mkBus !== null ? `<button class="btn" id="mkBusBack">‹ All businesses</button>` : ""}
+      ${mfSeg("mkv", mkTotal ? "total" : "tpc", [["tpc", "By TPC"], ["total", "Total company"]], "View")}
+      <span class="seg" role="group" aria-label="Season">${halves.map(h => `<button data-mkwh="${h}" aria-pressed="${h === mkWk.half}">${h}</button>`).join("")}</span>
+      <span class="mkwsel"><button class="btn" id="mkWkPrev" aria-label="Previous week"${wk <= 1 ? " disabled" : ""}>‹</button><select id="mkWkSel" aria-label="Week">${wkOpt}</select><button class="btn" id="mkWkNext" aria-label="Next week"${wk >= 26 ? " disabled" : ""}>›</button>${!isComing && cw ? `<button class="btn" id="mkWkNow">Coming week</button>` : ""}</span>
+      <span class="seg" role="group" aria-label="Year">${segs.map(([v, l]) => `<button data-mks="${v}" aria-pressed="${mkSeason === v}">${esc(l)}</button>`).join("")}</span>
+      ${mkCampMenu(S.map(sIx))}<label class="note"><input type="checkbox" id="mkAlways"${mkAlways ? " checked" : ""}> Season-long programmes</label>
+      <span class="spacer"></span>${key}${exportBtns(true)}</div>
+    <div class="tscroll mkwscroll"><div class="mkwk" style="grid-template-columns:${isMob() ? 112 : 160}px repeat(7, minmax(0, 1fr));min-width:${isMob() ? 112 + 7 * 128 : 160 + 7 * 150}px">${cells}</div></div>
+    ${nb ? "" : `<div class="empty">No events run in week ${wk} for the TPCs and campaigns in view.</div>`}
+    <p class="note" style="padding:8px 12px 12px">One retail week, Sunday to Saturday, across the page; it opens on the coming week${cw ? ` (Wk ${cw.wk} ${esc(mkPair(cw.half).ty.code)}, the week after the reported week)` : ""}. Pick any week of ${esc(mkWk.half)} with the arrows or the list, or switch to the other half. Each bar is one event, headed by its overall campaign, spanning the days its offers run that week (◂ and ▸ give its dates when it runs on either side); the same colours and tones as the season calendar, and the bar lists its deepest offers. Hover a bar for every offer; click for the full table.${both ? ` ${esc(P.ty.code)} sits above ${esc(P.ly.code)} in each ${mkTotal ? "view" : mkTpc ? "business" : "TPC"}, on the same retail week and weekday (Wk ${wk} Sunday beside Wk ${wk} Sunday LY), in hatched, dashed bars.` : ""}${csOn ? ` Consumer spend is the Customer Spend Report for the class groups in view${both || mkSeason === 1 ? ", against LY on the same retail week and weekday" : ""}; hover a day for B&M and online.` : ""}${empty.length && !mkTotal ? ` No events this week: ${esc(empty.join(", "))}.` : ""}${mkAlways ? "" : " Season-long programmes are hidden; tick the box to show them."}</p>
+  </section>`;
+  $$("[data-mktab]").forEach(b => b.onclick = () => { if (mkTab === b.dataset.mktab) return; mkTab = b.dataset.mktab; renderPage(); });
+  $$("[data-mks]").forEach(b => b.onclick = () => { mkSeason = +b.dataset.mks; renderPage(); });
+  $$("[data-mkv]").forEach(b => b.onclick = () => { const t = b.dataset.mkv === "total"; if (t === mkTotal) return; mkTotal = t; renderPage(); });
+  $$("[data-mkwh]").forEach(b => b.onclick = () => { const h = b.dataset.mkwh; if (h === mkWk.half) return; mkWk = { half: h, wk: cw && cw.half === h ? cw.wk : 1 }; renderPage(); });
+  $("#mkWkSel").onchange = e => { mkWk = { half: mkWk.half, wk: +e.target.value }; renderPage(); };
+  $("#mkWkPrev").onclick = () => { mkWk = { half: mkWk.half, wk: Math.max(1, wk - 1) }; renderPage(); };
+  $("#mkWkNext").onclick = () => { mkWk = { half: mkWk.half, wk: Math.min(26, wk + 1) }; renderPage(); };
+  const wn = $("#mkWkNow"); if (wn) wn.onclick = () => { mkWk = { ...cw }; renderPage(); };
+  $$("[data-mktpc]").forEach(b => b.onclick = () => { mkTpc = b.dataset.mktpc; renderPage(); });
+  const bk = $("#mkBack"); if (bk) bk.onclick = () => { mkTpc = null; mkBus = null; renderPage(); };
+  const bb = $("#mkBusBack"); if (bb) bb.onclick = () => { mkBus = null; renderPage(); };
+  $$("[data-mkbus]").forEach(b => b.onclick = () => { mkBus = b.dataset.mkbus; renderPage(); });
+  $("#mkAlways").onchange = e => { mkAlways = e.target.checked; renderPage(); };
+  { const all = () => $$("[data-mkc]").map(b => +b.dataset.mkc), redraw = () => { mkCampOpen = true; renderPage(); };
+    $$("[data-mkc]").forEach(b => b.onchange = () => { const on = all().filter(c => $(`[data-mkc="${c}"]`).checked); mkCamps = on.length === all().length ? null : new Set(on); if (mkCamps && !mkCamps.size) mkCamps = new Set([-1]); redraw(); });
+    $$("[data-mkca]").forEach(b => b.onclick = () => { mkCamps = b.dataset.mkca === "all" ? null : new Set([-1]); redraw(); });
+    const mb = $(".mkcamp .ddb"); if (mb) mb.addEventListener("click", () => { mkCampOpen = !mkCampOpen; });
+    mkCampOpen = false; }
+  $$("[data-mk]").forEach(b => {
+    const x = bars[+b.dataset.mk];
+    b.onclick = () => { mkTipHide(); mkOpen(x, colLabel); };
+    b.onmouseenter = e => mkTipShow(x, colLabel, e); b.onmousemove = e => mkTipMove(e); b.onmouseleave = mkTipHide;
+    b.onfocus = () => { const rc = b.getBoundingClientRect(); mkTipShow(x, colLabel, { clientX: rc.right, clientY: rc.top }); }; b.onblur = mkTipHide;
+  });
+  $("#copy").onclick = copyTable; wireExport();
 }
 // consumer spend beside the calendar: one row per shown day (the base season), TY against LY on the same
 // retail week and weekday; opened, it adds B&M, online $ and online as a % of consumer spend
@@ -4683,7 +4877,7 @@ const NAV = [
 const NAV_NOTE = { category: "Week, MTD, STD and YTD vs LY and plan", wssi: "Weekly sales, stock and intake", swing: "Last 4 vs next 4 weeks, BTA risk",
   forward: "Cover and stock-outs ahead", merchandise: "Class group, TPC, category, mix", newness: "4 and 8 weeks new", ncv: "Full price vs clearance",
   asr: "Replenishment, out of stock, cover", "aged-health": "Aged stock by class group", location: "Stores, regions, clusters",
-  "consumer-spend": "Day by day, TY vs LY", promotions: "Offers live vs LY", "marketing-calendar": "Events and spend by week" };
+  "consumer-spend": "Day by day, TY vs LY", promotions: "Offers live vs LY", "marketing-calendar": "Season and week views of events" };
 // Phones get the pages grouped into menus; wider screens show every page as its own tab.
 const NAV_MQ = window.matchMedia("(max-width: 640px)");
 NAV_MQ.addEventListener("change", () => renderTabs());

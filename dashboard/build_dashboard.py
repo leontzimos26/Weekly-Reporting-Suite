@@ -844,6 +844,13 @@ def build(args):
     fact_gz = gzip.compress(fact_raw, 9, mtime=0)
     password = args.password or os.environ.get("DASHBOARD_PASSWORD", "")
     template = (HERE / "template.html").read_text(encoding="utf-8")
+    ash_pw = os.environ.get("ASH_TAB_PASSWORD", "")
+    if ash_pw:  # ASH's Tab: a different password from the one committed (only its hash goes in the page)
+        import hashlib
+        salt = hashlib.sha256(b"ash-tab-salt:" + ash_pw.encode()).digest()[:16]  # fixed per password: the same files build the same page
+        gate = {"salt": base64.b64encode(salt).decode(), "iter": 310_000,
+                "hash": base64.b64encode(hashlib.pbkdf2_hmac("sha256", ash_pw.encode(), salt, 310_000)).decode()}
+        template = re.sub(r"/\*__ASH_GATE__\*/\{[^}]*\}", lambda m: json.dumps(gate), template, count=1)
     # --style-out: the style data (only the style tabs use it, about a third of the size) goes in its own file
     # next to the page, fetched when a style tab is first opened; the URL carries a hash so a cached copy never
     # pairs with the wrong page

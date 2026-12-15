@@ -3253,6 +3253,35 @@ function rfDelHtml(id, c) {
   return `<ul class="rf-parts">${[{ name: c.name, size: first }, ...more].map((x, i) => `<li><span>${i + 1}. ${esc(x.name)} · ${rfSize(x.size)}</span>${btn(id + ":" + i, x.name)}</li>`).join("")}
     <li><span>Whole report</span>${btn(id, "every file of this report")}</li></ul>`;
 }
+// ---------- ASH's Tab ----------
+// Its own password on top of the dashboard's. Only a salted PBKDF2-SHA256 hash of it is kept here (the repository is
+// public). The build can swap in another password with ASH_TAB_PASSWORD (it writes a new salt and hash).
+// Unlocked until the page is reloaded or Lock is pressed.
+const ASH_GATE = /*__ASH_GATE__*/{ salt: "WEzr5G7oQlmO8XM/Gy8qdw==", hash: "81ZlDsBj8V+2DvVoVJZqn7YOP84gGUldbwDxsqnAjKU=", iter: 310000 };
+let ashOpen = false;
+async function ashCheck(pw) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: Uint8Array.from(atob(ASH_GATE.salt), c => c.charCodeAt(0)), iterations: ASH_GATE.iter, hash: "SHA-256" }, base, 256));
+  return btoa(String.fromCharCode(...bits)) === ASH_GATE.hash;
+}
+function renderAsh(page, st, main) {
+  $("#filters").innerHTML = "";
+  if (!ashOpen) {
+    main.innerHTML = `<form class="gate" id="ashGate"><h2>ASH's Tab</h2><p>This tab has its own password.</p>
+      <input type="password" id="ashPw" autocomplete="off" aria-label="Password for ASH's Tab" required autofocus>
+      <button type="submit">Open tab</button><div class="err" id="ashErr" role="alert"></div></form>`;
+    $("#ashGate").onsubmit = async e => {
+      e.preventDefault(); const err = $("#ashErr"); err.textContent = "Checking…";
+      let ok = false; try { ok = await ashCheck($("#ashPw").value); } catch {}
+      if (ok) { ashOpen = true; if (current === page) renderPage(); } else { err.textContent = "That password isn't right."; $("#ashPw").select(); }
+    };
+    $("#ashPw").focus();
+    return;
+  }
+  main.innerHTML = `<section class="card"><div class="toolbar"><h2>ASH's Tab</h2><button class="btn" id="ashLock" title="Lock this tab again">Lock</button></div>
+    <p class="note" style="padding:12px">Nothing here yet.</p></section>`;
+  $("#ashLock").onclick = () => { ashOpen = false; renderPage(); };
+}
 function renderRefresh(page, st, main) {
   $("#filters").innerHTML = "";
   if (!RF.status && !RF.loading && !RF.err) {
@@ -3561,6 +3590,7 @@ const PAGES = [
   { id: "promotions", label: "Promotions", promo: true, hidden: !META.promo },
   { id: "marketing-calendar", label: "Marketing calendar", promo: true, mk: true, hidden: !META.promo },
   { id: "top-10", label: "Top 10 styles", styles: true, top10: true, hidden: true }, // hidden: not ready yet; set hidden: false to switch back on
+  { id: "ash", label: "ASH's Tab", ash: true }, // behind its own password (ASH_GATE below)
   { id: "refresh", label: "Data refresh", refresh: true, hidden: !ENC }, // Netlify (encrypted) build only: needs the refresh function
 ];
 function groupView(id, label, arr, fn) {
@@ -3918,6 +3948,7 @@ const NEW_COLS = [
 // ---------- executive summary ----------
 const SUMMARY_KEYS = new Set(["gmd", "tpc", "mix", "cat", "remit"]);
 function filterApplies(f) {
+  if (current && current.ash) return false;
   if (f.ent === "sup") return !!(current && current.asr && ASR && ASR.suppliers);
   if (f.ent === "rep") return !!(current && current.styles && S && S.reps);
   if (f.ent === "ri") return !!(current && current.styles && S && S.ris);
@@ -5150,6 +5181,7 @@ function renderPage() {
   if (page.agedHealth) return renderAged(page, st, main);
   if (page.asr) return renderAsr(page, st, main);
   if (page.refresh) return renderRefresh(page, st, main);
+  if (page.ash) return renderAsh(page, st, main);
   if (page.mk) return renderMk(page, st, main);
   if (page.promo) return renderPromo(page, st, main);
   if (page.cs) return renderCs(page, st, main);

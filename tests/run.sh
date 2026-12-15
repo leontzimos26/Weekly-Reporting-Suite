@@ -2,6 +2,7 @@
 # Builds the dashboard from synthetic data and runs the browser and refresh-function tests.
 # Usage: bash tests/run.sh   (needs: pip install -r requirements.txt; npm ci; a Playwright Chromium)
 set -euo pipefail
+export ASH_TAB_PASSWORD=test-ash  # tests open ASH's Tab with this, not the real password
 cd "$(dirname "$0")/.."
 python3 -m unittest discover -s tests -p 'test_*.py'
 export OUT=tests/out

@@ -1342,6 +1342,21 @@ test("national OOS file: regions and stores from the ASR style file, without LY"
   await p.close();
 });
 
+test("ASH's Tab asks for its own password, then opens until locked", async () => {
+  await tab(page, "ash"); await page.waitForSelector("#ashGate");
+  assert.equal(await page.$eval('#tabs a[href="#ash"]', a => a.textContent), "ASH's Tab");
+  assert.doesNotMatch(await mainText(), /Nothing here yet/);
+  assert.equal(await page.$eval("#filters", f => f.innerHTML), "", "no filters on this tab");
+  await page.fill("#ashPw", "wrong"); await page.click("#ashGate button");
+  await page.waitForSelector("#ashErr:has-text(\"isn't right\")");
+  await page.fill("#ashPw", process.env.ASH_TAB_PASSWORD || "test-ash"); await page.click("#ashGate button");
+  await page.waitForSelector("#ashLock");
+  await tab(page, "summary"); await tab(page, "ash"); await page.waitForTimeout(200);
+  assert.ok(await page.$("#ashLock"), "stays open when coming back to the tab");
+  await tap(page, "#ashLock"); await page.waitForSelector("#ashGate");
+  assert.deepEqual(errors, []);
+});
+
 test("password gate and Data refresh tab", async () => {
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/locked.html`);

@@ -337,6 +337,12 @@ ul.alist { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; fon
 .loading { padding: 60px 16px; text-align: center; color: var(--muted) }
 details.defs { font-size: 12.5px; color: var(--muted); padding: 10px 12px }
 details.defs summary { cursor: pointer; color: var(--ink); font-weight: 500 }
+details.scpick { position: relative }
+details.scpick > summary { list-style: none; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; background: var(--surface); color: var(--ink) }
+details.scpick > summary::-webkit-details-marker { display: none }
+details.scpick .scl { position: absolute; z-index: 40; top: calc(100% + 4px); left: 0; width: 300px; max-height: 380px; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; box-shadow: 0 6px 24px rgba(0,0,0,.12); font-size: 13px }
+details.scpick .scl label { display: flex; gap: 6px; align-items: center; padding: 2px 0 }
+details.scpick .scl h5 { margin: 8px 0 2px; font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em }
 details.defs ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; max-width: 90ch }
 .toast { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 6px; font-size: 13px; z-index: 60 }
 .sumgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 0 }
@@ -2831,14 +2837,148 @@ function olAlerts() {
   add("Supplier", [...olGroup(k => ASR.suppliers[ASR.ol.p[k]]).values()], OOS_LIMIT.loc, 1000, 12);
   return out;
 }
-const ASR_VIEWS = [["overview", "Overview"], ["styles", "Style info"], ["alerts", "Alerts"]];
+// ---------- ASR cover scenario: add days of cover to chosen quintiles and stores, at the file's lowest level ----------
+// Each row of the ASR file (style x location x SKU quintile): daily rate = next 13 wk forecast / 91, position = SOH + in
+// transit (optionally + allocated + on order; negative SOH counts as 0). Units needed at a target = max(0, target days x
+// rate - position). Extra units from the change = needed at the new target - needed at the current target, so a row
+// already covered past the new target adds nothing. Cost = units x the style's unit cost (style data SOH WAC $ / SOH units).
+let scT = 28, scAdd = 7, scQs = new Set(["A"]), scInb = "sit", scWh = false, scRegs = new Set(), scStores = new Set(), scOpen = false;
+const scQ = q => q === "No quintile" ? "NA" : q;
+let scLxC = null;
+const scLx = () => scLxC || (scLxC = (() => { const li = new Map(LOCS.map((l, i) => [l.id, i])); return ASR.locs.id.map(id => li.has(id) ? li.get(id) : -1); })());
+const scRegion = x => x >= 0 ? (isWh(x) ? "Warehouses" : LOCS[x].region || "Unmapped") : "Not in the store index";
+function asrScenario() {
+  // the page's store filter counts only where the page shows it (with the OOS location file); else the scenario's own pickers
+  const R = ASR.rl, st = ASR.styles, mc = masks.cg, ms = masks.sup, ml = masks.loc, locOn = !!(ASR.ol && locSrc()) && storeFilterOn();
+  const lx = scLx(), lOn = ASR.locs.id.map((id, l) => (!scRegs.size || scRegs.has(scRegion(lx[l]))) && (!scStores.size || scStores.has(l)));
+  const qOn = ASR.q.map(q => scQs.has(scQ(q))), T = scT, N = scT + scAdd, all = scInb === "all";
+  const rows = [], skip = { noF: 0, noFsoh: 0 };
+  for (let k = 0; k < R.s.length; k++) {
+    const s = R.s[k];
+    if (!qOn[R.q[k]] || !mc[st.cg[s]] || (ms && st.sup && !ms[st.sup[s]])) continue;
+    const x = lx[R.l[k]]; if (x >= 0 ? locOn && !ml[x] : locOn) continue;
+    if (!scWh && isWh(x)) continue;
+    if (!lOn[R.l[k]]) continue;
+    const pos = Math.max(0, R.sohu[k] + R.sit[k] + (all ? R.soa[k] + R.soo[k] : 0)), f = R.f13[k];
+    if (!(f > 0)) { skip.noF++; skip.noFsoh += Math.max(0, R.sohu[k]); continue; }
+    const r = f / 91, needT = Math.max(0, T * r - pos), needN = Math.max(0, N * r - pos), uc = st.uc ? st.uc[s] : null;
+    rows.push({ k, s, l: R.l[k], x, q: R.q[k], r, pos, soh: Math.max(0, R.sohu[k]), add: needN - needT, top: needN, uc });
+  }
+  return { rows, skip, lx };
+}
+const scZero = () => ({ n: 0, adj: 0, r: 0, pos: 0, soh: 0, add: 0, top: 0, addC: 0, topC: 0, sohC: 0, posC: 0, noC: 0, styles: new Set(), locs: new Set() });
+function scAdd1(a, w) {
+  a.n++; a.r += w.r; a.pos += w.pos; a.soh += w.soh; a.add += w.add; a.top += w.top;
+  if (w.add > 0) { a.adj++; a.styles.add(w.s); a.locs.add(w.l); }
+  if (w.uc === null || w.uc === undefined) { if (w.add > 0) a.noC++; return; }
+  a.addC += w.add * w.uc; a.topC += w.top * w.uc; a.sohC += w.soh * w.uc; a.posC += w.pos * w.uc;
+}
+function scGroup(rows, key) {
+  const m = new Map();
+  for (const w of rows) { const g = key(w); if (g === null) continue; let r = m.get(g); if (!r) m.set(g, r = { label: g, a: scZero() }); scAdd1(r.a, w); }
+  return [...m.values()];
+}
+const scDays = v => v === null || !isFinite(v) ? "–" : nf0.format(v) + " days";
+const SC_COLS = () => [
+  { label: "Style/locs", f: a => a.n, t: "int" }, { label: "Adjusted", f: a => a.adj, t: "int" },
+  { label: "Fcst / wk", f: a => a.r * 7, t: "dec" }, { label: scInb === "all" ? "On hand + inbound + on order" : "On hand + in transit", f: a => a.pos, t: "int" },
+  { label: "Cover now", f: a => div(a.pos, a.r), t: "days" }, { label: "Cover after", f: a => div(a.pos + a.add, a.r), t: "days" },
+  { label: "Extra units", f: a => a.add, t: "int" }, { label: "Extra SOH @ cost", f: a => a.addC, t: "$full" },
+  { label: "SOH @ cost now", f: a => a.sohC, t: "$full" }, { label: "Uplift on SOH cost", f: a => div(a.addC, a.sohC), t: "pct" },
+  { label: "Top-up to new target", f: a => a.top, t: "int" }, { label: "Top-up @ cost", f: a => a.topC, t: "$full" },
+];
+function scTable(rows, firstLabel, { extra = [], max = 520, more = false } = {}) {
+  const cols = [...extra, ...SC_COLS()];
+  const tot = { a: scZero() }; rows.forEach(r => { const a = tot.a; for (const x of ["n", "adj", "r", "pos", "soh", "add", "top", "addC", "topC", "sohC", "posC", "noC"]) a[x] += r.a[x]; r.a.styles.forEach(v => a.styles.add(v)); r.a.locs.forEach(v => a.locs.add(v)); });
+  const cell = (c, r) => { const v = c.f(r.a, r); return `<td class="${c.t === "txt" ? "txt" : ""}">${c.t === "days" ? scDays(v) : c.t === "txt" ? esc(v ?? "") : fmt(v, c.t)}</td>`; };
+  const rowFn = r => `<tr><td class="first" title="${esc(r.label)}">${esc(r.label)}</td>${cols.map(c => cell(c, r)).join("")}</tr>`;
+  const body = more ? firstBatch(rows, rowFn, cols.length + 1) : rows.map(rowFn).join("");
+  const xt = () => ({ cols: cols.map(c => ({ label: c.label, t: c.t === "days" ? "int" : c.t === "$full" ? "$" : c.t })), first: firstLabel,
+    rows: rows.map(r => [r.label, ...cols.map(c => c.f(r.a, r))]), total: ["Total", ...cols.map(c => c.t === "txt" ? "" : c.f(tot.a, tot))] });
+  return { xt, html: rows.length ? `<div class="tscroll" style="max-height:${max}px;min-height:0"><table class="t sm asr"><thead><tr class="c"><th class="first">${esc(firstLabel)}</th>${cols.map(c => `<th${c.t === "txt" ? ' style="text-align:left"' : ""}>${esc(c.label)}</th>`).join("")}</tr></thead><tbody>
+      <tr class="total"><td class="first">Total</td>${cols.map(c => c.t === "txt" ? "<td></td>" : cell(c, tot)).join("")}</tr>${body}</tbody></table></div>` : `<p class="note" style="padding:0 12px">Nothing in this selection.</p>` };
+}
+function renderAsrScenario(head, main, wire) {
+  if (!ASR.rl) { main.innerHTML = head + `<div class="empty">This build has no style x location rows from the ASR file. Rebuild with the ASR OOS file to use the scenario.</div>`; return wire(); }
+  const { rows, skip, lx } = asrScenario(), st = ASR.styles, L = ASR.locs;
+  const T = scZero(), J = scZero(); rows.forEach(w => { scAdd1(T, w); if (w.add > 0) scAdd1(J, w); });
+  const storeName = l => L.name[l] + " (" + L.id[l] + ")";
+  const region = w => scRegion(w.x);
+  const byCost = (a, b) => b.a.addC - a.a.addC || b.a.add - a.a.add;
+  const qList = ASR.q.map(scQ), present = new Set(ASR.q.filter((q, i) => ASR.rl.q.includes(i)).map(scQ));
+  const qt = scTable(scGroup(rows, w => scQ(ASR.q[w.q])).sort((a, b) => qList.indexOf(a.label) - qList.indexOf(b.label)), "Quintile");
+  const rt = ASR.hasLoc ? scTable(scGroup(rows, region).sort(byCost), "Region", { max: 420 }) : null;
+  const lt = ASR.hasLoc ? scTable(scGroup(rows, w => storeName(w.l)).sort(byCost), "Store") : null;
+  const ct = scTable(scGroup(rows, w => CGS[st.cg[w.s]].cat).sort(byCost), "Category", { extra: [] });
+  const sRows = scGroup(rows.filter(w => w.add > 0), w => w.s).sort(byCost).map(r => ({ ...r, s: r.label, label: st.code[r.label] + " " + (st.desc[r.label] || "") }));
+  const sCols = [{ label: "Supplier", f: (a, r) => r && r.s !== undefined ? asrSup(r.s) : "", t: "txt" }, { label: "Category", f: (a, r) => r && r.s !== undefined ? CGS[st.cg[r.s]].cat : "", t: "txt" }, { label: "Stores", f: a => a.locs.size, t: "int" }];
+  const stt = scTable(sRows, styleKey().one, { extra: sCols, more: true, max: 620 });
+  const SK = styleKey();
+  lastTable = stt.xt();
+  xArea("By quintile", qt.xt); if (rt) xArea("By region", rt.xt); if (lt) xArea("By store", lt.xt); xArea("By category", ct.xt); xArea(`By ${SK.one.toLowerCase()}`, stt.xt);
+  // the lowest level: every adjusted style x store x quintile row
+  xArea(`${SK.one} x store detail`, () => xTab(SK.one, [["Description", "txt"], ["Supplier", "txt"], ["Category", "txt"], ["Location ID", "int"], ["Location", "txt"], ["Quintile", "txt"],
+    ["Fcst / wk", "dec"], ["On hand + inbound", "int"], ["Cover now (days)", "int"], ["Cover after (days)", "int"], ["Extra units", "dec"], ["Unit cost", "$2"], ["Extra SOH @ cost", "$"]],
+    rows.filter(w => w.add > 0).sort((a, b) => b.add * (b.uc || 0) - a.add * (a.uc || 0)).map(w => [st.code[w.s], st.desc[w.s] || "", asrSup(w.s), CGS[st.cg[w.s]].cat, L.id[w.l], L.name[w.l], scQ(ASR.q[w.q]),
+      w.r * 7, w.pos, div(w.pos, w.r), div(w.pos + w.add, w.r), w.add, w.uc, w.uc === null ? null : w.add * w.uc])));
+  const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
+  const nT = scT + scAdd;
+  const kp = `<section class="kpis" aria-label="Scenario totals">${[
+    tile("Extra SOH @ cost", fmtBig(T.addC, "$"), `${pctTxt(div(T.addC, T.sohC))} on today's ${fmtBig(T.sohC, "$")} SOH @ cost`),
+    tile("Extra units", fmtBig(T.add), `${nf0.format(scAdd)} days on a ${nf0.format(scT)} day target`),
+    tile("Style/locs adjusted", fmtBig(T.adj), `of ${fmtBig(T.n)} in scope · ${nf0.format(T.styles.size)} ${SK.nouns} · ${nf0.format(T.locs.size)} store${T.locs.size === 1 ? "" : "s"}`),
+    tile("Cover of adjusted rows", `${scDays(div(J.pos, J.r))} → ${scDays(div(J.pos + J.add, J.r))}`, `now → after · all in scope ${scDays(div(T.pos, T.r))} → ${scDays(div(T.pos + T.add, T.r))}`),
+    tile("Top-up to new target", fmtBig(T.topC, "$"), `${fmtBig(T.top)} units to bring every row to ${nf0.format(nT)} days`),
+  ].join("")}</section>`;
+  const qBtns = `<span class="seg" role="group" aria-label="Quintiles">${qList.filter(q => present.has(q)).map(q => `<button data-scq="${esc(q)}" aria-pressed="${scQs.has(q)}">${esc(q)}</button>`).join("")}</span>`;
+  const num = (id, v, lab, max) => `<label class="note" for="${id}">${lab}</label><input type="number" id="${id}" value="${v}" min="0" max="${max}" step="1" style="width:64px" aria-label="${lab}">`;
+  const locNote = ASR.hasLoc ? "" : "The ASR file has no locations, so this runs nationally.";
+  let locUi = "";
+  if (ASR.hasLoc) {
+    const lxs = scLx(), regs = [...new Set(lxs.map(scRegion))].filter(r => scWh || r !== "Warehouses").sort();
+    const regBtns = `<span class="seg" role="group" aria-label="Regions"><button data-screg="" aria-pressed="${!scRegs.size}">All</button>${regs.map(r => `<button data-screg="${esc(r)}" aria-pressed="${scRegs.has(r)}">${esc(r)}</button>`).join("")}</span>`;
+    const inReg = l => (!scRegs.size || scRegs.has(scRegion(lxs[l]))) && (scWh || !isWh(lxs[l]));
+    const byReg = new Map(); L.id.forEach((id, l) => { if (!inReg(l)) return; const r = scRegion(lxs[l]); (byReg.get(r) || byReg.set(r, []).get(r)).push(l); });
+    const nSel = [...scStores].filter(inReg).length;
+    const list = [...byReg.keys()].sort().map(r => `<h5>${esc(r)}</h5>` + byReg.get(r).sort((a, b) => L.name[a].localeCompare(L.name[b])).map(l => `<label><input type="checkbox" data-scst="${l}"${scStores.has(l) ? " checked" : ""}> ${esc(storeName(l))}</label>`).join("")).join("");
+    locUi = `<div class="toolbar" style="border-top:1px solid var(--line)"><label class="note">Regions</label>${regBtns}
+      <label class="note">Stores</label><details class="scpick"${scOpen ? " open" : ""}><summary>${nSel ? `${nSel} store${nSel === 1 ? "" : "s"} picked` : "All stores"} ▾</summary><div class="scl"><button class="btn" data-scclr="1"${nSel ? "" : " disabled"}>Clear (all stores)</button>${list}</div></details>
+      ${mfSeg("scwh", scWh ? "1" : "0", [["0", "Stores only"], ["1", "Include warehouses"]], "Warehouses")}</div>`;
+  }
+  const notes = [];
+  if (skip.noF) notes.push(`${nf0.format(skip.noF)} style/locs in scope have no forecast, so no cover, and are left out (${nf0.format(skip.noFsoh)} units on hand).`);
+  if (T.noC) notes.push(`${nf0.format(T.noC)} adjusted style/locs have no unit cost (style not in the style data with stock), so they add units but no cost.`);
+  main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Cover scenario</h2>
+      ${num("scT", scT, "Current target (days)", 365)}${num("scAdd", scAdd, "Add days", 365)}
+      <label class="note">Quintiles</label>${qBtns}
+      <label class="note">Position</label>${mfSeg("scinb", scInb, [["sit", "On hand + in transit"], ["all", "+ allocated + on order"]], "Position")}
+      <span class="spacer"></span><span class="note">${esc(locNote)}</span></div>${locUi}
+      <p class="note" style="padding:0 12px 8px">Worked out on every style × store × SKU quintile row of the ASR file. Daily rate = next 13 weeks' replen forecast ÷ 91. Position = SOH + in transit units${scInb === "all" ? " + allocated + on order" : ""} (negative SOH counts as 0). Units needed at a target = target days × daily rate − position, floored at 0. <b>Extra units</b> = needed at ${nf0.format(nT)} days − needed at ${nf0.format(scT)} days, so a row already past ${nf0.format(nT)} days adds nothing and a row below ${nf0.format(scT)} days adds the full ${nf0.format(scAdd)} days. <b>Extra SOH @ cost</b> = extra units × the ${SK.one.toLowerCase()}'s unit cost (SOH WAC $ ÷ SOH units in the style data). <b>Top-up to new target</b> also counts the shortfall rows already have against the current target. Warehouses (store index type Warehouse) are ${scWh ? "included" : "left out"}. The category and supplier filters apply.${notes.length ? " " + notes.join(" ") : ""}</p></section>
+    ${kp}
+    <section class="card"><div class="toolbar"><h2>By quintile</h2></div>${qt.html}</section>
+    ${rt ? `<section class="card"><div class="toolbar"><h2>By region</h2></div>${rt.html}</section>` : ""}
+    ${lt ? `<section class="card"><div class="toolbar"><h2>By store</h2><span class="note">Biggest extra cost first.</span></div>${lt.html}</section>` : ""}
+    <section class="card"><div class="toolbar"><h2>By category</h2></div>${ct.html}</section>
+    <section class="card"><div class="toolbar"><h2>By ${SK.one.toLowerCase()}</h2><span class="note">${SK.many} with extra units, biggest extra cost first. Export to Excel has the ${SK.one.toLowerCase()} × store detail.</span></div>${stt.html}</section>`;
+  const setN = (id, fn) => { const e = $("#" + id); if (e) e.onchange = () => { const v = Math.max(0, Math.round(+e.value || 0)); fn(v); renderPage(); }; };
+  setN("scT", v => scT = v); setN("scAdd", v => scAdd = v);
+  $$("[data-scq]").forEach(b => b.onclick = () => { const q = b.dataset.scq; scQs.has(q) ? scQs.delete(q) : scQs.add(q); renderPage(); });
+  $$("[data-scinb]").forEach(b => b.onclick = () => { scInb = b.dataset.scinb; renderPage(); });
+  $$("[data-scwh]").forEach(b => b.onclick = () => { scWh = b.dataset.scwh === "1"; renderPage(); });
+  $$("[data-screg]").forEach(b => b.onclick = () => { const r = b.dataset.screg; if (!r) scRegs.clear(); else scRegs.has(r) ? scRegs.delete(r) : scRegs.add(r); renderPage(); });
+  const dp = $("details.scpick"); if (dp) dp.ontoggle = () => { scOpen = dp.open; };
+  $$("[data-scst]").forEach(c => c.onchange = () => { const l = +c.dataset.scst; c.checked ? scStores.add(l) : scStores.delete(l); scOpen = true; renderPage(); });
+  $$("[data-scclr]").forEach(b => b.onclick = e => { e.preventDefault(); scStores.clear(); scOpen = true; renderPage(); });
+  wire();
+}
+const ASR_VIEWS = [["overview", "Overview"], ["styles", "Style info"], ["alerts", "Alerts"], ["scenario", "Cover scenario"]];
 function renderAsr(page, st, main) {
   if (!ASR) { main.innerHTML = `<div class="empty">The ASR data isn't in this build.</div>`; return; }
   if (!ASR_VIEWS.some(v => v[0] === asrView)) asrView = "overview";
   if (asrView === "overview" && !ASR.ol) return renderAsrLegacy(page, st, main);
   const qList = ASR.ol ? ASR.ol.q : ASR.q;
   const qSeg = mfSeg("asrq", asrQ, [["all", "All"], ...qList.map(q => [q, q === "No quintile" ? "NA" : q])], "Quintile");
-  const head = `<section class="card"><div class="toolbar"><h2>Automatic replenishment (ASR)</h2>${mfSeg("asrv", asrView, ASR_VIEWS, "ASR view")}<span class="spacer"></span><label class="note">Quintile</label>${qSeg}${exportBtns()}</div></section>`;
+  const head = `<section class="card"><div class="toolbar"><h2>Automatic replenishment (ASR)</h2>${mfSeg("asrv", asrView, ASR_VIEWS, "ASR view")}<span class="spacer"></span>${asrView === "scenario" ? "" : `<label class="note">Quintile</label>${qSeg}`}${exportBtns()}</div></section>`;
   const wire = () => {
     $$("[data-asrv]").forEach(b => b.onclick = () => { asrView = b.dataset.asrv; renderPage(); });
     $$("[data-asrq]").forEach(b => b.onclick = () => { asrQ = b.dataset.asrq; renderPage(); });
@@ -2847,6 +2987,7 @@ function renderAsr(page, st, main) {
     const q = $("#asrSq"); if (q) { let t = 0; q.oninput = () => { clearTimeout(t); t = setTimeout(() => { asrSq = q.value; const pos = q.selectionStart; renderPage(); const n = $("#asrSq"); n.focus(); n.setSelectionRange(pos, pos); }, 250); }; }
     wireExport();
   };
+  if (asrView === "scenario") return renderAsrScenario(head, main, wire);
   if (asrView !== "overview" && !S) {
     main.innerHTML = head + `<div class="loading">Loading style data…</div>`; wire();
     ensureStyles().then(() => { masksBySig.clear(); rebuildMasks(); if (current === page) renderPage(); },

@@ -74,6 +74,39 @@ test("table views and toggles", async () => {
   assert.deepEqual(errors, []);
 });
 
+test("ASR cover scenario: extra units at style x store x quintile, by quintile and store, cost, store pick", async () => {
+  await tab(page, "asr"); await page.waitForTimeout(300);
+  await page.click('[data-asrv="scenario"]'); await page.waitForTimeout(500);
+  assert.match(await mainText(), /Cover scenario/); assert.match(await mainText(), /Extra SOH @ cost/i);
+  const setNum = async (id, v) => { await page.fill("#" + id, String(v)); await page.$eval("#" + id, e => e.dispatchEvent(new Event("change"))); await page.waitForTimeout(300); };
+  // every quintile on, so the check below covers all rows
+  for (const q of await page.$$eval("[data-scq]", bs => bs.filter(b => b.getAttribute("aria-pressed") !== "true").map(b => b.dataset.scq))) { await page.click(`[data-scq="${q}"]`); await page.waitForTimeout(200); }
+  await setNum("scT", 28); await setNum("scAdd", 7);
+  const col = async (label, first = "Quintile") => page.$$eval("#main table.asr", (ts, [label, first]) => { const t = ts.find(x => x.querySelector("th.first")?.textContent === first);
+    const h = [...t.querySelectorAll("thead th")].map(x => x.textContent); return +t.querySelector("tr.total").cells[h.indexOf(label)].textContent.replace(/[^\d.-]/g, ""); }, [label, first]);
+  const total = () => col("Extra units");
+  assert.ok(await total() > 0, "fixtures give some extra units");
+  // every row below the current target: each adds the full 7 days, so extra units = 7 x daily rate = forecast a week
+  await setNum("scT", 3650);
+  assert.ok(Math.abs(await total() - await col("Fcst / wk")) <= 1, "7 extra days below target = a week of forecast");
+  // a 0 day target: extra units = the full top-up to the new target
+  await setNum("scT", 0);
+  assert.equal(await total(), await col("Top-up to new target"));
+  // store and quintile tables agree
+  assert.equal(await col("Extra units", "Store"), await total());
+  await setNum("scT", 28);
+  await setNum("scAdd", 0); assert.equal(await total(), 0, "no extra days, no extra units");
+  await setNum("scAdd", 7);
+  // one store picked: the store table has just that store
+  await page.click("details.scpick summary"); await page.click("[data-scst]"); await page.waitForTimeout(300);
+  const stores = await page.$$eval("table.asr", ts => { const t = ts.find(x => x.querySelector("th.first")?.textContent === "Store"); return t ? t.querySelectorAll("tbody tr:not(.total)").length : -1; });
+  assert.equal(stores, 1);
+  await page.click("[data-scclr]"); await page.waitForTimeout(300);
+  assert.match(await page.$eval("details.scpick summary", e => e.textContent), /All stores/);
+  await page.click('[data-asrv="overview"]'); await page.waitForTimeout(300);
+  assert.deepEqual(errors, []);
+});
+
 test("Brand and Product type: online mix TY, LY and Var, on the rows underneath and the totals", async () => {
   const pct = x => x && /%/.test(x) ? parseFloat(x.replace(/[^\d.-]/g, "")) : null;
   for (const [id, under] of [["brand", "pt"], ["product-type", "brand"]]) {
@@ -1719,7 +1752,7 @@ test("Category report and WSSI: Sell Thru % for LY, BD, CP and TY between Sales 
 
 test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, TPC quintile mix), Style info, Alerts", async () => {
   await tab(page, "asr"); await page.waitForTimeout(300);
-  assert.deepEqual(await page.$$eval("[data-asrv]", b => b.map(x => x.textContent)), ["Overview", "Style info", "Alerts"]);
+  assert.deepEqual(await page.$$eval("[data-asrv]", b => b.map(x => x.textContent)), ["Overview", "Style info", "Alerts", "Cover scenario"]);
   await page.click('[data-asrv="overview"]'); await page.waitForTimeout(500);
   const ov = await mainText();
   for (const t of ["In stock", "Out of stock % by quintile, TY vs LY", "Out of stock % by region and quintile", "Share of last 13 weeks sales by quintile, by TPC", "By quintile", "Drill down", "By region", "By category", "By supplier", "By store"])

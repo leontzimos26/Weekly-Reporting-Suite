@@ -3806,7 +3806,9 @@ function asrOosBy() {
   asrOosMap = new Map(); if (!ASR) return asrOosMap;
   const st = ASR.styles, sq = ASR.sq;
   for (let k = 0; k < sq.s.length; k++) {
-    const c = String(st.code[sq.s[k]]); let o = asrOosMap.get(c); if (!o) asrOosMap.set(c, o = { skuloc: 0, oos: 0 });
+    // keyed the way the build joined the ASR file to the style data (k): a style colour ASR file against a
+    // style-level style export is summed to the style number, so the Top 100 lookup by style code finds it
+    const c = String(st.k ? st.k[sq.s[k]] : st.code[sq.s[k]]); let o = asrOosMap.get(c); if (!o) asrOosMap.set(c, o = { skuloc: 0, oos: 0 });
     o.skuloc += sq.skuloc[k]; o.oos += sq.oos[k];
   }
   return asrOosMap;
@@ -3859,7 +3861,7 @@ function topStyles(st) {
   const keys = STYLE_KEYS(), oo = asrOosBy();
   const top = idx.slice(0, st.topN).map((x, k) => {
     const i = T.first[x], a = {}; for (const key of keys) a[key] = T.acc[key][x];
-    const o = oo.get(String(S.style[i])); a.skuloc = o ? o.skuloc : 0; a.oos = o ? o.oos : 0;
+    const sc = String(S.style[i]), o = oo.get(sc) || oo.get((sc.match(/^\s*(\d+)\s/) || [])[1]); a.skuloc = o ? o.skuloc : 0; a.oos = o ? o.oos : 0;
     const r = { style: S.style[i], desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], scol: S.scol ? S.scol[i] : 0, sup: S.supplier ? S.supplier[i] : 0, a, rank: k + 1 };
     if (T.rp && T.rp[x] >= 0) r.rp = T.rp[x];
     if (T.ri && T.ri[x] >= 0) r.ri = T.ri[x];

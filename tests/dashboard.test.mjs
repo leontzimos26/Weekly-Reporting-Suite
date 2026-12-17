@@ -1200,14 +1200,15 @@ test("split build: style data loads from its own file when a style tab opens, pl
   } finally { srv.close(); }
 });
 
-test("Top styles: OOS % from a style colour ASR file against style-level style data", async () => {
+for (const [file, what] of [["mixed-asr", "a style colour ASR file against style-level style data"], ["reverse-asr", "a style-level ASR file against style colour style data"]])
+test(`Top styles: OOS % from ${what}`, async () => {
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
-  await p.goto(`file://${process.cwd()}/${OUT}/mixed-asr.html`); await p.waitForSelector("#tabs a", { timeout: 60000 });
+  await p.goto(`file://${process.cwd()}/${OUT}/${file}.html`); await p.waitForSelector("#tabs a", { timeout: 60000 });
   await tab(p, "top-styles"); await p.waitForTimeout(800);
   const head = await p.$$eval("#main thead tr.c th", t => t.map(x => x.textContent.trim()));
   const io = head.indexOf("OOS %"); assert.ok(io > 0, head.join("|"));
   const cells = await p.$$eval("#main tbody tr:not(.total)", (t, io) => t.map(x => x.cells[io] ? x.cells[io].textContent.trim() : ""), io);
-  assert.ok(cells.some(c => /%/.test(c)), "OOS % matched on the style number: " + cells.slice(0, 5).join("|"));
+  assert.ok(cells.some(c => /%/.test(c)), file + ": OOS % matched on the style number: " + cells.slice(0, 5).join("|"));
   assert.deepEqual(errs, []); await p.close();
 });
 

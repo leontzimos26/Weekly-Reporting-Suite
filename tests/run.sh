@@ -20,6 +20,9 @@ python3 dashboard/build_dashboard.py "${SC_ARGS[@]}" --out "$OUT/stylecolour.htm
 # a style colour ASR file against style-level style data (the ASR figures sum to the style number)
 MX_ARGS=("${ARGS[@]}"); for i in "${!MX_ARGS[@]}"; do case "${MX_ARGS[$i]}" in "$F/ASR OOS.xlsx") MX_ARGS[$i]="$OUT/sc/ASR OOS.xlsx";; esac; done
 python3 dashboard/build_dashboard.py "${MX_ARGS[@]}" --out "$OUT/mixed-asr.html"
+# and the reverse: style colour style data against a style-level ASR file (each colour gets its style's OOS %)
+RV_ARGS=("${ARGS[@]}"); for i in "${!RV_ARGS[@]}"; do case "${RV_ARGS[$i]}" in "$F/STYLE INFO.xlsx") RV_ARGS[$i]="$OUT/sc/STYLE INFO.xlsx";; esac; done
+python3 dashboard/build_dashboard.py "${RV_ARGS[@]}" --out "$OUT/reverse-asr.html"
 # no OOS location file at all (the ASR file alone, as before it existed)
 NO_ARGS=(); skip=0; for a in "${ARGS[@]}"; do if [ $skip = 1 ]; then skip=0; continue; fi; if [ "$a" = "--oos-loc" ]; then skip=1; continue; fi; NO_ARGS+=("$a"); done
 python3 dashboard/build_dashboard.py "${NO_ARGS[@]}" --out "$OUT/no-oos-loc.html"

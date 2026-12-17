@@ -3799,19 +3799,27 @@ const STYLE_COLS = [
 const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","sohu_ly","aged","osu","su_ly","suhly","osd","oshd","sit","soo"];
 const STYLE_WS = { wsu: "su", wsuh: "suh", wsohu: "sohu" }; // wholesale-only copies for sell-through
 const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","aged","osd","oshd"]);
-// OOS by style code from the ASR extract, built once
+// OOS by style code from the ASR extract, built once. Each ASR code is filed as written (style, style colour or SKU),
+// and each style colour ("100997110 Blush") is also added up to its style number ("s:" keys), so asrOosFor() can match
+// the style data at whichever level the two files share: style colour or SKU as is, a style to its colours' total,
+// or a style colour to a style-level ASR row. Codes match ignoring capitals and extra spaces.
 let asrOosMap = null;
+const asrCode = c => String(c).trim().replace(/\s+/g, " ").toUpperCase();
+const asrStyleNo = c => (c.match(/^(\d+)[ \-/]+\S/) || [])[1];
 function asrOosBy() {
   if (asrOosMap) return asrOosMap;
   asrOosMap = new Map(); if (!ASR) return asrOosMap;
   const st = ASR.styles, sq = ASR.sq;
+  const add = (c, k) => { let o = asrOosMap.get(c); if (!o) asrOosMap.set(c, o = { skuloc: 0, oos: 0 }); o.skuloc += sq.skuloc[k]; o.oos += sq.oos[k]; };
   for (let k = 0; k < sq.s.length; k++) {
-    // keyed the way the build joined the ASR file to the style data (k): a style colour ASR file against a
-    // style-level style export is summed to the style number, so the Top 100 lookup by style code finds it
-    const c = String(st.k ? st.k[sq.s[k]] : st.code[sq.s[k]]); let o = asrOosMap.get(c); if (!o) asrOosMap.set(c, o = { skuloc: 0, oos: 0 });
-    o.skuloc += sq.skuloc[k]; o.oos += sq.oos[k];
+    const c = asrCode(st.code[sq.s[k]]), n = asrStyleNo(c);
+    add(c, k); if (n) add("s:" + n, k);
   }
   return asrOosMap;
+}
+function asrOosFor(code) {
+  const m = asrOosBy(), c = asrCode(code), n = asrStyleNo(c);
+  return m.get(c) || (/^\d+$/.test(c) ? m.get("s:" + c) : n ? m.get(n) : undefined);
 }
 const RANK_NOUN = { sohu: "stocked", wac: "stocked", aged: "aged" };
 const RANK_BY = [["s","Sales $"],["su","Sales units"],["gp","2nd GP $"],["sohu","SOH units"],["wac","SOH cost"],["aged","Aged stock cost"]];
@@ -3858,10 +3866,10 @@ function topStyles(st) {
     idx.push(x);
   }
   idx.sort((x, y) => rv[y] - rv[x]);
-  const keys = STYLE_KEYS(), oo = asrOosBy();
+  const keys = STYLE_KEYS();
   const top = idx.slice(0, st.topN).map((x, k) => {
     const i = T.first[x], a = {}; for (const key of keys) a[key] = T.acc[key][x];
-    const sc = String(S.style[i]), o = oo.get(sc) || oo.get((sc.match(/^\s*(\d+)\s/) || [])[1]); a.skuloc = o ? o.skuloc : 0; a.oos = o ? o.oos : 0;
+    const o = asrOosFor(S.style[i]); a.skuloc = o ? o.skuloc : 0; a.oos = o ? o.oos : 0;
     const r = { style: S.style[i], desc: S.desc[i], brand: S.brand[i], pt: S.pt[i], cg: S.cg[i], colour: S.colour[i], pcol: S.pcol[i], scol: S.scol ? S.scol[i] : 0, sup: S.supplier ? S.supplier[i] : 0, a, rank: k + 1 };
     if (T.rp && T.rp[x] >= 0) r.rp = T.rp[x];
     if (T.ri && T.ri[x] >= 0) r.ri = T.ri[x];

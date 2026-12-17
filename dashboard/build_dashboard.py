@@ -774,6 +774,36 @@ def build(args):
         asr["lq"] = {"l": lq["loc"].map(l_ix).tolist(), "c": lq["ci"].astype(int).tolist(), "q": lq["qi"].tolist(), "p": lq["sp"].astype(int).tolist(),
                      **{k: (np.round(lq[k].to_numpy(), 1).tolist() if k in ("sohr", "f13") else lq[k].to_numpy().astype(int).tolist()) for k in keys}}
         print(f"asr: {len(asr['styles']['code']):,} styles, {len(asr['sq']['s']):,} style x quintile rows")
+        # ---- cover scenario: the file's own rows (style x location x quintile), and a cost per unit for each style ----
+        # unit cost = the style's SOH WAC $ / SOH units from the style data; a style with no stock there takes its ASR
+        # retail per unit (SOH $ / SOH units) x its class group's cost to retail ratio from the style data
+        wc = sty.assign(_k=sty["_code"]).groupby("_k")[["SOH WAC $", "SOH Un"]].sum().reindex(codes)
+        uc = (wc["SOH WAC $"] / wc["SOH Un"].where(wc["SOH Un"] > 0)).where(lambda v: v > 0).to_numpy(dtype=float, copy=True)
+        cg_r = {}
+        if "SOH $" in sty:
+            g = sty.groupby("cg")[["SOH WAC $", "SOH $"]].sum()
+            g = g[(g["SOH $"] > 0) & (g["SOH WAC $"] > 0)]
+            cg_r = (g["SOH WAC $"] / g["SOH $"]).to_dict()
+        ar = _a.groupby("style")[["sohr", "sohu"]].sum()
+        ar_u = (ar["sohr"] / ar["sohu"].where(ar["sohu"] > 0)).reindex(asr["styles"]["code"]).to_numpy()
+        src = []
+        for i, ci in enumerate(asr["styles"]["cg"]):
+            if np.isfinite(uc[i]):
+                src.append(0)
+                continue
+            r = cg_r.get(cgs[ci]["id"])
+            if r and np.isfinite(ar_u[i]):
+                uc[i] = ar_u[i] * r; src.append(1)
+            else:
+                uc[i] = np.nan; src.append(2)
+        asr["styles"]["uc"] = [round(float(v), 2) if np.isfinite(v) else None for v in uc]
+        asr["styles"]["ucs"] = src  # 0 = style WAC, 1 = ASR retail x class group cost ratio, 2 = no cost
+        s_ix = {s: i for i, s in enumerate(asr["styles"]["code"])}
+        asr["rl"] = {"s": _a["style"].map(s_ix).astype(int).tolist(), "l": _a["loc"].map(l_ix).astype(int).tolist(), "q": _a["qi"].astype(int).tolist(),
+                     **{k: _a[k].round().astype(int).tolist() for k in ("sohu", "sit", "soa", "soo")},
+                     "f13": np.round(_a["f13"].to_numpy(), 2).tolist()}
+        print(f"asr scenario: {len(_a):,} style x location x quintile rows; unit cost from style WAC for {src.count(0):,} styles, "
+              f"class group ratio for {src.count(1):,}, none for {src.count(2):,}")
         # each style's quintile from the OOS style data: the quintile it holds in the most store sku-locations
         # (a style can sit in different quintiles by store), into the style data's replen quintile
         qa = _a[_a["q"].str.fullmatch(r"(?i)[A-E].*")].assign(k=lambda d: d["style"].map(jk))

@@ -1607,8 +1607,8 @@ function renderAsrLegacy(page, st, main) { // the ASR file's own overview, when 
 // first day, so a campaign that moved a week is compared run to run, and extra days on either side are listed.
 let CSD = null, csCamp = -1, csEv = ""; // csEv: one TY event of the campaign ("Wk 15 · Super Weekend"), "" = all its events
 // csView: "week" (Week / Event view, day by day) or "merch" (Merchandise view); csMwk: the Merchandise view's week (0 = all);
-// csMday: one TY day of that week (0 = the whole week); csLv: the merchandise levels on in the Merchandise view
-let csView = "week", csMwk = 0, csMday = 0, csLv = new Set(["gmd", "remit", "tpc", "mix", "cat", "cg", "brand"]);
+// csMdays: the TY days of that week ticked (empty = the whole week); csLv: the merchandise levels on in the Merchandise view
+let csView = "week", csMwk = 0, csMdays = new Set(), csLv = new Set(["gmd", "remit", "tpc", "mix", "cat", "cg", "brand"]);
 const CS_VIEWS = [["week", "Week / Event view"], ["merch", "Merchandise view"], ["days", "Days out"]];
 const CS_M = [["cs", "Consumer spend"], ["bm", "B&M"], ["on", "Online"]];
 const csDate = d => prDateFmt.format(new Date(d * 864e5));
@@ -1763,7 +1763,7 @@ function renderCs(page, st, main) {
 }
 function csWireCommon() {
   $$("[data-csv]").forEach(b => b.onclick = () => { csView = b.dataset.csv; renderPage(); });
-  const sc = $("#csCamp"); if (sc) sc.onchange = () => { csCamp = +sc.value; csEv = ""; csMday = 0; renderPage(); };
+  const sc = $("#csCamp"); if (sc) sc.onchange = () => { csCamp = +sc.value; csEv = ""; csMdays.clear(); renderPage(); };
   const se = $("#csEv"); if (se) se.onchange = () => { csEv = se.value; renderPage(); };
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   const cp = $("#copy"); if (cp) cp.onclick = copyTable;
@@ -1796,8 +1796,8 @@ function csMerchDays() {
   const { rows } = csBuild(new Map()), ty = [], ly = [], wkDays = [];
   for (const g of rows) for (const r of g.days) if (csMwk && csWk(r.d) === csMwk) wkDays.push({ d: r.d, l: r.l });
   wkDays.sort((a, b) => a.d - b.d);
-  if (csMday && !wkDays.some(x => x.d === csMday)) csMday = 0;
-  for (const g of rows) for (const r of g.days) if ((!csMwk || csWk(r.d) === csMwk) && (!csMday || r.d === csMday)) { ty.push(r.d); ly.push(r.l); }
+  for (const d of [...csMdays]) if (!wkDays.some(x => x.d === d)) csMdays.delete(d);
+  for (const g of rows) for (const r of g.days) if ((!csMwk || csWk(r.d) === csMwk) && (!csMdays.size || csMdays.has(r.d))) { ty.push(r.d); ly.push(r.l); }
   return { ty, ly, wkDays };
 }
 const csCgLabel = c => CGS[c].desc + " (" + CGS[c].id + ")";
@@ -1869,13 +1869,14 @@ function renderCsMerch(page, st, main) {
   const total = leaves.reduce((t, r) => csAdd(t, r.a), {});
   const first = levels.length ? levels.map(csLvName).join(" / ") : "Total";
   const wkLab = w => `Wk ${w} · ${csDate(CSD.s0 + (w - 1) * 7)} – ${csDate(CSD.s0 + (w - 1) * 7 + 6)}`;
-  const per = [csCamp >= 0 ? esc(PR.camps[csCamp].trim()) + (csEv ? ` · ${esc(csEv)}` : "") : "", csMwk ? `Wk ${csMwk}` : csCamp < 0 ? "Season to date" : "", csMday ? esc(csLong(csMday)) : ""].filter(Boolean).join(" · ");
-  const lyOf = csMday ? (wkDays.find(x => x.d === csMday) || {}).l : null;
-  const tl = csMday ? `${csLong(csMday)}${lyOf != null ? ` vs ${csLong(lyOf)}` : ""}` : `${csCamp >= 0 ? (csEv ? "Event" : "Campaign") : csMwk ? "Week" : "Season"} to date${ty.length ? ` · ${ty.length} day${ty.length === 1 ? "" : "s"}` : ""}`;
+  // days ticked: "Wed 17 Dec" (one) or "Wed & Thu" (several)
+  const picked = wkDays.filter(x => csMdays.has(x.d)), dayNames = picked.map(x => csDay(x.d)).join(picked.length > 2 ? ", " : " & ");
+  const per = [csCamp >= 0 ? esc(PR.camps[csCamp].trim()) + (csEv ? ` · ${esc(csEv)}` : "") : "", csMwk ? `Wk ${csMwk}` : csCamp < 0 ? "Season to date" : "", picked.length === 1 ? esc(csLong(picked[0].d)) : picked.length ? esc(dayNames) : ""].filter(Boolean).join(" · ");
+  const tl = picked.length === 1 ? `${csLong(picked[0].d)} vs ${csLong(picked[0].l)}` : picked.length ? `${dayNames} · ${picked.length} days vs the same weekdays LY` : `${csCamp >= 0 ? (csEv ? "Event" : "Campaign") : csMwk ? "Week" : "Season"} to date${ty.length ? ` · ${ty.length} day${ty.length === 1 ? "" : "s"}` : ""}`;
   const rowHtml = csMerchRowHtml(cols);
   const wkSel = `<label class="note" for="csWk">Week</label><select id="csWk" aria-label="Week"><option value="0"${csMwk ? "" : " selected"}>${csCamp < 0 ? "Season to date" : "Every week"}</option>${Array.from({ length: nWk }, (_, i) => nWk - i).map(w => `<option value="${w}"${w === csMwk ? " selected" : ""}>${esc(wkLab(w))}${w === nWk && CSD.last < CSD.s0 + w * 7 - 1 ? " (to date)" : ""}</option>`).join("")}</select>`
-    // a day of the week picked (each TY day beside its LY day)
-    + (csMwk ? `<label class="note" for="csDay">Day</label><select id="csDay" aria-label="Day"><option value="0"${csMday ? "" : " selected"}>Whole week</option>${wkDays.map(x => `<option value="${x.d}"${x.d === csMday ? " selected" : ""}>${esc(csDay(x.d) + " " + csDate(x.d))} (LY ${esc(csDay(x.l) + " " + csDate(x.l))})</option>`).join("")}</select>` : "");
+    // days of the week picked, any mix ticked on (each TY day beside its LY day); none ticked = the whole week
+    + (csMwk ? `<label class="note">Days</label><span class="seg" id="csDays" role="group" aria-label="Days of the week"><button data-csday="0" aria-pressed="${!csMdays.size}" title="Every day of the week">Whole week</button>${wkDays.map(x => `<button data-csday="${x.d}" aria-pressed="${csMdays.has(x.d)}" title="${esc(csLong(x.d))} vs LY ${esc(csLong(x.l))}">${esc(csDay(x.d) + " " + csDate(x.d))}</button>`).join("")}</span>` : "");
   const opt = PR ? `<label class="note" for="csCamp">Event</label><select id="csCamp" aria-label="Promotional campaign"><option value="-1"${csCamp < 0 ? " selected" : ""}>None: every day</option>${camps.map(ci => `<option value="${ci}"${ci === csCamp ? " selected" : ""}>${esc(PR.camps[ci])}</option>`).join("")}</select>`
     + (evs.length ? `<select id="csEv" aria-label="Event within the campaign"><option value=""${csEv ? "" : " selected"}>All events</option>${evs.map(n => `<option value="${esc(n)}"${n === csEv ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>` : "") : "";
   const lvSeg = csLvSeg(hasBrand), mergeNote = csMergeNote(hasBrand, levels, leaves);
@@ -1888,11 +1889,11 @@ function renderCsMerch(page, st, main) {
     <div class="tscroll"><table class="t">${headerHtml(cols, first, { sort: "", dir: -1 })}<tbody>
       <tr class="total"><td class="first">${esc(tl)}</td>${cellsHtml(cols, total)}</tr>${firstBatch(rows, rowHtml, cols.length + 1)}
     </tbody></table>${ty.length ? levels.length ? "" : `<div class="empty">Turn on a merchandise level to break the total down.</div>` : `<div class="empty">No days for this ${csCamp >= 0 ? (csEv ? "event" : "campaign") : "week"} up to ${esc(csDay(CSD.last) + " " + csDate(CSD.last))}.</div>`}</div>
-    <p class="note" style="padding:8px 12px 12px">Customer Spend Report, as at ${esc(csDay(CSD.last))} ${esc(csDate(CSD.last))} ${csYear(CSD.last)}, summed over the days picked: the season to date, one week (Sunday to Saturday) or one day of it, or a campaign or one of its events${PR ? " (its days lined up with LY's run as in the Week / Event view; LY-only and incremental days count too)" : ""}. LY is the same retail week and weekday of the season before. Turn levels on or off in any mix: they nest GM Department, Remit, TPC, merchandise mix, category, class group, brand, and each level on subtotals the ones inside it. Where a remit has the same name as its GM Department, it isn't repeated as its own line. ${hasBrand ? "A class group with one brand in the period shows as the class group; spend with no brand under a class group with several is Other (no brand)." : "The Customer Spend Report in this build has no Parent Brand column, so the brand level is off: add Parent Brand (after Weekday) to the export to break class groups down by brand."}${mergeNote} The class group filters apply.</p>
+    <p class="note" style="padding:8px 12px 12px">Customer Spend Report, as at ${esc(csDay(CSD.last))} ${esc(csDate(CSD.last))} ${csYear(CSD.last)}, summed over the days picked: the season to date, one week (Sunday to Saturday) or any days of it, or a campaign or one of its events${PR ? " (its days lined up with LY's run as in the Week / Event view; LY-only and incremental days count too)" : ""}. LY is the same retail week and weekday of the season before. Turn levels on or off in any mix: they nest GM Department, Remit, TPC, merchandise mix, category, class group, brand, and each level on subtotals the ones inside it. Where a remit has the same name as its GM Department, it isn't repeated as its own line. ${hasBrand ? "A class group with one brand in the period shows as the class group; spend with no brand under a class group with several is Other (no brand)." : "The Customer Spend Report in this build has no Parent Brand column, so the brand level is off: add Parent Brand (after Weekday) to the export to break class groups down by brand."}${mergeNote} The class group filters apply.</p>
   </section>`;
   $$("[data-cslv]").forEach(b => b.onclick = () => { const k = b.dataset.cslv; csLv.has(k) ? csLv.delete(k) : csLv.add(k); renderPage(); });
-  const sw = $("#csWk"); if (sw) sw.onchange = () => { csMwk = +sw.value; csMday = 0; renderPage(); };
-  const sd = $("#csDay"); if (sd) sd.onchange = () => { csMday = +sd.value; renderPage(); };
+  const sw = $("#csWk"); if (sw) sw.onchange = () => { csMwk = +sw.value; csMdays.clear(); renderPage(); };
+  $$("[data-csday]").forEach(b => b.onclick = () => { const d = +b.dataset.csday; if (!d) csMdays.clear(); else csMdays.has(d) ? csMdays.delete(d) : csMdays.add(d); renderPage(); });
   csWireCommon();
 }
 // ---------- Consumer Spend: Days out ----------

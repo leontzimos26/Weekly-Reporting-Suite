@@ -772,7 +772,7 @@ test("Consumer Spend Merchandise view: TPC > mix > category > class group > bran
   assert.deepEqual(errors, []);
 });
 
-test("Consumer Spend Merchandise view: GM Department and Remit above TPC, no repeat where they match; day picker", async () => {
+test("Consumer Spend Merchandise view: GM Department and Remit above TPC, no repeat where they match; days picker", async () => {
   await tab(page, "consumer-spend"); await page.click('[data-csv="merch"]'); await page.waitForTimeout(300);
   const n = s => +s.replace(/[$,]/g, "");
   const rows = () => page.$$eval("#main tbody tr", trs => trs.map(tr => ({ cls: tr.className, pad: parseInt(tr.cells[0].style.paddingLeft) || 0, td: [...tr.cells].map(x => x.textContent.trim()) })));
@@ -791,21 +791,28 @@ test("Consumer Spend Merchandise view: GM Department and Remit above TPC, no rep
   const d1pad = under.find(x => x.cls === "sub d1").pad;
   assert.ok(under.some(x => x.cls === "" && x.pad === d1pad), "the matching remit's TPCs sit straight under the GM Department");
   assert.ok(Math.abs(under.filter(x => x.pad === d1pad).reduce((a, x) => a + n(x.td[1]), 0) - n(r[ap].td[1])) <= 10, "nothing lost or counted twice");
-  // a day of a week: picker shows once a week is picked, its total sits inside the week's
-  assert.equal(await page.$("#csDay"), null);
+  // days of a week: buttons show once a week is picked; any mix of days can be ticked, and they add up to the week
+  assert.equal(await page.$("#csDays"), null);
   await page.selectOption("#csWk", "17"); await page.waitForTimeout(300);
   const wk = n((await rows())[0].td[1]);
-  const days = await page.$$eval("#csDay option", o => o.map(x => [x.value, x.textContent]));
-  assert.equal(days.length, 8, days.join("|")); assert.match(days[1][1], /^Sun .*\(LY Sun /);
-  let sum = 0;
-  for (const [v] of days.slice(1)) { await page.selectOption("#csDay", v); await page.waitForTimeout(150); sum += n((await rows())[0].td[1]); }
-  assert.ok(Math.abs(sum - wk) <= 10, `days ${sum} vs week ${wk}`);
-  assert.match((await rows())[0].td[0], /^Sat .* vs Sat /);
-  assert.match(await page.$eval("#main h2", h => h.textContent), /Wk 17 · Sat /);
+  const days = await page.$$eval("[data-csday]", o => o.map(x => [x.dataset.csday, x.textContent, x.title]));
+  assert.equal(days.length, 8, days.join("|")); assert.match(days[1][1], /^Sun /); assert.match(days[1][2], / vs LY Sun /);
+  const one = [];
+  for (const [v] of days.slice(1)) { await page.click(`[data-csday="${v}"]`); await page.waitForTimeout(150); one.push(n((await rows())[0].td[1])); await page.click(`[data-csday="${v}"]`); await page.waitForTimeout(150); }
+  assert.ok(Math.abs(one.reduce((a, x) => a + x, 0) - wk) <= 10, `days ${one} vs week ${wk}`);
+  // Wednesday and Thursday together
+  await page.click(`[data-csday="${days[4][0]}"]`); await page.click(`[data-csday="${days[5][0]}"]`); await page.waitForTimeout(200);
+  assert.deepEqual(await page.$$eval("[data-csday][aria-pressed=true]", b => b.map(x => x.textContent.slice(0, 3))), ["Wed", "Thu"]);
+  assert.ok(Math.abs(n((await rows())[0].td[1]) - one[3] - one[4]) <= 2);
+  assert.match((await rows())[0].td[0], /^Wed & Thu · 2 days/);
+  assert.match(await page.$eval("#main h2", h => h.textContent), /Wk 17 · Wed & Thu/);
   const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
   assert.ok(isXlsx(readFileSync(await d.path())));
+  // Whole week clears the days
+  await page.click('[data-csday="0"]'); await page.waitForTimeout(200);
+  assert.equal(n((await rows())[0].td[1]), wk);
   await page.selectOption("#csWk", "0"); await page.waitForTimeout(300);
-  assert.equal(await page.$("#csDay"), null);
+  assert.equal(await page.$("#csDays"), null);
   for (const k of ["mix", "cat", "cg", "brand"]) await page.click(`[data-cslv="${k}"]`);
   await page.click('[data-csv="week"]'); await page.waitForTimeout(300);
   assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);

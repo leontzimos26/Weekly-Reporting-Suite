@@ -1727,8 +1727,8 @@ test("Category report and WSSI: six show toggles, variances to LY, Budget and CP
     // default: TY plus the three variances, in the order LY, Budget, CP, and no LY / BD / CP value columns
     const sales = h.slice(1, 8);
     assert.deepEqual(sales, ["TY", "Var $ vs LY", "Var % vs LY", "Var $ vs BD", "Var % vs BD", "Var $ vs CP", "Var % vs CP"], `${id}: ${sales}`);
-    // only Sell Thru % has LY / BD / CP value columns (it always shows all four)
-    assert.ok(["LY", "BD", "CP"].every(v => h.filter(x => x === v).length === 1));
+    // only Sell Thru % has LY / BD / CP value columns (it always shows all four), and forward cover always has LY
+    assert.ok(["BD", "CP"].every(v => h.filter(x => x === v).length === 1) && h.filter(x => x === "LY").length === 2);
     // each toggle works on its own
     await page.click('[data-mval="bd"]'); await page.waitForTimeout(300);
     h = await heads(); assert.deepEqual(h.slice(1, 3), ["BD", "TY"]);
@@ -1793,6 +1793,8 @@ test("Category report and WSSI: sales units after Sales $, stock units after sto
     assert.ok(Math.abs(r[at("Sales units|TY")] / (r[at(sales)] / 45) - 1) < 0.01, `${id}: units`);
     assert.ok(Math.abs(r[at("Stock units|TY")] / (r[at("Stock at cost|TY")] / 30) - 1) < 0.01, `${id}: stock units`);
     assert.ok(T.rows.some(x => x[at("Forward cover (13 wks)|TY")] > 0), `${id}: forward cover`);
+    assert.deepEqual(T.ids.filter(i => i.startsWith("Forward cover")), ["Forward cover (13 wks)|LY", "Forward cover (13 wks)|TY"], `${id}: LY and TY cover`);
+    assert.ok(T.rows.some(x => x[at("Forward cover (13 wks)|LY")] > 0), `${id}: LY forward cover`);
     assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
   }
   // WSSI forward cover = the week's stock at cost / (cost of sales of the next 13 weeks / 13). Each week's cost of sales

@@ -812,8 +812,9 @@ function mfCols(pre = "", only = null, grpPre = "", show = null) {
   // Sell Thru % = cost of sales / (closing stock at cost + cost of sales), from summed cost values. Every version (LY,
   // Budget, CP, TY) whatever the show toggles, and no variances. Null (–) where there's no stock or cost of sales.
   const sellThru = () => { for (const v of MF_CS) out.push({ grp: grpPre + "Sell Thru %", id: P("str_" + v), label: MFVL[v], f: a => { const c = a[P("cs_" + v)], t = c + a[P("st_" + v)]; return t > 0 ? c / t : null; }, t: "pct", ly: v !== "ty" }); };
-  // forward cover = closing stock at cost / average weekly cost of sales over the next 13 weeks, for the values shown
-  const cover = () => { for (const v of vals) if (MF_CS.includes(v)) out.push({ grp: grpPre + "Forward cover (13 wks)", id: P("fc_" + v), label: MFVL[v], f: a => { const r = a[P("fs_" + v)] / MF_FC; return r > 0 ? a[P("st_" + v)] / r : null; }, t: "wc", ly: v !== "ty" }); };
+  // forward cover = closing stock at cost / average weekly cost of sales over the next 13 weeks: LY and TY always,
+  // Budget and CP when their values are shown
+  const cover = () => { for (const v of MFV) if (MF_CS.includes(v) && (v === "ly" || vals.includes(v))) out.push({ grp: grpPre + "Forward cover (13 wks)", id: P("fc_" + v), label: MFVL[v], f: a => { const r = a[P("fs_" + v)] / MF_FC; return r > 0 ? a[P("st_" + v)] / r : null; }, t: "wc", ly: v !== "ty" }); };
   const all = [["s", () => val("s", "Sales $", 1)], ["u", () => val("u", "Sales units", 1, "int")], ["str", sellThru], ["mdp", () => ratio("mdp", "Markdown %", "md", "s")], ["dl", () => val("dl", "Deals $", 0)],
     ["gp", () => val("gp", "2nd GP $", 1)], ["gpp", () => ratio("gpp", "GP %", "gp", "s")], ["in", () => val("in", "Intake (purchases) at cost", 1)], ["st", () => val("st", "Stock at cost", 1)],
     ["su", () => val("su", "Stock units", 1, "int")], ["fc", cover]];

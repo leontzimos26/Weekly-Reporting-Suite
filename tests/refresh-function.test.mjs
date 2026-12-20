@@ -198,11 +198,24 @@ const inDir = async (fn) => {
   process.chdir(d);
   try { return await fn(d); } finally { process.chdir(was); }
 };
+// the plugin sends build outcomes to the live site's refresh function: route its fetch to the handler
+const realFetch = globalThis.fetch, sent = [];
+const routeToFunction = () => {
+  process.env.URL = "https://site.test";
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    if (u.origin !== "https://site.test") return realFetch(url, init);
+    sent.push(u.pathname);
+    const res = await call(u.pathname.replace("/api/refresh/", ""), { method: init.method, body: init.body, key: init.headers["x-refresh-key"] });
+    return res;
+  };
+};
 const chunks = async v => (await getStore({ name: "refresh-data", consistency: "strong" }).list({ prefix: `v/${v}/` })).blobs.length;
 
 test("a commit keeps the files it replaces until a build with the new ones succeeds", async () => {
   const P = await plugin(), st = getStore({ name: "refresh-data", consistency: "strong" });
   process.env.CONTEXT = "production";
+  routeToFunction();
   const files = {};
   for (const id of FILES) files[id] = await upload(id, Buffer.from(`${id}-week-22`), "gggggggg" + FILES.indexOf(id));
   let j = await (await call("commit", { method: "POST", json: { season: "Summer", week: "Week 22", files } })).json();
@@ -256,4 +269,36 @@ test("a commit keeps the files it replaces until a build with the new ones succe
   assert.equal(await chunks(files.location.v + "-location"), 0);
   assert.equal(await chunks(loc23.v + "-location"), Math.ceil("location-week-23".length / 5));
   assert.equal(await chunks(files.style.v + "-style"), Math.ceil("style-week-22".length / 5), "files that weren't replaced stay");
+  assert.ok(sent.filter(x => x === "/api/refresh/record").length >= 3, "every outcome goes to the refresh function");
+  globalThis.fetch = realFetch;
+});
+
+test("the plugin writes no site-wide blobs, and a success the function missed is caught up from the live deploy", async () => {
+  const P = await plugin(), st = getStore({ name: "refresh-data", consistency: "strong" });
+  process.env.CONTEXT = "production";
+  const loc = await upload("location", Buffer.from("location-week-24"), "jjjjjjjj1");
+  const { batch } = await (await call("commit", { method: "POST", json: { season: "Summer", week: "Week 24", files: { location: loc } } })).json();
+  // the refresh service can't be reached (as on the first build with this change): the build still succeeds
+  process.env.URL = "https://unreachable.invalid";
+  const writes = [];
+  const setJSON = st.constructor.prototype.setJSON, set = st.constructor.prototype.set;
+  st.constructor.prototype.setJSON = function (k, v) { writes.push(k); return setJSON.call(this, k, v); };
+  st.constructor.prototype.set = function (k, v, o) { writes.push(k); return set.call(this, k, v, o); };
+  try {
+    await inDir(async d => {
+      await P.onPreBuild({ utils: { build: { failBuild: m => { throw new Error(m); } } }, constants: {} });
+      mkdirSync(join(d, "site")); writeFileSync(join(d, "site", "index.html"), 'const ENC = {"salt":1}'); writeFileSync(join(d, "site", "build.json"), "{}");
+      await P.onSuccess({ constants: { PUBLISH_DIR: "site" } });
+    });
+  } finally { st.constructor.prototype.setJSON = setJSON; st.constructor.prototype.set = set; }
+  assert.ok(writes.includes("outcome.json")); assert.deepEqual(writes.filter(k => k !== "outcome.json"), [], "builds may only write to deploy stores");
+  // the outcome was kept with the deploy (deploy1, which the function serves), so the next status check records it
+  assert.equal((await getDeployStore("refresh-out").get("outcome.json", { type: "json" })).live.batch, batch);
+  assert.notEqual((await st.get("manifest.json", { type: "json" })).good.batch, batch);
+  assert.equal((await (await call("build")).json()).live.batch, batch);
+  assert.equal((await st.get("manifest.json", { type: "json" })).good.batch, batch);
+  // record checks what it's given
+  assert.equal((await call("record", { method: "POST", json: { live: { batch: "../x" } } })).status, 400);
+  assert.equal((await call("record", { method: "POST", json: { failed: { batch } }, key: "0".repeat(64) })).status, 401);
+  delete process.env.URL;
 });

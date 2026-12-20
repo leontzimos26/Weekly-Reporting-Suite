@@ -148,7 +148,9 @@ def read_style_extract(path):
       unheaded description for class group, supplier and style)."""
     hr = header_row(path, ["Product Type"], default=-1)
     if hr < 0:
-        hr = header_row(path, ["Product Type ID"], default=2)
+        hr = header_row(path, ["Product Type ID"], default=-1)
+    if hr < 0:  # no product type column: find the headings by brand and supplier instead
+        hr = header_row(path, ["Brand", "Supplier"], default=2)
     sty = read_excel(path, header=hr)
     cols = [str(c).strip() for c in sty.columns]
     sty.columns = cols
@@ -194,9 +196,23 @@ def read_style_extract(path):
         sty = sty[sty["cg"].notna()].copy()
         sty["cg"] = sty["cg"].astype("int64")
     sty.attrs["key_label"] = key_label
+    # Product Type, Primary Colour and Supplier Colour: the heading itself, its ID column, or the same in other
+    # capitals / spacing or with Desc / Description / Name after it. A file without one still builds, as (blank).
     classifications = {"Product Type": "pt", "Primary Colour": "Primary Colour", "Supplier Colour": "Supplier Colour"}
-    return sty.rename(columns={name if name in sty.columns else f"{name} ID": target
-                               for name, target in classifications.items()})
+    squash = lambda h: re.sub(r"[^a-z0-9]", "", str(h).lower()).replace("color", "colour")
+    heads = {}
+    for c in sty.columns:
+        heads.setdefault(squash(c), c)
+    ren = {}
+    for name, target in classifications.items():
+        k = squash(name)
+        src = next((heads[h] for h in (k, k + "id", k + "desc", k + "description", k + "name") if h in heads), None)
+        if src is None:
+            print(f"WARNING: STYLE INFO: no '{name}' column; it shows as (blank)")
+            sty[target] = ""
+        elif src != target:
+            ren[src] = target
+    return sty.rename(columns=ren)
 
 
 def cycle_colour(label):

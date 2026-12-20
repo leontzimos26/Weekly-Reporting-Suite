@@ -135,7 +135,9 @@ MFP_COLS = ["BU WP Sls inc Conc R", "BU LY Sls inc Conc R", "BU BD Sls inc Conc 
             "BU WP 2nd GP inc Conc $", "BU LY 2nd GP inc Conc $", "BU BD 2nd GP inc Conc $", "BU CP 2nd GP inc Conc $",
             "BU WP Deals in 2nd GP $", "BU LY Deals in 2nd GP $", "BU BD Deals in 2nd GP $", "BU CP Deals in 2nd GP $",
             "BU WP Ttl MD R", "BU LY Ttl MD R", "BU CP Ttl MD R", "BU BD Ttl MD R", "BU WP Int C", "BU LY Int C", "BU CP Int C", "BU BD Int C",
-            "BU WP CSOH C", "BU LY CSOH C", "BU BD CSOH C", "BU CP CSOH C"]
+            "BU WP CSOH C", "BU LY CSOH C", "BU BD CSOH C", "BU CP CSOH C",
+            "BU WP Sls U", "BU LY Sls U", "BU WP CSOH U", "BU LY CSOH U", "BU WP Sls C", "BU LY Sls C", "BU BD Sls C", "BU CP Sls C"]
+SC_RATE = 0.97  # the fixture's sales at cost (Sls C) = 0.97 x (sales - 2nd GP + deals), so it differs from the worked-out figure
 MONTHS = ["AUG", "SEP", "OCT", "NOV", "DEC", "JAN"]
 
 
@@ -153,7 +155,7 @@ def mfp_index():
 
 
 def mfp_upload(cgs, asat_week=18):
-    rows = [["Australia"] + [None] * 26, ["Label|Label"] * 3 + MFP_COLS]
+    rows = [["Australia"] + [None] * (len(MFP_COLS) + 2), ["Label|Label"] * 3 + MFP_COLS]
     extra = [{"id": 9001, "desc": "NB MFP ONLY GROUP"}]  # only in the MFP: bridged by nearest class group
     for h, season, w in week_codes()[:26]:
         first = True
@@ -166,6 +168,7 @@ def mfp_upload(cgs, asat_week=18):
                 stock = base * 6
                 vals = [ty, ly, bd, cp, gp(ty), gp(ly), gp(bd), gp(cp), 0, 0, 0, 0, ty * 0.1, ly * 0.1, cp * 0.1, bd * 0.1,
                         base * 0.5, ly * 0.5, cp * 0.5, bd * 0.5, stock, stock * 1.05, stock * 0.98, stock * 1.02]
+                vals += [ty / 45, ly / 45, stock / 30, stock * 1.05 / 30] + [SC_RATE * (vals[k] - vals[k + 4] + vals[k + 8]) for k in range(4)]
                 # the real extract formats some cells as "1,234" text
                 vals = [f"{v:,.0f}" if j % 5 == 1 else round(v) for j, v in enumerate(vals)]
                 rows.append([f"{h} Wk{w:02d}" if first else None, f"{cg['id']} {cg['desc']}" if rc == "Regular" else None, rc] + vals)

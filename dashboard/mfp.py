@@ -23,6 +23,16 @@ for m, label, kind in [("s", "Sls inc Conc R", "flow"), ("gp", "2nd GP inc Conc 
     for v in ["ly", "bd", "cp", "ty"]:
         src = {"ty": "WP", "ly": "LY", "bd": "BD", "cp": "CP"}[v]
         MEASURES.append((f"{m}_{v}", f"BU {src} {label}", kind))
+# Optional measures, used when the upload has them: sales units and closing stock units (WP and LY only) and sales at
+# cost (all four versions; it replaces the cost of sales worked out from sales, 2nd GP and deals).
+OPTIONAL = [(f"{m}_{v}", f"BU {src} {label}", kind) for m, label, kind, vs in
+            [("u", "Sls U", "flow", ["ty", "ly"]), ("su", "CSOH U", "stock", ["ty", "ly"]), ("sc", "Sls C", "flow", ["ly", "bd", "cp", "ty"])]
+            for v in vs for src in [{"ty": "WP", "ly": "LY", "bd": "BD", "cp": "CP"}[v]]]
+
+
+def measures_of(u):
+    """The required measures plus whichever optional ones the upload has."""
+    return MEASURES + [m for m in OPTIONAL if m[1] in u.columns]
 
 
 def _num(s):
@@ -70,11 +80,17 @@ def read_upload(path):
         if col not in u.columns:
             raise SystemExit(f"MFP Upload: no '{col}' column")
         u[col] = _num(u[col])
+    # optional measures, matched on their heading ignoring case and spaces
+    near = {_norm(c): c for c in u.columns}
+    for _key, col, _k in OPTIONAL:
+        c = near.get(_norm(col))
+        if c is not None:
+            u[col] = _num(u.pop(c) if c != col else u[col])
     u["wk"] = u["wk"].astype(str).str.strip()
     # Regular or clearance: Regular / Clearance in any capitals, or short forms (Reg, Clr); anything else stops the build
     rc = u["rc"].astype(str).str.strip().str.lower()
     u["rc"] = np.where(rc.str.match(r"^(clear|clr)"), "Clearance", np.where(rc.str.match(r"^(reg|rglr)"), "Regular", u["rc"].astype(str).str.strip()))
-    has = u[[c for _, c, _k in MEASURES]].abs().sum(axis=1) > 0
+    has = u[[c for _, c, _k in measures_of(u)]].abs().sum(axis=1) > 0
     odd = sorted(set(u.loc[has & ~u["rc"].isin(["Regular", "Clearance"]), "rc"]))
     if odd:
         raise SystemExit(f"MFP Upload: 'Regular or clearance' has values that are neither: {', '.join(odd[:5])}. Use Regular or Clearance.")
@@ -96,7 +112,7 @@ def bridge(u, cgs):
     """Extend cgs (list of dicts from the Class Group Index) with MFP-only class groups.
     Returns (cgs, bridge_table)."""
     known = {c["id"]: c for c in cgs}
-    act = u.groupby("cgid")[[c for _, c, _k in MEASURES]].apply(lambda d: d.abs().to_numpy().sum())
+    act = u.groupby("cgid")[[c for _, c, _k in measures_of(u)]].apply(lambda d: d.abs().to_numpy().sum())
     descs = u.drop_duplicates("cgid").set_index("cgid")["cgdesc"]
     rows = []
     for cid, desc in descs.items():
@@ -121,7 +137,8 @@ def build_mfp(upload_path, index_path, cgs, asat):
     cgs, table = bridge(u, cgs)
     cg_index = {c["id"]: i for i, c in enumerate(cgs)}
     wk_index = {w["code"]: i for i, w in enumerate(weeks)}
-    cols = [c for _, c, _k in MEASURES]
+    ms = measures_of(u)
+    cols = [c for _, c, _k in ms]
     u = u[u[cols].abs().sum(axis=1) > 0]
     gone = sorted(set(u.loc[~u["wk"].isin(wk_index), "wk"]))
     u = u[u["wk"].isin(wk_index)].copy()
@@ -136,8 +153,8 @@ def build_mfp(upload_path, index_path, cgs, asat):
     vals = [np.rint(u[c].to_numpy()).astype("<i4").view(np.uint8).reshape(-1, 4).T.copy() for c in cols]
     raw = b"".join(p.tobytes() for p in parts + vals)
     asat_i = wk_index.get(asat)
-    meta = {"n": int(len(u)), "weeks": weeks, "measures": [k for k, _c, _k in MEASURES],
-            "stock": [k for k, _c, kind in MEASURES if kind == "stock"], "asat": asat_i}
+    meta = {"n": int(len(u)), "weeks": weeks, "measures": [k for k, _c, _k in ms],
+            "stock": [k for k, _c, kind in ms if kind == "stock"], "asat": asat_i}
     return cgs, meta, raw, table, u
 
 

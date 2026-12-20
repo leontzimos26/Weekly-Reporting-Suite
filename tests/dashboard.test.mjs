@@ -1744,7 +1744,7 @@ test("Category report and WSSI: Sell Thru % for LY, BD, CP and TY between Sales 
   for (const id of ["category", "wssi"]) {
     await tab(page, id); await page.waitForTimeout(500);
     const grps = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent.trim()).filter(Boolean));
-    assert.match(grps[0], /^Sales \$/); assert.deepEqual(grps.slice(1, 3), ["Sell Thru %", "Markdown %"], `${id}: ${grps}`);
+    assert.match(grps[0], /^Sales \$/); assert.deepEqual(grps.slice(1, 4), ["Sales units", "Sell Thru %", "Markdown %"], `${id}: ${grps}`);
     if (await page.$('[data-unit="$"]')) { await page.click('[data-unit="$"]'); await page.waitForTimeout(300); }
     // every column as "group|label", and the figures of the total row and the first few rows
     const T = await page.$eval("#main table", t => {
@@ -1757,14 +1757,59 @@ test("Category report and WSSI: Sell Thru % for LY, BD, CP and TY between Sales 
     });
     const at = k => T.ids.indexOf(k);
     assert.deepEqual(T.ids.filter(i => i.startsWith("Sell Thru")), ["LY", "BD", "CP", "TY"].map(v => "Sell Thru %|" + v), `${id}: all four values whatever the toggles`);
-    // the fixture's class groups all hold stock, so Sell Thru % TY = (sales - 2nd GP + deals) / (stock + that), per row and on the total
+    // the fixture's class groups all hold stock, so Sell Thru % TY = cost of sales / (stock + that), per row and on the
+    // total, with cost of sales the upload's Sls C (the fixture's is 0.97 x (sales - 2nd GP + deals))
     const sales = T.ids.find(i => /^Sales \$/.test(i) && i.endsWith("|TY"));
     for (const r of T.rows) {
-      const cs = r[at(sales)] - r[at("2nd GP $|TY")] + r[at("Deals $|TY")], want = 100 * cs / (cs + r[at("Stock at cost|TY")]);
+      const cs = 0.97 * (r[at(sales)] - r[at("2nd GP $|TY")] + r[at("Deals $|TY")]), want = 100 * cs / (cs + r[at("Stock at cost|TY")]);
       assert.ok(Math.abs(r[at("Sell Thru %|TY")] - want) < 0.06, `${id}: ${r[at("Sell Thru %|TY")]} vs ${want}`);
     }
     assert.ok(T.rows[1][at("Sell Thru %|TY")] > 0 && T.rows[1][at("Sell Thru %|TY")] < 100);
     assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("Category report and WSSI: sales units after Sales $, stock units after stock at cost, then 13 week forward cover", async () => {
+  for (const id of ["category", "wssi"]) {
+    await tab(page, id); await page.waitForTimeout(500);
+    if (await page.$('[data-unit="$"]')) { await page.click('[data-unit="$"]'); await page.waitForTimeout(300); }
+    const T = await page.$eval("#main table", t => {
+      const ids = [];
+      for (const th of t.querySelectorAll("thead tr.g th:not(.first)")) for (let n = 0; n < (+th.getAttribute("colspan") || 1); n++) ids.push(th.textContent.trim().replace(/ \(\$000\)$|\$000$/, "").trim());
+      const labs = [...t.querySelectorAll("thead tr.c th:not(.first)")].map(x => x.textContent.trim());
+      const num = x => { const s = x.textContent.trim().replace(/[$,%]|wks/g, "").trim(); return s === "–" || s === "" ? null : parseFloat(s); };
+      const rows = [...t.querySelectorAll("tbody tr")].slice(0, 12).map(tr => [...tr.querySelectorAll("td:not(.first)")].map(num));
+      return { ids: ids.map((g, i) => g + "|" + labs[i]), rows };
+    });
+    const grps = [...new Set(T.ids.map(i => i.split("|")[0]))];
+    assert.equal(grps[1], "Sales units", `${id}: ${grps}`);
+    assert.deepEqual(grps.slice(grps.indexOf("Stock at cost") + 1, grps.indexOf("Stock at cost") + 3), ["Stock units", "Forward cover (13 wks)"], `${id}: ${grps}`);
+    // units are TY and LY only: the variance to LY, none to Budget or CP
+    assert.deepEqual(T.ids.filter(i => i.startsWith("Sales units|")), ["Sales units|TY", "Sales units|Var vs LY", "Sales units|Var % vs LY"]);
+    const at = k => T.ids.indexOf(k);
+    // the fixture's units are sales / 45 and stock at cost / 30
+    const r = T.rows.find(x => x[at("Stock at cost|TY")] > 0), sales = T.ids.find(i => /^Sales \$/.test(i) && i.endsWith("|TY"));
+    assert.ok(Math.abs(r[at("Sales units|TY")] / (r[at(sales)] / 45) - 1) < 0.01, `${id}: units`);
+    assert.ok(Math.abs(r[at("Stock units|TY")] / (r[at("Stock at cost|TY")] / 30) - 1) < 0.01, `${id}: stock units`);
+    assert.ok(T.rows.some(x => x[at("Forward cover (13 wks)|TY")] > 0), `${id}: forward cover`);
+    assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
+  }
+  // WSSI forward cover = the week's stock at cost / (cost of sales of the next 13 weeks / 13). Each week's cost of sales
+  // is read back from its Sell Thru % and stock (cs = st x str / (1 - str)), so the check is to the rounding of Sell Thru %
+  const W = await page.$eval("#main table", t => {
+    const ids = [];
+    for (const th of t.querySelectorAll("thead tr.g th:not(.first)")) for (let n = 0; n < (+th.getAttribute("colspan") || 1); n++) ids.push(th.textContent.trim().replace(/ \(\$000\)$|\$000$/, "").trim());
+    const labs = [...t.querySelectorAll("thead tr.c th:not(.first)")].map(x => x.textContent.trim());
+    const col = k => ids.findIndex((g, i) => g + "|" + labs[i] === k);
+    const num = x => { const s = x.textContent.trim().replace(/[$,%]|wks/g, "").trim(); return s === "–" || s === "" ? null : parseFloat(s); };
+    const rows = [...t.querySelectorAll("tbody tr")].filter(tr => /^\S+ Wk\d+ · /.test(tr.querySelector("td.first").textContent)).map(tr => [...tr.querySelectorAll("td:not(.first)")].map(num));
+    return rows.map(r => ({ st: r[col("Stock at cost|TY")], str: r[col("Sell Thru %|TY")] / 100, fc: r[col("Forward cover (13 wks)|TY")] }));
+  });
+  const cs = W.map(w => w.str === null || w.str >= 1 ? 0 : w.st * w.str / (1 - w.str));
+  for (const k of [2, 6, 10]) {
+    const want = W[k].st / (cs.slice(k + 1, k + 14).reduce((a, b) => a + b, 0) / 13);
+    assert.ok(Math.abs(W[k].fc / want - 1) < 0.02, `week ${k + 1} forward cover ${W[k].fc} vs ${want}`);
   }
   assert.deepEqual(errors, []);
 });

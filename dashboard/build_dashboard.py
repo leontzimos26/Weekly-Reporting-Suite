@@ -411,7 +411,10 @@ def upload_rules():
     opt = optional headings [heading, expected after, what waits on it]: missing ones only warn.
     alt = layouts the build accepts, newest (the BigQuery view) first: the page checks the file against the first
     one whose headings it finds, else reports against the first."""
-    from mfp import MEASURES, ASR_COLS, AGED_COLS
+    from mfp import MEASURES, OPTIONAL, ASR_COLS, AGED_COLS
+    why = {"Sls U": "sales units are left off the WSSI and Category report.", "CSOH U": "closing stock units are left off the WSSI and Category report.",
+           "Sls C": "sales at cost is worked out as sales - (2nd GP - deals) instead."}
+    mfp_opt = [[c, None, next(t for k, t in why.items() if c.endswith(k))] for _, c, _k in OPTIONAL]
     loc_cols = ["Location ID", "Class Group ID", "Brand ID", "Product Type ID", "Clearance Cycle|Clearance Cycle Label ID|Clearance Cycle Label|Clearance Cycle ID|NCV ID"] + [c for _, c, _ in FACT_METRICS]
     sty_cols = [c for _, c, _ in STYLE_METRICS]
     from mfp import OL_COLS
@@ -432,8 +435,8 @@ def upload_rules():
                                               "Primary Colour|Primary Colour ID", "Supplier Colour|Supplier Colour ID", "Avg Sales Un L4Wks"] + sty_cols, "opt": sc},
                           {"row": 3, "min": 8, "cols": ["Product Type|Product Type ID", "Primary Colour|Primary Colour ID",
                                                         "Supplier Colour|Supplier Colour ID", "Avg Sales Un L4Wks"] + sty_cols, "opt": sc[-1:]}]},
-        "mfp": {"alt": [{"row": 1, "cols": ["Week", "Class Group ID", "Regular or clearance"] + [c for _, c, _ in MEASURES]},
-                        {"row": 2, "cols": [c for _, c, _ in MEASURES]}]},
+        "mfp": {"alt": [{"row": 1, "cols": ["Week", "Class Group ID", "Regular or clearance"] + [c for _, c, _ in MEASURES], "opt": mfp_opt},
+                        {"row": 2, "cols": [c for _, c, _ in MEASURES], "opt": mfp_opt}]},
         "aged": {"alt": [{"row": 1, "cols": [c for _, c in AGED_COLS]}, {"row": 2, "min": 17}]},
         "asr": {"row": 1, "prefix": 14, "cols": ["Style|SKU", "Quintile", "Class Group"] + [c for _, c in ASR_COLS],
                 "opt": [["Style Colour|SKU", None, "the ASR style views key on style colour (or SKU); a Style column still builds, at style level."],

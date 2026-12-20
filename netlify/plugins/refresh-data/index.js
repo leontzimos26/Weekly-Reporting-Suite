@@ -4,6 +4,7 @@
 import { getStore, getDeployStore } from "@netlify/blobs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 
 const NAMES = {
   location: "LOCATION INFO.xlsx", style: "STYLE INFO.xlsx", mfp: "MFP Upload.xlsx", aged: "Aged Health.xlsx",
@@ -11,16 +12,17 @@ const NAMES = {
   mfp_index: "Index MFP.xlsx",
 };
 
-// The page that's live now, read through the Netlify API (the public URL sits behind team login).
-const publishedPage = async (constants) => {
+// A file of the deploy that's live now, read through the Netlify API (the public URL of other deploys sits behind
+// team login). The live page must be an encrypted dashboard; other files come back as they are.
+const publishedFile = async (constants, name) => {
   if (!constants.NETLIFY_API_TOKEN || !constants.SITE_ID) return null;
   const api = `https://${constants.NETLIFY_API_HOST || "api.netlify.com"}/api/v1/sites/${constants.SITE_ID}`;
   try {
-    const r = await fetch(`${api}/files/index.html`, { headers: { Authorization: `Bearer ${constants.NETLIFY_API_TOKEN}`, Accept: "application/vnd.bitballoon.v1.raw" } });
-    if (!r.ok) { console.log(`refresh-data: couldn't read the published page (${r.status})`); return null; }
-    const html = Buffer.from(await r.arrayBuffer());
-    return html.includes('const ENC = {"salt"') ? html : null;
-  } catch (e) { console.log(`refresh-data: couldn't read the published page (${e.message})`); return null; }
+    const r = await fetch(`${api}/files/${name}`, { headers: { Authorization: `Bearer ${constants.NETLIFY_API_TOKEN}`, Accept: "application/vnd.bitballoon.v1.raw" } });
+    if (!r.ok) { if (name === "index.html") console.log(`refresh-data: couldn't read the published page (${r.status})`); return null; }
+    const b = Buffer.from(await r.arrayBuffer());
+    return name !== "index.html" || b.includes('const ENC = {"salt"') ? b : null;
+  } catch (e) { console.log(`refresh-data: couldn't read the published ${name} (${e.message})`); return null; }
 };
 
 // Index files are optional on the Data refresh page: one that was never uploaded there (or was deleted) comes from
@@ -47,12 +49,18 @@ export const onPreBuild = async ({ utils, constants }) => {
   const store = getStore({ name: "refresh-data", consistency: "strong" });
   const m = await store.get("manifest.json", { type: "json" });
   if (!m || !m.files || !m.files.location) {
-    // nothing uploaded yet: dashboard/netlify_build.py republishes the last published dashboard instead,
-    // which onSuccess below keeps in the store (fetching the live page fails behind Netlify team login)
-    let live = await store.get("live/index.html", { type: "arrayBuffer" });
-    if (!live && process.env.CONTEXT === "production") live = await publishedPage(constants);
+    // nothing uploaded yet: dashboard/netlify_build.py republishes the live dashboard instead. Its files come from the
+    // published deploy (through the API); the copy older builds kept in the store is the fallback. Builds can't
+    // write to the site-wide store any more, so that copy is no longer updated.
+    const dir = join(process.cwd(), ".refresh-data", "live");
+    let live = process.env.CONTEXT === "production" ? await publishedFile(constants, "index.html") : null;
     if (live) {
-      const dir = join(process.cwd(), ".refresh-data", "live");
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, "index.html"), live);
+      await writeFile(join(dir, "build.json"), (await publishedFile(constants, "build.json")) || "{}");
+      const styles = await publishedFile(constants, "styles.bin");
+      if (styles) await writeFile(join(dir, "styles.bin"), styles);
+    } else if ((live = await store.get("live/index.html", { type: "arrayBuffer" }))) {
       await mkdir(dir, { recursive: true });
       await writeFile(join(dir, "index.html"), Buffer.from(live));
       await writeFile(join(dir, "build.json"), (await store.get("live/build.json")) || "{}");
@@ -104,6 +112,30 @@ const builtBatch = async () => {
   try { return JSON.parse(await readFile(join(process.cwd(), ".refresh-data", "config.json"), "utf8")).batch || null; } catch { return null; }
 };
 
+// Builds can only write to deploy-specific Blobs stores (a failed deploy mustn't overwrite site data), so the plugin
+// doesn't write the site-wide "refresh-data" store. It reports the build's outcome two ways:
+//  - to the refresh function on the live site (POST /api/refresh/record), which writes build-status.json and, after a
+//    success, moves the manifest's "good" data forward and deletes the files it replaced;
+//  - in this deploy's own "refresh-out" store (outcome.json), from which the function catches up on a success it
+//    missed once this deploy is live.
+const refreshKey = () => {
+  const pw = process.env.DASHBOARD_PASSWORD;
+  return pw ? createHash("sha256").update("weekly-dashboard-refresh:" + pw).digest("hex") : null;
+};
+const report = async (outcome) => {
+  try {
+    await getDeployStore("refresh-out").setJSON("outcome.json", outcome);
+  } catch (e) { console.log(`refresh-data: couldn't keep the build outcome with the deploy (${e.message})`); }
+  const site = process.env.URL, key = refreshKey();
+  if (!site || !key) { console.log("refresh-data: no site URL or dashboard password, so the build outcome wasn't sent to the Data refresh page"); return false; }
+  try {
+    const r = await fetch(new URL("/api/refresh/record", site), { method: "POST", headers: { "x-refresh-key": key, "content-type": "application/json" }, body: JSON.stringify(outcome) });
+    if (r.ok) return true;
+    console.log(`refresh-data: the refresh service didn't take the build outcome (${r.status})`);
+  } catch (e) { console.log(`refresh-data: couldn't reach the refresh service (${e.message})`); }
+  return false;
+};
+
 // A failed production build: record which upload failed and why (the Python build writes its reason to
 // .refresh-data/failure.txt), so the Data refresh page stops waiting and says so, and code deploys fall back.
 export const onError = async ({ error }) => {
@@ -114,44 +146,16 @@ export const onError = async ({ error }) => {
     let message = "";
     try { message = (await readFile(join(process.cwd(), ".refresh-data", "failure.txt"), "utf8")).trim(); } catch {}
     message = (message || (error && error.message) || "The build failed; see the Netlify deploy log.").slice(0, 1500);
-    const store = getStore({ name: "refresh-data", consistency: "strong" });
-    const st = (await store.get("build-status.json", { type: "json" })) || {};
-    await store.setJSON("build-status.json", { ...st, failed: { batch, message, at: new Date().toISOString() } });
-    console.log(`refresh-data: recorded the failed build of upload ${batch}`);
+    if (await report({ failed: { batch, message, at: new Date().toISOString() } })) console.log(`refresh-data: recorded the failed build of upload ${batch}`);
   } catch (e) { console.log(`refresh-data: couldn't record the failed build (${e.message})`); }
 };
 
-// After a successful production build: keep a copy of the (encrypted) page, so a later build with no
-// uploaded data can republish it.
-export const onSuccess = async ({ constants }) => {
+// A successful production build: record the upload it used as live (the last good data).
+export const onSuccess = async () => {
   if (process.env.CONTEXT !== "production") return;
-  const dir = join(process.cwd(), constants.PUBLISH_DIR || "site");
-  let html;
-  try { html = await readFile(join(dir, "index.html")); } catch { return; }
-  if (!html.includes('const ENC = {"salt"')) return;
-  const store = getStore({ name: "refresh-data", consistency: "strong" });
-  await store.set("live/index.html", html);
-  try { await store.set("live/build.json", await readFile(join(dir, "build.json"), "utf8")); } catch {}
-  // the style data the page loads on demand; an older self-contained page has none, so drop any stale copy
-  try { await store.set("live/styles.bin", await readFile(join(dir, "styles.bin"))); } catch { await store.delete("live/styles.bin").catch(() => {}); }
-  console.log("refresh-data: kept a copy of the published dashboard");
-  // the upload this build used is now the last good data: record it, then delete the files it replaced
-  const batch = await builtBatch();
-  if (!batch) return;
   try {
-    const m = await store.get("manifest.json", { type: "json" });
-    const st = (await store.get("build-status.json", { type: "json" })) || {};
-    await store.setJSON("build-status.json", { ...st, live: { batch, at: new Date().toISOString() } });
-    if (!m || m.batch !== batch) return; // a fallback build, or a newer upload is waiting: nothing to move on
-    const vs = files => Object.values(files || {}).flatMap(e => [e, ...(e.more || [])].map(x => x.v));
-    const keep = new Set(vs(m.files)), stale = (m.stale || []).filter(v => !keep.has(v));
-    m.good = { files: m.files, season: m.season, week: m.week, batch: m.batch };
-    m.stale = [];
-    await store.setJSON("manifest.json", m);
-    for (const v of stale) {
-      const { blobs } = await store.list({ prefix: `v/${v}/` });
-      for (const b of blobs) await store.delete(b.key);
-    }
-    console.log(`refresh-data: upload ${batch} is the last good data${stale.length ? `; removed ${stale.length} replaced file${stale.length > 1 ? "s" : ""}` : ""}`);
-  } catch (e) { console.log(`refresh-data: couldn't record the good data (${e.message})`); }
+    const batch = await builtBatch();
+    if (!batch) return;
+    if (await report({ live: { batch, at: new Date().toISOString() } })) console.log(`refresh-data: recorded upload ${batch} as live`);
+  } catch (e) { console.log(`refresh-data: couldn't record the build (${e.message})`); }
 };

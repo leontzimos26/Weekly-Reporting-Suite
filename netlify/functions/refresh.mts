@@ -7,8 +7,12 @@
 //
 // Rollback: a commit doesn't delete the files it replaces. The manifest keeps "good", the files of the last build
 // that went live; the refresh-data plugin moves "good" forward and deletes the files it no longer needs only after a
-// build succeeds. A failed build is recorded in build-status.json (also by the plugin), which "build" serves so the
-// Data refresh page can say so, and code deploys build from "good" until a new upload replaces the failed one.
+// build succeeds. A failed build is recorded in build-status.json, which "build" serves so the Data refresh page can
+// say so, and code deploys build from "good" until a new upload replaces the failed one.
+//
+// Builds can't write to this site-wide store, so the plugin sends each production build's outcome to "record", which
+// does the writing. A successful build also keeps its outcome in its own deploy store, so once it's live, "status"
+// and "build" catch up on a success that "record" missed.
 //
 // delete removes a saved upload (a whole file, or one file of a report uploaded in several) from the manifest and
 // storage; nothing changes on the live dashboard until the next rebuild, and a rebuild needs every required file.
@@ -60,6 +64,33 @@ const versions = (files: Record<string, Entry> = {}) => Object.values(files).fla
 // the last build's outcome, written by the refresh-data plugin: { failed?: { batch, message, at }, live?: { batch, at } }
 type BuildStatus = { failed?: { batch: string; message: string; at: string }; live?: { batch: string; at: string } };
 const buildStatus = async () => ((await store().get("build-status.json", { type: "json" })) as BuildStatus | null) || {};
+type Outcome = { failed?: { batch: string; message: string; at: string }; live?: { batch: string; at: string } };
+const BATCH = /^[a-z0-9]{4,20}$/;
+// a production build's outcome, sent by the refresh-data plugin: write build-status.json, and after a success make the
+// upload the build used the last good data and delete the files it replaced
+async function record(o: Outcome): Promise<void> {
+  const st = await buildStatus();
+  if (o.failed) { await store().setJSON("build-status.json", { ...st, failed: o.failed }); return; }
+  if (!o.live) return;
+  await store().setJSON("build-status.json", { ...st, live: o.live });
+  const m = await manifest();
+  if (m.batch !== o.live.batch) return; // a fallback build, or a newer upload is waiting: nothing to move on
+  const keep = new Set(versions(m.files)), stale = (m.stale || []).filter(v => !keep.has(v));
+  m.good = { files: m.files, season: m.season, week: m.week, batch: m.batch };
+  m.stale = [];
+  await store().setJSON("manifest.json", m);
+  for (const v of stale) await delPrefix(v);
+}
+// the live deploy's own outcome (kept by the plugin with the deploy): a success "record" didn't hear about is recorded now
+async function catchUp(): Promise<void> {
+  try {
+    const o = (await getDeployStore("refresh-out").get("outcome.json", { type: "json" })) as Outcome | null;
+    if (!o || !o.live || !BATCH.test(o.live.batch)) return;
+    const st = await buildStatus();
+    if (st.live && (st.live.batch === o.live.batch || st.live.at >= o.live.at)) return;
+    await record({ live: o.live });
+  } catch { /* no outcome kept with this deploy */ }
+}
 async function manifest(): Promise<Manifest> {
   return ((await store().get("manifest.json", { type: "json" })) as Manifest | null) || { files: {} };
 }
@@ -97,6 +128,7 @@ export default async (req: Request, context: Context) => {
   const url = new URL(req.url), action = context.params["0"] || url.pathname.split("/").pop();
 
   if (action === "status" && req.method === "GET") {
+    await catchUp();
     const m = await manifest();
     const live = await liveIndex();
     const loose = (await orphans(m)).length;
@@ -105,7 +137,19 @@ export default async (req: Request, context: Context) => {
   }
 
   // the last rebuild's outcome, polled by the Data refresh page while a rebuild runs
-  if (action === "build" && req.method === "GET") return json(await buildStatus());
+  if (action === "build" && req.method === "GET") { await catchUp(); return json(await buildStatus()); }
+
+  // a production build's outcome, from the refresh-data plugin: { failed: { batch, message } } or { live: { batch } }
+  if (action === "record" && req.method === "POST") {
+    const b = await req.json().catch(() => null) as Outcome | null;
+    const at = new Date().toISOString();
+    if (b && b.failed && typeof b.failed.batch === "string" && BATCH.test(b.failed.batch))
+      await record({ failed: { batch: b.failed.batch, message: String(b.failed.message || "The build failed; see the Netlify deploy log.").slice(0, 1500), at } });
+    else if (b && b.live && typeof b.live.batch === "string" && BATCH.test(b.live.batch))
+      await record({ live: { batch: b.live.batch, at } });
+    else return json({ error: "Bad outcome" }, 400);
+    return json({ ok: true });
+  }
 
   if (action === "upload" && req.method === "PUT") {
     const id = url.searchParams.get("file") || "", v = url.searchParams.get("v") || "", part = Number(url.searchParams.get("part"));

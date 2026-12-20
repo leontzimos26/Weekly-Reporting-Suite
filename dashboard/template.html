@@ -700,8 +700,10 @@ function optionsFor(f) {
 const MF = META.mfp || null;
 const MFV = ["ly", "bd", "cp", "ty"];
 let MFD = null;
-// cs_* (cost of sales of stock-holding class groups) are worked out on load from sales, 2nd GP and deals, for Sell Thru %
-const MF_CS = MF ? MFV.filter(v => ["s", "gp", "dl", "st"].every(m => MF.measures.includes(m + "_" + v))) : [];
+// cs_* (cost of sales of stock-holding class groups), for Sell Thru % and forward cover: the upload's sales at cost
+// (Sls C) where it has it, else worked out on load from sales, 2nd GP and deals
+const MF_CS = MF ? MFV.filter(v => MF.measures.includes("st_" + v) && (MF.measures.includes("sc_" + v) || ["s", "gp", "dl"].every(m => MF.measures.includes(m + "_" + v)))) : [];
+const MF_SC = MF ? MF_CS.every(v => MF.measures.includes("sc_" + v)) && MF_CS.length > 0 : false; // sales at cost from the upload
 const MFK = MF ? [...MF.measures, ...MF_CS.map(v => "cs_" + v)] : []; const MFN = MFK.length;
 const MF_STOCK = MFK.map(k => MF && MF.stock.includes(k));
 const MFVL = { ly: "LY", bd: "BD", cp: "CP", ty: "TY" };
@@ -721,13 +723,15 @@ function decodeMFP(raw) {
     for (let i = 0; i < n; i++) a[i] = raw[p0 + i] | (raw[p1 + i] << 8) | (raw[p2 + i] << 16) | (raw[p3 + i] << 24);
     mets.push(a); off += 4 * n;
   }
-  // cost of sales = sales - (2nd GP - deals), as on the Forward look. Only for class groups that hold stock in some week
-  // (TY or LY): concessions have sales but no stock at cost, so their sales would read as 100% sell through.
+  // cost of sales = the upload's sales at cost (Sls C), or without it sales - (2nd GP - deals). Only for class groups
+  // that hold stock in some week (TY or LY): concessions have sales but no stock at cost, so their sales would read as
+  // 100% sell through and dilute forward cover.
   const col = k => mets[MF.measures.indexOf(k)], holds = new Uint8Array(65536);
   for (const k of ["st_ty", "st_ly"]) if (MF.measures.includes(k)) { const a = col(k); for (let i = 0; i < n; i++) if (a[i] > 0) holds[cg[i]] = 1; }
   for (const v of MF_CS) {
-    const s = col("s_" + v), gp = col("gp_" + v), dl = col("dl_" + v), a = new Int32Array(n);
-    for (let i = 0; i < n; i++) if (holds[cg[i]]) a[i] = s[i] - gp[i] + dl[i];
+    const a = new Int32Array(n);
+    if (MF.measures.includes("sc_" + v)) { const sc = col("sc_" + v); for (let i = 0; i < n; i++) if (holds[cg[i]]) a[i] = sc[i]; }
+    else { const s = col("s_" + v), gp = col("gp_" + v), dl = col("dl_" + v); for (let i = 0; i < n; i++) if (holds[cg[i]]) a[i] = s[i] - gp[i] + dl[i]; }
     mets.push(a);
   }
   return { n, wk, rc, cg, mets };
@@ -743,7 +747,10 @@ function mfCubeNow(groupOf, G, scope) {
   for (let j = 0; j < MFN; j++) { const col = mets[j]; for (let i = 0; i < n; i++) { const g = gi[i]; if (g >= 0) cube[(g * W + wk[i]) * MFN + j] += col[i]; } }
   return cube;
 }
-// value object for a set of weeks: flows summed, stock at the last week of the set
+// value object for a set of weeks: flows summed, stock at the last week of the set. fs_* is the cost of sales of the
+// 13 weeks after the last week (forward cover); weeks past the end of the MFP use LY cost of sales for that week
+// (the same week of the year, counted on from the first week of the MFP).
+const MF_FC = 13;
 function mfVal(cube, g, weeks, pre = "") {
   const W = MF.weeks.length, o = {}; const last = weeks.length ? weeks[weeks.length - 1] : -1;
   for (let j = 0; j < MFN; j++) {
@@ -751,6 +758,14 @@ function mfVal(cube, g, weeks, pre = "") {
     if (MF_STOCK[j]) { if (last >= 0) v = cube[(g * W + last) * MFN + j]; }
     else for (const w of weeks) v += cube[(g * W + w) * MFN + j];
     o[pre + MFK[j]] = v;
+  }
+  if (last >= 0 && MF_CS.length) {
+    const ly = MFK.indexOf("cs_ly");
+    for (const v of MF_CS) {
+      const j = MFK.indexOf("cs_" + v); let t = 0;
+      for (let k = 1; k <= MF_FC; k++) { const w = last + k; if (w < W) t += cube[(g * W + w) * MFN + j]; else if (ly >= 0 && w - W < W) t += cube[(g * W + w - W) * MFN + ly]; }
+      o[pre + "fs_" + v] = t;
+    }
   }
   return o;
 }
@@ -779,11 +794,14 @@ const vsLbl = () => MFVL[mfVs];
 function mfCols(pre = "", only = null, grpPre = "", show = null) {
   const out = [], P = k => pre + k;
   const vals = show ? [...MF_CMP.filter(v => show.val[v]), "ty"] : MFV, vars = show ? MF_CMP.filter(v => show.var[v]) : [mfVs];
-  const val = (m, grp, vr) => {
-    for (const v of vals) out.push({ grp: grpPre + grp, id: P(m + "_" + v), label: MFVL[v], f: a => a[P(m + "_" + v)], t: "$", ly: v !== "ty" });
+  const has = (m, v) => MFK.includes(m + "_" + v);
+  const val = (m, grp, vr, t = "$") => {
+    if (!has(m, "ty")) return;
+    for (const v of vals) if (has(m, v)) out.push({ grp: grpPre + grp, id: P(m + "_" + v), label: MFVL[v], f: a => a[P(m + "_" + v)], t, ly: v !== "ty" });
     if (vr) for (const vs of vars) {
+      if (!has(m, vs)) continue;
       const k = show ? "_" + vs : "";
-      out.push({ grp: grpPre + grp, id: P(m + "_v" + k), label: "Var $ vs " + MFVL[vs], f: a => a[P(m + "_ty")] - a[P(m + "_" + vs)], t: "$", c: 1 });
+      out.push({ grp: grpPre + grp, id: P(m + "_v" + k), label: (t === "$" ? "Var $ vs " : "Var vs ") + MFVL[vs], f: a => a[P(m + "_ty")] - a[P(m + "_" + vs)], t, c: 1 });
       out.push({ grp: grpPre + grp, id: P(m + "_vp" + k), label: "Var % vs " + MFVL[vs], f: a => varp(a[P(m + "_ty")], a[P(m + "_" + vs)]), t: "pct", c: 1 });
     }
   };
@@ -794,8 +812,12 @@ function mfCols(pre = "", only = null, grpPre = "", show = null) {
   // Sell Thru % = cost of sales / (closing stock at cost + cost of sales), from summed cost values. Every version (LY,
   // Budget, CP, TY) whatever the show toggles, and no variances. Null (–) where there's no stock or cost of sales.
   const sellThru = () => { for (const v of MF_CS) out.push({ grp: grpPre + "Sell Thru %", id: P("str_" + v), label: MFVL[v], f: a => { const c = a[P("cs_" + v)], t = c + a[P("st_" + v)]; return t > 0 ? c / t : null; }, t: "pct", ly: v !== "ty" }); };
-  const all = [["s", () => val("s", "Sales $", 1)], ["str", sellThru], ["mdp", () => ratio("mdp", "Markdown %", "md", "s")], ["dl", () => val("dl", "Deals $", 0)],
-    ["gp", () => val("gp", "2nd GP $", 1)], ["gpp", () => ratio("gpp", "GP %", "gp", "s")], ["in", () => val("in", "Intake (purchases) at cost", 1)], ["st", () => val("st", "Stock at cost", 1)]];
+  // forward cover = closing stock at cost / average weekly cost of sales over the next 13 weeks: LY and TY always,
+  // Budget and CP when their values are shown
+  const cover = () => { for (const v of MFV) if (MF_CS.includes(v) && (v === "ly" || vals.includes(v))) out.push({ grp: grpPre + "Forward cover (13 wks)", id: P("fc_" + v), label: MFVL[v], f: a => { const r = a[P("fs_" + v)] / MF_FC; return r > 0 ? a[P("st_" + v)] / r : null; }, t: "wc", ly: v !== "ty" }); };
+  const all = [["s", () => val("s", "Sales $", 1)], ["u", () => val("u", "Sales units", 1, "int")], ["str", sellThru], ["mdp", () => ratio("mdp", "Markdown %", "md", "s")], ["dl", () => val("dl", "Deals $", 0)],
+    ["gp", () => val("gp", "2nd GP $", 1)], ["gpp", () => ratio("gpp", "GP %", "gp", "s")], ["in", () => val("in", "Intake (purchases) at cost", 1)], ["st", () => val("st", "Stock at cost", 1)],
+    ["su", () => val("su", "Stock units", 1, "int")], ["fc", cover]];
   for (const [k, fn] of all) if (!only || only.includes(k)) fn();
   return out;
 }
@@ -845,7 +867,7 @@ function wireMfp(st) {
   $$("[data-mvs]").forEach(b => b.onclick = () => { mfVs = b.dataset.mvs; renderPage(); });
   $$("[data-mper]").forEach(b => b.onclick = () => { mfPer = b.dataset.mper; renderPage(); });
 }
-const mfNote = () => `<p class="note" style="padding:8px 12px 12px">MFP extract, as at ${esc(mfWeekLabel(MF_A))} (${esc(MF.weeks[MF_A].code)}). TY is the working plan: actuals up to the as-at week, forecast after it. BD is budget and CP is the current plan (latest forecast). Markdown % and GP % use each column's own sales. Stock is closing stock at cost for the last week of the period. Intake is purchases at cost. Sell Thru % is cost of sales / (closing stock at cost + cost of sales) for the week, or for the period on total rows, with cost of sales = sales − (2nd GP − deals); totals are from summed cost values. Concession class groups (no stock held) are left out of it, so a row of concessions only shows –.</p>`;
+const mfNote = () => `<p class="note" style="padding:8px 12px 12px">MFP extract, as at ${esc(mfWeekLabel(MF_A))} (${esc(MF.weeks[MF_A].code)}). TY is the working plan: actuals up to the as-at week, forecast after it. BD is budget and CP is the current plan (latest forecast). Markdown % and GP % use each column's own sales. Stock is closing stock at cost for the last week of the period. Intake is purchases at cost. Sales units and stock units (closing stock units, last week of the period) are TY and LY only. Sell Thru % is cost of sales / (closing stock at cost + cost of sales) for the week, or for the period on total rows, with cost of sales = ${MF_SC ? "sales at cost from the MFP" : "sales − (2nd GP − deals)"}; totals are from summed cost values. Forward cover (13 wks) is closing stock at cost ÷ the average weekly cost of sales over the 13 weeks after the period (week); where those weeks run past the end of the MFP, LY cost of sales for the same weeks of the year is used. Concession class groups (no stock held) are left out of both, so a row of concessions only shows –.</p>`;
 function mfMissing(main) { main.innerHTML = `<div class="empty">The MFP data isn't in this build${MF && MF_A === null ? " (the as-at week isn't set)" : ""}.</div>`; }
 
 // rows for a hierarchy view, values per block of weeks
@@ -923,8 +945,8 @@ const fwdMemo = new WeakMap();
 function fwdCalc(a) {
   let o = fwdMemo.get(a); if (o) return o;
   const ws = fwdWeeks(), H = ws.length, all = fwdAll(), trend = varp(a["tr:s_ty"], a["tr:s_ly"]), f = trend === null ? 1 : Math.min(2, Math.max(0.3, 1 + trend));
-  // cost of sales = sales - (2nd GP - deals): deals are in 2nd GP, so they come out to get the cost of the stock sold
-  const tc = k => (a[`f${k}:s_ly`] - a[`f${k}:gp_ly`] + a[`f${k}:dl_ly`]) * f, pc = k => a[`f${k}:s_ty`] - a[`f${k}:gp_ty`] + a[`f${k}:dl_ty`];
+  // cost of sales: the MFP's sales at cost, or sales - (2nd GP - deals) without it (worked out on load as cs_*)
+  const tc = k => a[`f${k}:cs_ly`] * f, pc = k => a[`f${k}:cs_ty`];
   const avg = (from, g) => { let t = 0, n = 0; for (let k = from; k < Math.min(all.length, from + FWD_CW); k++) { t += g(k); n++; } return n ? t / n : 0; };
   let st = a["wk:st_ty"], sales = 0, psales = 0, intake = 0, outWk = null;
   ws.forEach((w, k) => {
@@ -1008,7 +1030,7 @@ function renderFwd(page, st, main) {
   ].join("")}</section>`;
   const num = (id, v, lab) => `<label class="note" for="${id}">${lab}</label><input type="number" id="${id}" value="${v}" min="0" max="52" step="1" style="width:56px" aria-label="${lab}">`;
   const bar = mfSeg("fwdh", String(fwdH), [["4", "4 weeks"], ["6", "6 weeks"]], "Look ahead") + num("fwdLo", fwdLo, "Band from") + num("fwdHi", fwdHi, "to");
-  const note = `<p class="note" style="padding:8px 12px 12px">Stock is at cost. Each week's projected stock is last week's plus the working plan's intake, less cost of sales at the current trend: LY's cost of sales for that week (sales − (2nd GP − deals), as deals sit inside 2nd GP) times the sales trend vs LY over the last ${fwdH} weeks (capped between -70% and +100%). Cover is stock at cost divided by the average weekly cost of sales over the following ${FWD_CW} weeks (or as many as the MFP holds): now, from this week's stock; projected, from the stock at the end of the look-ahead. Planned sales, planned intake, plan stock and plan cover use the TY working plan. All figures are ex GST. Categories with no forward sales are left out. Rows are flagged against the target band only when their sales or stock are at least ${fmt(FWD_MIN, "$full")}. Concession class groups (no stock held) are left out.${ASR ? " Replenishment cover is from the ASR extract: units on hand (ex in transit), and on hand plus in transit, over the next-13-week replenishment forecast per week." : ""}</p>`;
+  const note = `<p class="note" style="padding:8px 12px 12px">Stock is at cost. Each week's projected stock is last week's plus the working plan's intake, less cost of sales at the current trend: LY's cost of sales for that week (${MF_SC ? "sales at cost from the MFP" : "sales − (2nd GP − deals), as deals sit inside 2nd GP"}) times the sales trend vs LY over the last ${fwdH} weeks (capped between -70% and +100%). Cover is stock at cost divided by the average weekly cost of sales over the following ${FWD_CW} weeks (or as many as the MFP holds): now, from this week's stock; projected, from the stock at the end of the look-ahead. Planned sales, planned intake, plan stock and plan cover use the TY working plan. All figures are ex GST. Categories with no forward sales are left out. Rows are flagged against the target band only when their sales or stock are at least ${fmt(FWD_MIN, "$full")}. Concession class groups (no stock held) are left out.${ASR ? " Replenishment cover is from the ASR extract: units on hand (ex in transit), and on hand plus in transit, over the next-13-week replenishment forecast per week." : ""}</p>`;
   const cols = fwdCols(ws);
   if (!cols.find(c => c.id === st.sort) && st.sort !== "label") { st.sort = "f_s"; st.dir = -1; }
   renderMfpTable(page, st, main, { title: `Forward look · next ${ws.length} weeks (${esc(mfRange(ws))})`, cols, rows, total, extraBar: bar, note, mfpBars: false, top });
@@ -1107,7 +1129,7 @@ function swingRiskHtml(view) {
     const trend = varp(a["l4:s_ty"], a["l4:s_ly"]);
     const n4T = trend === null ? null : a["n4:s_ly"] * (1 + trend), btaT = trend === null ? null : a["bta:s_ly"] * (1 + trend);
     const gap4 = n4T === null ? null : n4T - a["n4:s_ty"], gap = btaT === null ? null : btaT - a["bta:s_ty"];
-    const cogs4 = (a["n4:s_ty"] - a["n4:gp_ty"] + a["n4:dl_ty"]) / Math.max(1, n4.length); // deals are in 2nd GP, so they come out
+    const cogs4 = a["n4:cs_ty"] / Math.max(1, n4.length); // the MFP's sales at cost, or sales - (2nd GP - deals)
     const cover = cogs4 > 0 && a["wk:st_ty"] > 0 ? a["wk:st_ty"] / cogs4 : null; // no cover for concessions (no stock held)
     const flags = [];
     const gp = div(gap, a["bta:s_ty"]);
@@ -1141,7 +1163,7 @@ function swingRiskHtml(view) {
   return `<section class="card"><div class="toolbar"><h2>Risk</h2><span class="note">Can the plan be delivered at the current trend? Rows follow the view and filters above.${U() === "$000" ? " Dollar values in $000." : ""}</span></div>${kp}
     <h3 class="sec">At risk: plan above trend, or low stock cover</h3>${tbl(risk, "Nothing is flagged at risk for this selection.")}
     <h3 class="sec">Upside and excess: trend above plan, or high stock cover</h3>${tbl(up, "Nothing is flagged for this selection.")}
-    <p class="note" style="padding:4px 12px 12px">BTA sales risk = LY BTA sales × (1 + STD sales % vs LY), less the TY (working plan) BTA; negative means the plan needs more than the STD run rate delivers. Trend = last 4 weeks sales vs LY (${esc(mfRange(l4))}). "At trend" applies that trend to LY sales for the next 4 weeks and the BTA weeks. Plan above trend: BTA gap at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} below plan. Upside: at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} above. Cover = closing stock at cost ÷ average weekly cost of sales in the next 4 weeks plan (sales − (2nd GP − deals)); low under ${COVER_LO} weeks, high over ${COVER_HI} weeks. Total regular + clearance unless the scope toggle above says otherwise.</p></section>`;
+    <p class="note" style="padding:4px 12px 12px">BTA sales risk = LY BTA sales × (1 + STD sales % vs LY), less the TY (working plan) BTA; negative means the plan needs more than the STD run rate delivers. Trend = last 4 weeks sales vs LY (${esc(mfRange(l4))}). "At trend" applies that trend to LY sales for the next 4 weeks and the BTA weeks. Plan above trend: BTA gap at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} below plan. Upside: at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} above. Cover = closing stock at cost ÷ average weekly cost of sales in the next 4 weeks plan (${MF_SC ? "sales at cost from the MFP" : "sales − (2nd GP − deals)"}, stock-holding class groups only); low under ${COVER_LO} weeks, high over ${COVER_HI} weeks. Total regular + clearance unless the scope toggle above says otherwise.</p></section>`;
 }
 function renderWssi(page, st, main) {
   if (!MFD || MF_A === null) return mfMissing(main);
@@ -3098,7 +3120,8 @@ const RF_TEMPLATES = {
     "Primary Colour", "Supplier Colour", "Replen-Quintile", "Replenishment Ind", "# Weeks Ranged", "Avg Sales Un L4Wks", "Online Sales Un", ...RF_SALES, "2nd GP $", "2nd GP $ HTD", "MD $", "MD $ HTD",
     "Online Sales $", "Online Sales $ HTD", "Sales $", "Sales $ Comp LY", "Sales $ HTD", "Sales $ HTD LY", "SOH Un", "SOH Un Comp LY", "SOH WAC $", "SOH $", "Aged >6Mth SOH WAC $"] },
   mfp: { sheet: "MFP", rows: [], head: ["Week", "Class Group ID", "Regular or clearance", ...["Sls inc Conc R", "2nd GP inc Conc $", "Deals in 2nd GP $"].flatMap(m => ["WP", "LY", "BD", "CP"].map(v => `BU ${v} ${m}`)),
-    "BU WP Ttl MD R", "BU LY Ttl MD R", "BU CP Ttl MD R", "BU BD Ttl MD R", "BU WP Int C", "BU LY Int C", "BU CP Int C", "BU BD Int C", "BU WP CSOH C", "BU LY CSOH C", "BU BD CSOH C", "BU CP CSOH C"] },
+    "BU WP Ttl MD R", "BU LY Ttl MD R", "BU CP Ttl MD R", "BU BD Ttl MD R", "BU WP Int C", "BU LY Int C", "BU CP Int C", "BU BD Int C", "BU WP CSOH C", "BU LY CSOH C", "BU BD CSOH C", "BU CP CSOH C",
+    "BU WP Sls U", "BU LY Sls U", "BU WP CSOH U", "BU LY CSOH U", "BU WP Sls C", "BU LY Sls C", "BU BD Sls C", "BU CP Sls C"] },
   aged: { sheet: "Aged health", rows: [], head: ["Class Group", "Aged Stock Over 6Mths LY $", "Aged Stock Over 6Mths TY $", "Aged Stock Mix % LY", "Aged Stock Mix % TY",
     "Full Priced aged TY $", "Full Priced aged var $", "Full Priced TY mix %", "Clearance aged TY $", "Clearance aged var $", "Clearance TY mix %"] },
   asr: { sheet: "ASR", rows: [], head: ["Style Colour", "Location", "Quintile", "Class Group", "SOH $", "SOH Un", "SIT Un", "SOA Un", "SOO Un", "Sales Gross Un Last 13 Wks", "Repl Fcst Un (Next 13 Wk)", "Sku/Loc Count", "OOS Count"] },

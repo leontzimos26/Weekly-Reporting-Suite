@@ -76,6 +76,10 @@ def read_upload(path):
         u.columns = ["wk", "cg", "rc"] + [str(c).strip() for c in hdr[3:]]
     if hdr is not None:  # the cube export fills week and class group down only on their first row
         u[["wk", "cg"]] = u[["wk", "cg"]].ffill()
+    dup = u.columns.duplicated()
+    if dup.any():  # a heading that appears twice: the first one is read
+        print(f"WARNING: MFP Upload: headings repeated, first one used: {', '.join(sorted(set(map(str, u.columns[dup]))))}")
+        u = u.loc[:, ~dup]
     for _, col, _k in MEASURES:
         if col not in u.columns:
             raise SystemExit(f"MFP Upload: no '{col}' column")
@@ -85,7 +89,11 @@ def read_upload(path):
     for _key, col, _k in OPTIONAL:
         c = near.get(_norm(col))
         if c is not None:
-            u[col] = _num(u.pop(c) if c != col else u[col])
+            try:
+                u[col] = _num(u.pop(c) if c != col else u[col])
+            except Exception as e:  # an optional column never stops the build
+                print(f"WARNING: MFP Upload: '{c}' can't be read ({e}); left out")
+                u = u.drop(columns=[x for x in (c, col) if x in u.columns])
     u["wk"] = u["wk"].astype(str).str.strip()
     # Regular or clearance: Regular / Clearance in any capitals, or short forms (Reg, Clr); anything else stops the build
     rc = u["rc"].astype(str).str.strip().str.lower()

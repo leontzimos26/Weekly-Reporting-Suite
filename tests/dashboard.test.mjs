@@ -1877,6 +1877,8 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   for (const t of ["In stock", "Out of stock % by quintile, TY vs LY", "Out of stock % by region and quintile", "Share of last 13 weeks sales by quintile, by TPC", "By quintile", "Drill down", "By region", "By category", "By supplier"])
     assert.ok(ov.toLowerCase().includes(t.toLowerCase()), t);
   assert.doesNotMatch(ov, /By store/, "the Overview is by region only");
+  assert.equal(await page.$('.fbtn[data-f="loc"]'), null, "no Location filter on the Overview");
+  assert.ok(await page.$('.fbtn[data-f="region"]'), "the Region filter stays");
   assert.match(ov, /\d+\.\d wks/, "weeks cover under the quintiles");
   assert.ok((await page.$$("table.heat td.hm")).length >= 10, "heatmap cells");
   assert.equal(await page.$$eval("figure.chart svg text.cl", t => t.filter(x => /Footwear|Intimate|Childrens|Menswear|Womens/.test(x.textContent)).length), 5, "one bar per TPC");

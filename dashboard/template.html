@@ -3114,7 +3114,7 @@ function renderAsr(page, st, main) {
   const list = d => { const L = by(d); return L.length ? `<div class="mini"><h4>${esc(d)}</h4><ul class="alist">${L.map(a => `<li><span class="chip ${a.sev}">${a.sev === "high" ? "High" : "Watch"}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("")}</ul></div>` : ""; };
   const dims = ["Quintile", "Region", "Store", "Category", "Supplier", "Product type", "Location"];
   main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Out of stock alerts</h2><span class="chip high">${A.filter(a => a.sev === "high").length} high</span><span class="chip med">${A.filter(a => a.sev === "med").length} watch</span><span class="spacer"></span>
-      <span class="note">Over the OOS limit (A and B ${fmt(OOS_LIMIT.A, "pct")}, others and locations ${fmt(OOS_LIMIT.loc, "pct")}) or up 1 pt or more on LY. High = both.${ASR.ol ? " Regions and stores with 500+ sku/locs, categories and suppliers with 1,000+." : ""}</span></div>
+      <span class="note">Over the OOS limit (quintiles A and B ${fmt(OOS_LIMIT.A, "pct")}, C, D, E and NA ${fmt(OOS_LIMIT.other, "pct")}, everything else ${fmt(OOS_LIMIT.loc, "pct")}) or up 1 pt or more on LY. High = both.${ASR.ol ? " Regions and stores with 500+ sku/locs, categories and suppliers with 1,000+." : ""}</span></div>
       ${A.length ? `<div class="minis">${dims.map(list).join("")}</div>` : `<p class="note" style="padding:0 12px 12px">No out of stock alerts for this selection.</p>`}</section>
     <section class="card"><div class="toolbar"><h2>${SK.one} opportunities</h2><span class="note">Selling over 10% faster than the forecast with 10%+ out of stock or under 4 weeks cover; biggest forecast gap first (top 40).</span></div>${oT.html}</section>
     <section class="card"><div class="toolbar"><h2>${SK.one} overages</h2><span class="note">Over 26 weeks forward cover; biggest excess at retail first (top 40). Excess = SOH + inbound − 13 weeks at the higher of STD rate and forecast, at the ASR average SOH retail per unit.${joinNote}</span></div>${vT.html}</section>`;
@@ -4148,9 +4148,9 @@ const money = v => (v < 0 ? "-" : v > 0 ? "+" : "") + fmtBig(Math.abs(v), "$");
 let lastSummary = null;
 
 // ASR out of stock alerts, from the ASR extract only (OOS count / sku-loc count), within the summary's merchandise
-// filters: quintiles A and B over 5%, C, D, E and no quintile over 7%; product types (from the style data) and
+// filters: quintiles A and B over 5%, C, D, E and no quintile over 10%; product types (from the style data) and
 // B&M stores and online over 7%.
-const OOS_LIMIT = { A: 0.05, B: 0.05, other: 0.07, loc: 0.07 };
+const OOS_LIMIT = { A: 0.05, B: 0.05, other: 0.10, loc: 0.07 };
 const oosLimit = q => OOS_LIMIT[q] ?? OOS_LIMIT.other;
 const qName = q => q === "No quintile" ? "NA (no quintile)" : q;
 function oosAlerts() {
@@ -4403,7 +4403,7 @@ function renderSummary(page, st, main) {
         ${ASR ? `<h3 style="margin-top:14px">ASR alerts <span class="chip med">${D.O.length} out of stock</span></h3>
         ${D.O.length ? `<ul>${["Quintile", "Product type", "Location"].map(dim => { const l = D.O.filter(a => a.dim === dim), n = dim === "Quintile" ? 6 : 5;
           return l.slice(0, n).map(a => `<li><span class="chip med">OOS</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("") + (l.length > n ? `<li class="note">${l.length - n} more ${dim === "Location" ? "locations" : "product types"} over the limit. Export to see all of them.</li>` : ""); }).join("")}</ul>` : `<p class="note">No out of stock alerts for this selection.</p>`}
-        <p class="note">ASR alerts use the ASR extract: out of stock % is OOS count over sku/loc count, across the selected TPC, mix and category. Quintiles A and B are flagged over 5%, and C, D, E and NA (no quintile) over 7%. Product types (looked up from the style data by style number) and B&M stores and online are flagged over 7%, largest number of out of stock sku/locs over the limit first.</p>` : ""}</div>
+        <p class="note">ASR alerts use the ASR extract: out of stock % is OOS count over sku/loc count, across the selected TPC, mix and category. Quintiles A and B are flagged over 5%, and C, D, E and NA (no quintile) over 10%. Product types (looked up from the style data by style number) and B&M stores and online are flagged over 7%, largest number of out of stock sku/locs over the limit first.</p>` : ""}</div>
     </div>
   </section>
   ${["Location", "Product type", "Brand"].map(k => `<section class="card"><div class="toolbar"><h2>${k} performance</h2><span class="note">Top and bottom 5 by sales $ variance to LY${k === "Location" ? " (stores and online)" : ""}</span></div><div class="minis">${mini("Biggest gains", D.M[k].up)}${mini("Biggest declines", D.M[k].down)}</div></section>`).join("")}`;

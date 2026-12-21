@@ -192,12 +192,12 @@ test("executive summary lists ASR out of stock alerts by quintile, product type 
   await tab(page, "summary"); await page.waitForTimeout(500);
   const txt = await page.$$eval(".alerts", es => es.map(e => e.innerText).join("\n"));
   assert.match(txt, /ASR alerts/);
-  assert.match(txt, /Quintiles A and B are flagged over 5%/);
+  assert.match(txt, /Quintiles A and B are flagged over 5%, and C, D, E and NA \(no quintile\) over 10%/);
   const items = await page.$$eval(".alerts li", ls => ls.map(l => l.innerText).filter(x => x.startsWith("OOS")));
   for (const x of items) {
     const m = x.match(/(Quintile|Product type|Location)\s+(.+?)\s*:\s*([\d.]+)% out of stock .* over the ([\d.]+)% limit/);
     assert.ok(m, x); assert.ok(+m[3] > +m[4], x);
-    if (m[1] === "Quintile") assert.equal(+m[4], ["A", "B"].includes(m[2]) ? 5 : 7, x);
+    if (m[1] === "Quintile") assert.equal(+m[4], ["A", "B"].includes(m[2]) ? 5 : 10, x);
   }
   assert.deepEqual(errors, []);
 });
@@ -1969,6 +1969,7 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   await page.click('[data-asrv="alerts"]'); await page.waitForTimeout(500);
   const al = await mainText();
   for (const t of ["Out of stock alerts", "opportunities", "overages"]) assert.ok(al.toLowerCase().includes(t.toLowerCase()), t);
+  assert.match(al, /quintiles A and B 5(\.0)?%, C, D, E and NA 10(\.0)?%, everything else 7(\.0)?%/);
   assert.doesNotMatch(al, /NaN|undefined|Infinity/);
   await page.click('[data-asrv="overview"]'); await page.waitForTimeout(300);
   assert.deepEqual(errors, []);

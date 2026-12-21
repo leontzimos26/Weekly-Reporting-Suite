@@ -4114,7 +4114,7 @@ const SUM_CAT = { lookup: () => { if (!sumCatLookup) { sumCatNames = [...new Set
 function perf(a) {
   const s = g(a, "s"), sly = g(a, "s_ly"), gp = g(a, "gp"), gply = g(a, "gp_ly");
   return { s, sly, v: s - sly, vp: varp(s, sly), gpp: div(gp, s), gpply: div(gply, sly), md: div(g(a, "md"), s), mdly: div(g(a, "md_ly"), sly),
-    st: stTY(a), stly: stLY(a), wvp: varp(a.wac, a.wac_ly), gp, gply };
+    st: stTY(a), stly: stLY(a), stk: a.wac, stkly: a.wac_ly, wvp: varp(a.wac, a.wac_ly), gp, gply };
 }
 function material(rows, total, minShare) {
   const base = Math.max(Math.abs(g(total, "s")), Math.abs(g(total, "s_ly"))) || 1;
@@ -4430,8 +4430,9 @@ const PERF_COLS = [{ label: "Sales $", t: "$" }, { label: "Sales LY", t: "$" }, 
 const perfCells = (label, p) => [{ text: label }, cellV(p.s, "$"), cellV(p.sly, "$"), cellV(p.vp, "vp"), cellV(div(p.gp, p.s), "pct"),
   cellV(div(p.gp, p.s) !== null && div(p.gply, p.sly) !== null ? div(p.gp, p.s) - div(p.gply, p.sly) : null, "pts"), cellV(p.md, "pct"), cellV(p.st, "pct")];
 // the email's top 10 brands and product types also show MD % LY and sell-thru LY, each beside its TY column
-const TOP_COLS = [...PERF_COLS.slice(0, 6), { label: "MD % LY", t: "pct" }, PERF_COLS[6], { label: "Sell-thru LY", t: "pct" }];
-const topCells = (label, p) => { const c = perfCells(label, p); return [...c.slice(0, 7), cellV(p.mdly, "pct"), c[7], cellV(p.stly, "pct")]; };
+// and closing stock (SOH at cost) with its change vs LY at the end
+const TOP_COLS = [...PERF_COLS.slice(0, 6), { label: "MD % LY", t: "pct" }, PERF_COLS[6], { label: "Sell-thru LY", t: "pct" }, { label: "Stock $ (cost)", t: "$" }, { label: "Stock vs LY", t: "pct" }];
+const topCells = (label, p) => { const c = perfCells(label, p); return [...c.slice(0, 7), cellV(p.mdly, "pct"), c[7], cellV(p.stly, "pct"), cellV(p.stk, "$"), { text: pctTxt(p.wvp), tone: "" }]; };
 const listNames = rs => rs.map(r => `${r.label} (${pctTxt(r.p.vp)})`).join(", ").replace(/, ([^,]*)$/, " and $1");
 
 // Bar chart to PNG for the email: one bar per item, green when positive and red when negative, value labels.
@@ -4557,25 +4558,53 @@ function emailAged() {
 }
 
 // ASR: out of stocks and cover by quintile, then the material opportunities and overages from the style bridge.
+// ASR for the email, from the ASR Overview (the OOS file): out of stock % by quintile TY vs LY and by region,
+// worst first. No style level detail. Without an OOS file, the ASR style file's quintiles (no LY).
 function emailAsr() {
   if (!ASR) return null;
   const keepQ = asrQ; asrQ = "all";
   try {
-    const styles = asrStyles(); if (!styles.length) return null;
-    const T = asrZero(); styles.forEach(s => ASR_K.forEach(x => T[x] += s.a[x]));
-    const Q = asrByQuintile();
-    const qc = (label, a, n) => [{ text: label }, cellV(n, "int"), cellV(a.s13, "int"), cellV(a.f13, "int"), pc(varp(a.f13, a.s13)), { text: fmt(asrOos(a), "pct"), tone: asrOos(a) >= 0.1 ? "neg" : "" }, { text: wcTxt(asrWc(a)) }, { text: wcTxt(div(a.sohu + asrPipe(a), a.f13 / 13)) }];
-    const img = tablePng("ASR by quintile (units)", [{ label: "Quintile" }, { label: "Styles" }, { label: "Sales 13 wks" }, { label: "Fcst next 13" }, { label: "Fcst vs sales" }, { label: "OOS %" }, { label: "Weeks cover" }, { label: "Cover incl. inbound" }],
-      [...Q.map(r => ({ cells: qc(r.label, r.a, r.styles.size) })), { kind: "total", cells: qc("Total", T, styles.length) }]);
-    const { opp, over } = asrEnrich(styles);
-    const c = [`ASR out of stocks are ${fmt(asrOos(T), "pct")} (${nf0.format(T.oos)} of ${nf0.format(T.skuloc)} sku/locs) with ${wcTxt(asrWc(T))} cover on forecast, ${wcTxt(div(T.sohu + asrPipe(T), T.f13 / 13))} including inbound.`];
-    const hot = Q.filter(r => asrOos(r.a) >= 0.1).map(r => `${r.label} ${fmt(asrOos(r.a), "pct")}`);
-    if (hot.length) c.push(`Quintiles at 10%+ out of stock: ${hot.join(", ")}.`);
-    if (opp.length) { const u = opp.reduce((a, s) => a + (s.gapU || 0), 0);
-      c.push(`${opp.length} styles are selling ahead of forecast with stock outs or under 4 weeks cover (${nf0.format(u)} units short over 13 weeks). Biggest: ${opp.slice(0, 3).map(s => `${styleName(s.desc)} (${asrSup(s.i) || "unknown supplier"}, +${nf0.format(s.gapU)} u)`).join("; ")}.`); }
-    if (over.length) { const e = over.reduce((a, s) => a + s.excess$, 0);
-      c.push(`${over.length} styles hold over 26 weeks cover, ${fmtBig(e, "$")} excess at retail. Largest: ${over.slice(0, 3).map(s => `${styleName(s.desc)} (${fmtBig(s.excess$, "$")})`).join("; ")}.`); }
-    return { title: "ASR", imgs: [img], c };
+    if (!ASR.ol) {
+      const styles = asrStyles(); if (!styles.length) return null;
+      const T = asrZero(); styles.forEach(s => ASR_K.forEach(x => T[x] += s.a[x]));
+      const Q = asrByQuintile();
+      const qc = (label, a) => [{ text: label }, cellV(a.skuloc, "int"), cellV(a.oos, "int"), { text: fmt(asrOos(a), "pct"), tone: asrOos(a) >= oosLimit(label) ? "neg" : "" }, { text: wcTxt(asrWc(a)) }];
+      const img = tablePng("ASR out of stock by quintile", [{ label: "Quintile" }, { label: "Sku/locs" }, { label: "OOS" }, { label: "OOS %" }, { label: "Weeks cover" }],
+        [...Q.map(r => ({ cells: qc(r.label, r.a) })), { kind: "total", cells: qc("Total", T) }]);
+      const c = [`ASR out of stocks are ${fmt(asrOos(T), "pct")} (${nf0.format(T.oos)} of ${nf0.format(T.skuloc)} sku/locs) with ${wcTxt(asrWc(T))} cover.`];
+      const hot = Q.filter(r => asrOos(r.a) >= oosLimit(r.label)).map(r => `${r.label} ${fmt(asrOos(r.a), "pct")}`);
+      if (hot.length) c.push(`Quintiles over their out of stock limit: ${hot.join(", ")}.`);
+      return { title: "ASR out of stocks", imgs: [img], c };
+    }
+    const O = ASR.ol, qOrd = (a, b) => O.q.indexOf(a.label) - O.q.indexOf(b.label);
+    const Q = [...olGroup(k => O.q[O.qq[k]], "all", O).values()].filter(r => r.a.sl || r.a.sl_ly).sort(qOrd);
+    if (!Q.length) return null;
+    const T = olTot(Q), d = a => olOos(a) === null || olOosLy(a) === null ? null : olOos(a) - olOosLy(a);
+    // vs LY in pts: more out of stock than LY is red
+    const dc = a => { const v = d(a); return { text: v === null ? "–" : pts(v), tone: v === null ? "" : cls(-v) }; };
+    const oc = (a, lim) => ({ text: fmt(olOos(a), "pct"), tone: olOos(a) !== null && olOos(a) > lim ? "neg" : "" });
+    const qc = (label, a, lim) => [{ text: label }, oc(a, lim), cellV(olOosLy(a), "pct"), dc(a), cellV(a.sl, "int"), cellV(a.oos, "int"), { text: wcTxt(olWc(a)) }];
+    const imgs = [tablePng("ASR out of stock by quintile · TY vs LY", [{ label: "Quintile" }, { label: "OOS %" }, { label: "OOS % LY" }, { label: "vs LY" }, { label: "Sku/locs" }, { label: "OOS" }, { label: "Weeks cover" }],
+      [...Q.map(r => ({ cells: qc(r.label, r.a, oosLimit(r.label)) })), { kind: "total", cells: qc("Total", T, OOS_LIMIT.loc) }])];
+    const fq = r => `${r.label} ${fmt(olOos(r.a), "pct")}${d(r.a) === null ? "" : ` (${pts(d(r.a))} vs LY)`}`;
+    const c = [`ASR out of stocks are ${fmt(olOos(T), "pct")} (${nf0.format(T.oos)} of ${nf0.format(T.sl)} sku/locs) against ${fmt(olOosLy(T), "pct")} LY (${pts(d(T) ?? 0)}), with ${wcTxt(olWc(T))} cover.`];
+    const over = Q.filter(r => r.a.sl && olOos(r.a) > oosLimit(r.label));
+    c.push(over.length ? `By quintile, over the out of stock limit: ${over.map(fq).join(", ")}.` : `Every quintile is within its out of stock limit.`);
+    const worse = Q.filter(r => r.a.sl && d(r.a) !== null && d(r.a) >= 0.005 && !over.includes(r));
+    if (worse.length) c.push(`Also worse than LY: ${worse.map(fq).join(", ")}.`);
+    const LO = locSrc();
+    if (LO) {
+      const R = [...olGroup(k => olRegion(LO.l[k], LO), "all", LO).values()].filter(r => r.a.sl).sort((a, b) => (olOos(b.a) ?? 0) - (olOos(a.a) ?? 0));
+      if (R.length) {
+        const noLy = !!LO.noLy, RT = olTot(R);
+        const rc = (label, a) => [{ text: label }, oc(a, OOS_LIMIT.loc), ...(noLy ? [] : [cellV(olOosLy(a), "pct"), dc(a)]), cellV(a.sl, "int"), cellV(a.oos, "int"), { text: wcTxt(olWc(a)) }];
+        imgs.push(tablePng(`ASR out of stock by region${noLy ? "" : " · TY vs LY"}`, [{ label: "Region" }, { label: "OOS %" }, ...(noLy ? [] : [{ label: "OOS % LY" }, { label: "vs LY" }]), { label: "Sku/locs" }, { label: "OOS" }, { label: "Weeks cover" }],
+          [...R.map(r => ({ cells: rc(r.label, r.a) })), { kind: "total", cells: rc("Total", RT) }]));
+        const ro = R.filter(r => olOos(r.a) > OOS_LIMIT.loc), fr = r => `${r.label} ${fmt(olOos(r.a), "pct")}${noLy || d(r.a) === null ? "" : ` (${pts(d(r.a))} vs LY)`}`;
+        c.push(`By region, ${ro.length ? `over the ${fmt(OOS_LIMIT.loc, "pct")} limit: ${ro.map(fr).join(", ")}` : `all are within the ${fmt(OOS_LIMIT.loc, "pct")} limit; highest ${fr(R[0])}`}${R.length > 1 && !ro.includes(R[R.length - 1]) ? `. Lowest: ${fr(R[R.length - 1])}` : ""}.`);
+      }
+    }
+    return { title: "ASR out of stocks", imgs, c };
   } finally { asrQ = keepQ; }
 }
 
@@ -4628,13 +4657,15 @@ function buildEmail() {
       const R = aggregate({ dim }, view);
       const rows = R.rows.map(r => ({ label: r.label, p: perf(r.a) })).sort((a, b) => b.p.s - a.p.s);
       const top = rows.slice(0, 10), share = div(top.reduce((a, r) => a + r.p.s, 0), T.s);
-      const tt = top.reduce((a, r) => { a.s += r.p.s; a.sly += r.p.sly; return a; }, { s: 0, sly: 0 });
+      const tt = top.reduce((a, r) => { a.s += r.p.s; a.sly += r.p.sly; a.k += r.p.stk || 0; a.kly += r.p.stkly || 0; return a; }, { s: 0, sly: 0, k: 0, kly: 0 });
       const img = tablePng(title, [{ label: noun }, ...TOP_COLS], [...top.map(r => ({ cells: topCells(r.label, r.p) })), { kind: "total", cells: topCells(`Total, all ${noun.toLowerCase()}s`, T) }]);
       const ahead = top.filter(r => r.p.vp !== null && r.p.vp > 0), behind = top.filter(r => r.p.vp !== null && r.p.vp < 0);
       const c = [];
       c.push(`The top 10 ${noun.toLowerCase()}s delivered ${fmtBig(tt.s, "$")}, ${fmt(share, "pct")} of total sales, ${pctTxt(varp(tt.s, tt.sly))} vs LY. ${top[0] ? `${top[0].label} led at ${fmtBig(top[0].p.s, "$")} (${pctTxt(top[0].p.vp)} vs LY).` : ""}`);
       if (ahead.length) c.push(`${ahead.length} of the 10 ${ahead.length === 1 ? "is" : "are"} ahead of LY. Strongest growth: ${listNames([...ahead].sort((a, b) => b.p.vp - a.p.vp).slice(0, 3))}.`);
       if (behind.length) c.push(`Behind LY: ${listNames([...behind].sort((a, b) => a.p.vp - b.p.vp).slice(0, 3))}.`);
+      if (tt.kly) { const kb = top.filter(r => r.p.wvp !== null && r.p.stkly).sort((a, b) => (b.p.stk - b.p.stkly) - (a.p.stk - a.p.stkly))[0];
+        c.push(`Stock in the top 10 is ${fmtBig(tt.k, "$")} at cost, ${pctTxt(varp(tt.k, tt.kly))} vs LY${kb && kb.p.stk > kb.p.stkly ? `; the biggest build is ${kb.label} (${money(kb.p.stk - kb.p.stkly)}, ${pctTxt(kb.p.wvp)})` : ""}.`); }
       const gpMove = top.filter(r => div(r.p.gp, r.p.s) !== null && div(r.p.gply, r.p.sly) !== null).map(r => ({ r, d: div(r.p.gp, r.p.s) - div(r.p.gply, r.p.sly) })).sort((a, b) => a.d - b.d);
       if (gpMove.length && gpMove[0].d <= -0.02) c.push(`Margin pressure in ${gpMove[0].r.label}: GP % ${fmt(div(gpMove[0].r.p.gp, gpMove[0].r.p.s), "pct")}, ${pts(gpMove[0].d)} vs LY${gpMove[0].r.p.md !== null ? ` with markdown at ${fmt(gpMove[0].r.p.md, "pct")}` : ""}.`);
       const hiMd = top.filter(r => r.p.md !== null && r.p.mdly !== null && r.p.md - r.p.mdly >= 0.05).sort((a, b) => (b.p.md - b.p.mdly) - (a.p.md - a.p.mdly))[0];
@@ -4855,7 +4886,15 @@ function summaryAreas() {
     const LV = ["TPC", "Merchandise mix"];
     const line = (lvl, name, a, ro = "body", ind = 0) => rows.push([C(lvl, "txt", ro), { ...C(name, "txt", ro), ind }, ...D.cols.map(c => C(c.f(a), kind(c), ro))]);
     line("Total", "Total", D.total, "tot");
-    for (const r of treeRows(D.rows, D.view.levels, D.sortFn, new Set())) line(r.sub ? LV[r.depth] : "Category", r.label, r.a, r.sub ? "sub" + Math.min(r.depth, 2) : "body", r.sub ? r.depth : D.view.levels.length);
+    // no repeated lines: a row that is its parent's only child carries the same figures as the parent, so it is
+    // left out and its name joins the parent's (e.g. "B40 Menswear › MEBs" when a TPC has one merchandise mix)
+    const tr = treeRows(D.rows, D.view.levels, D.sortFn, new Set()), keep = [], par = [];
+    for (const r of tr) {
+      const p = par[r.depth - 1], only = p && (r.sub ? r.n === p.n : p.n === 1);
+      if (only) { if (r.label !== p.label) p.label += " › " + r.label; } else keep.push(r.sub ? (par[r.depth] = { ...r }) : { ...r });
+      if (r.sub && only) par[r.depth] = p;
+    }
+    for (const r of keep) line(r.sub ? LV[r.depth] : "Category", r.label, r.a, r.sub ? "sub" + Math.min(r.depth, 2) : "body", r.sub ? r.depth : D.view.levels.length);
     return W;
   } });
   const D = lastSummary; if (!D) return out;

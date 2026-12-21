@@ -356,6 +356,23 @@ test("Export to Excel: pages with several tables open a picker with Select all, 
   assert.deepEqual(errors, []);
 });
 
+test("Executive summary Category report export: no repeated lines (an only child joins its parent's row)", async () => {
+  await tab(page, "summary"); await page.waitForTimeout(400);
+  await tap(page, "#xls"); await page.waitForSelector(".xpick");
+  const names = await page.$$eval("[data-xa]", b => b.map(x => x.parentNode.textContent.trim()));
+  await page.uncheck("#xlsAll"); await page.check(`[data-xa="${names.indexOf("Category report")}"]`);
+  const [d] = await Promise.all([page.waitForEvent("download"), page.click("#xlsGo")]);
+  const xml = readFileSync(await d.path()).toString("utf8");
+  const rows = [...xml.matchAll(/<row [^>]*>([\s\S]*?)<\/row>/g)].map(m => [...m[1].matchAll(/<c [^>]*>([\s\S]*?)<\/c>/g)].map(c => (c[1].match(/<(?:t|v)[^>]*>([\s\S]*?)<\/(?:t|v)>/) || [])[1] || ""));
+  const body = rows.filter(r => ["Total", "TPC", "Merchandise mix", "Category"].includes(r[0]));
+  assert.ok(body.length > 5, `${body.length} rows`);
+  // no line repeats the one above it with the same figures
+  for (let i = 1; i < body.length; i++) assert.notDeepEqual(body[i].slice(2), body[i - 1].slice(2), `${body[i - 1][1]} / ${body[i][1]}`);
+  assert.ok(body.some(r => r[0] === "Merchandise mix" && r[1].includes(" › ")), "a mix with one category names it on the mix row");
+  assert.ok(!body.some(r => /^(.+) › \1$/.test(r[1])), "a name isn't repeated");
+  assert.deepEqual(errors, []);
+});
+
 test("Top 100 styles export: the top N as shown, or every style that matches the filters", async () => {
   await tab(page, "top-styles"); await page.waitForTimeout(400);
   await page.selectOption("#topN", "50"); await page.waitForTimeout(300);
@@ -1139,10 +1156,14 @@ test("executive email builds with sections in the agreed order", async () => {
   assert.ok(order.every(i => i >= 0), "a section is missing: " + order);
   assert.deepEqual([...order].sort((a, b) => a - b), order, "sections out of order");
   assert.doesNotMatch(txt, /\bNaN\b|undefined/);
-  // styles in the commentary are named by description only, with no style number
-  const named = [...txt.matchAll(/(?:Biggest|Largest): ([^\n]*)/g)].map(m => m[1]);
-  assert.ok(named.length, "the ASR commentary names styles");
-  for (const n of named) assert.doesNotMatch(n.replace(/\([^)]*\)/g, ""), /\d{5,}/);  await page.click("#emClose");
+  // ASR: out of stock by quintile (TY vs LY) and by region from the ASR Overview, no style level detail
+  assert.equal(await page.$$eval('.modal .mbody img[alt="ASR out of stocks"]', is => is.length), 2, "quintile and region tables");
+  assert.match(txt, /ASR out of stocks are [\d.]+% \(.+ sku\/locs\) against [\d.]+% LY/);
+  assert.match(txt, /By quintile, |Every quintile is within/); assert.match(txt, /By region, /);
+  assert.doesNotMatch(txt, /selling ahead of forecast|weeks cover, .+ excess|Biggest: |Largest: /);
+  // top 10 brands and product types: stock at cost vs LY
+  assert.match(txt, /Stock in the top 10 is \$[\d.]+[km]? at cost, [-+][\d.]+% vs LY/);
+  await page.click("#emClose");
   assert.deepEqual(errors, []);
 });
 

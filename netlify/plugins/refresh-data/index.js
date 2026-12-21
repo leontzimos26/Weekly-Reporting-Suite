@@ -26,7 +26,8 @@ const publishedFile = async (constants, name) => {
 };
 
 // Index files are optional on the Data refresh page: one that was never uploaded there (or was deleted) comes from
-// the copy the live build used, which dashboard/netlify_build.py keeps in the live deploy's "refresh-out" store.
+// the copy the live build used, which dashboard/netlify_build.py keeps in the live deploy's blobs
+// (the unnamed deploy store, keys "refresh-out/<name>": where Netlify uploads .netlify/blobs/deploy/refresh-out/).
 const INDEXES = ["class_index", "store_index", "mfp_index"];
 const liveIndexes = async (constants, dir, want) => {
   if (!want.length || !constants.NETLIFY_API_TOKEN || !constants.SITE_ID) return;
@@ -35,9 +36,9 @@ const liveIndexes = async (constants, dir, want) => {
     const r = await fetch(api, { headers: { Authorization: `Bearer ${constants.NETLIFY_API_TOKEN}` } });
     const deployID = r.ok ? (await r.json())?.published_deploy?.id : null;
     if (!deployID) return console.log("refresh-data: no live deploy to take index files from");
-    const out = getDeployStore({ name: "refresh-out", deployID });
+    const out = getDeployStore({ deployID, region: "us-east-2" });
     for (const id of want) {
-      const b = await out.get("idx_" + id, { type: "arrayBuffer" });
+      const b = await out.get("refresh-out/idx_" + id, { type: "arrayBuffer" });
       if (!b) { console.log(`refresh-data: ${NAMES[id]}: not uploaded and not in the live build; building without it`); continue; }
       await writeFile(join(dir, NAMES[id]), Buffer.from(b));
       console.log(`refresh-data: ${NAMES[id]}: not uploaded; using the copy the live build used`);

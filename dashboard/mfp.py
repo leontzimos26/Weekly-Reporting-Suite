@@ -330,7 +330,7 @@ OL_COLS = [("sk", "Sku Count"), ("sl", "Sku/Loc Count"), ("sk_ly", "SKU Count LY
            ("oos", "OOS Count"), ("oos_ly", "OOS Count LY"), ("su", "Sales Gross Un"), ("sohr", "SOH $"), ("sohu", "SOH Un"),
            ("sit", "SIT Un"), ("soo", "SOO Un"), ("soa", "SOA Un"), ("wac", "SOH WAC $"),
            ("r13", "13 Wk Avg Gross Sales Un / Sku Loc"), ("aged", "Aged SOH WAC $ (>=26Wks)")]
-OL_DIMS = ["Location ID", "Location DESC", "Class Group ID", "Supplier DESC", "Brand ID", "Quintile"]  # location and brand optional
+OL_DIMS = ["Location ID", "Location DESC", "Region", "Class Group ID", "Supplier DESC", "Brand ID", "Quintile"]  # location (or region) and brand optional
 
 
 def read_oos_location(path, cgs):
@@ -357,13 +357,24 @@ def read_oos_location(path, cgs):
         except KeyError:
             return False
     df = raw.iloc[body:]
-    has_loc = has("Location ID")  # without it the file is national (class group x supplier x brand x quintile)
+    has_loc = has("Location ID")  # without it the file is by region, or national (class group x supplier x brand x quintile)
+    # by region (no locations): a region name column ("Region", "Region DESC", ...) or a Region ID (named from the store index)
+    rn = next((i for i, h in enumerate(head) if h in ("region", "regiondesc", "regionname", "regionshortdesc", "regiondescription", "regionlongdesc")), None)
+    ri = next((i for i, h in enumerate(head) if h in ("regionid", "regioncode")), None)
+    has_reg = not has_loc and (rn is not None or ri is not None)
     out = pd.DataFrame({"loc": pd.to_numeric(df[col("Location ID")], errors="coerce") if has_loc else 0,
                         "locname": (df[col("Location DESC")].fillna("").astype(str).str.strip() if has("Location DESC") else "") if has_loc else "National",
                         "cg": pd.to_numeric(df[col("Class Group ID")], errors="coerce"),
                         "sup": df[col("Supplier DESC")].fillna("").astype(str).str.strip().replace("", "Unknown supplier"),
                         "brand": df[col("Brand ID")].fillna("").astype(str).str.strip() if has("Brand ID") else "",
                         "q": df[col("Quintile")].fillna("No quintile").astype(str).str.strip()})
+    if has_reg:
+        def txt(i):
+            v = df.iloc[:, i]
+            n = pd.to_numeric(v, errors="coerce")  # a whole-number ID reads as "10", not "10.0"
+            return v.where(n.isna() | (n % 1 != 0), n.astype("Float64").astype(str).str.replace(r"\.0$", "", regex=True)).fillna("").astype(str).str.strip()
+        name = txt(rn) if rn is not None else pd.Series("", index=df.index)
+        out["reg"] = name.where(name != "", txt(ri) if ri is not None else "").replace("", "No region")
     for k, name in OL_COLS:
         out[k] = pd.to_numeric(df[col(name)], errors="coerce").fillna(0.0) if (k != "aged" or norm(name) in head) else 0.0
     out = out.dropna(subset=["loc", "cg"])
@@ -397,6 +408,9 @@ def read_oos_location(path, cgs):
     ol = {"q": qs, "sups": sups, "brands": brands, "lid": [int(l) for l in locs.index], "lname": locs.tolist(),
           "l": out["loc"].map(lix).tolist(), "c": out["cg"].map(known).tolist(), "p": out["sup"].map(si).tolist(),
           "b": out["brand"].map(bi).tolist(), "qq": out["q"].map(qi).tolist(), "n": len(out), "hasLoc": has_loc}
+    if has_reg:  # region names as the file gives them; build_dashboard matches them to the store index's regions
+        regs = sorted(out["reg"].unique())
+        ol["reg"], ol["r"] = regs, out["reg"].map(ix(regs)).tolist()
     for k in [k for k, _ in OL_COLS if k != "r13"] + ["w13"]:
         v = out[k].to_numpy()
         ol[k] = np.round(v, 1).tolist() if k == "w13" else np.round(v).astype(int).tolist()

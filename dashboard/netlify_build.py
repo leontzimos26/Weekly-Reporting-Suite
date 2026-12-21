@@ -17,6 +17,10 @@ SITE = ROOT / "site"
 OUT_BLOBS = ROOT / ".netlify" / "blobs" / "deploy" / "refresh-out"
 INDEX_FILES = {"class_index": "Class Group Index.xlsx", "store_index": "Store Index.xlsx",
                "mfp_index": "Index MFP.xlsx"}
+# weekly reports, which can come as several files: file id -> name (see FILES in refresh.mts)
+WEEKLY_FILES = {"location": "LOCATION INFO.xlsx", "style": "STYLE INFO.xlsx", "mfp": "MFP Upload.xlsx", "aged": "Aged Health.xlsx",
+                "asr": "ASR Sku list detail.xlsx", "oos_loc": "MYER OOS LOCATION.xlsx", "promo": "Promo.xlsx", "cs": "Customer Spend Report.xlsx"}
+PART = 4 * 1024 * 1024  # function responses are capped, so a table is kept and downloaded in parts (as uploads are)
 
 
 def fail(message):
@@ -43,6 +47,33 @@ def run_build(args):
         last = tail[-1] if tail else ""
         msg = last.split(": ", 1)[1] if last.startswith(("SystemExit: ", "ValueError: ", "KeyError: ")) else last
         fail(f"The dashboard build stopped: {msg or 'see the Netlify deploy log'}")
+
+
+def joined_tables(cfg, parts):
+    """Each weekly report uploaded in several files, joined into the one table the dashboard is built from, for the Data
+    refresh page to download: blobs tbl_<file id>_<part>. Returns file id -> {v, parts, size, rows, sheets}, v being the
+    uploads it was made from, so the page only offers a table made from the latest ones. (A report uploaded as one file
+    is already that table; the page downloads the upload itself.) A table that can't be written never stops the build."""
+    out = {}
+    for fid, name in WEEKLY_FILES.items():
+        v = (cfg.get("uploads") or {}).get(fid) or []
+        if len(v) < 2 or not (DATA / name).exists():
+            continue
+        tmp = DATA / f"joined-{fid}.xlsx"
+        try:
+            from books import write_joined
+            info = write_joined(parts(name), tmp)
+            n = 0
+            with open(tmp, "rb") as f:
+                while chunk := f.read(PART):
+                    (OUT_BLOBS / f"tbl_{fid}_{n}").write_bytes(chunk)
+                    n += 1
+            out[fid] = {"v": v, "parts": n, "size": tmp.stat().st_size, **info}
+        except (Exception, SystemExit) as e:
+            print(f"WARNING: {name}: couldn't write the joined table for download ({e})")
+        finally:
+            tmp.unlink(missing_ok=True)
+    return out
 
 
 def keep_live():
@@ -126,7 +157,8 @@ def main():
         if have(name):
             shutil.copy(f(name), OUT_BLOBS / f"idx_{fid}.xlsx")
             used[fid] = (DATA / name).stat().st_size
-    (OUT_BLOBS / "idx_meta.json").write_text(json.dumps({"built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"), "files": used}))
+    (OUT_BLOBS / "idx_meta.json").write_text(json.dumps({"built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"), "files": used,
+                                                         "tables": joined_tables(cfg, parts)}))
     # blob keys are the bare ids the refresh function serves
     for p in [*OUT_BLOBS.glob("*.xlsx"), *OUT_BLOBS.glob("*.json")]:
         shutil.move(p, p.with_suffix(""))

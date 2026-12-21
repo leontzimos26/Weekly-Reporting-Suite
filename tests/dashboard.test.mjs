@@ -1515,6 +1515,47 @@ test("Data refresh offers the latest index files, including ones only in the liv
   await p.close();
 });
 
+test("Data refresh downloads each weekly file's latest data as one table", async () => {
+  const p = await browser.newPage({ acceptDownloads: true }); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  const html = readFileSync(`${OUT}/locked.html`, "utf8"), got = [];
+  const F = { location: { name: "LOCATION INFO.xlsx", weekly: true }, style: { name: "STYLE INFO.xlsx", weekly: true }, promo: { name: "Promo.xlsx", weekly: true }, class_index: { name: "Class Group Index.xlsx", weekly: false } };
+  const up = "2026-12-01T00:00:00Z", two = n => ({ v: "a", name: `${n} (1).xlsx`, size: 9, uploaded: up, more: [{ v: "b", name: `${n} (2).xlsx`, size: 4 }] });
+  const data = { location: ["joined ", "table"], promo: ["promo"] };
+  let short = false;
+  await p.route("https://dash.test/**", r => {
+    const u = new URL(r.request().url()), q = k => u.searchParams.get(k);
+    if (u.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });
+    if (u.pathname === "/api/refresh/status") return r.fulfill({ json: { files: F, outputs: {}, season: "Summer", week: "Week 18", live: { built: up, files: {} },
+      current: { location: two("LOCATION INFO"), style: two("STYLE INFO"), promo: { v: "c", name: "Promo.xlsx", size: 5, uploaded: up } },
+      tables: { location: { from: 2, v: "a.b", parts: 2, size: 12, rows: 444129, sheets: 1 }, style: { from: 2 }, promo: { from: 1, v: "c", parts: 1, size: 5 } } } });
+    if (u.pathname === "/api/refresh/download") { got.push(`${q("file")}:${q("part")}:${q("v")}`); return r.fulfill({ body: short ? "" : data[q("file")][+q("part")] }); }
+    return r.fulfill({ status: 404, body: "" });
+  });
+  await p.goto("https://dash.test/");
+  await p.fill("#gpw", PASSWORD); await p.click("#gate button");
+  await p.waitForSelector('#tabs a[href="#refresh"]', { timeout: 60000 });
+  await tab(p, "refresh"); await p.waitForSelector("[data-rftbl]");
+  const card = id => p.$eval(`[data-rfdrop="${id}"]`, d => d.closest(".rf-card").innerText);
+  assert.deepEqual(await p.$$eval("[data-rftbl]", b => b.map(x => x.dataset.rftbl)), ["location", "promo"]);
+  assert.match(await card("location"), /Consolidated table: 2 files joined · 444,129 rows/);
+  assert.match(await card("style"), /ready to download once a rebuild has joined these 2 files/);
+  assert.doesNotMatch(await card("promo"), /Consolidated/);
+  const [d] = await Promise.all([p.waitForEvent("download"), p.click('[data-rftbl="location"]')]);
+  assert.equal(d.suggestedFilename(), "LOCATION INFO.xlsx");
+  assert.equal(readFileSync(await d.path(), "utf8"), "joined table");
+  assert.deepEqual(got, ["location:0:a.b", "location:1:a.b"]);
+  assert.match(await card("location"), /Downloaded LOCATION INFO\.xlsx/);
+  // every table at once
+  const dls = []; p.on("download", x => dls.push(x.suggestedFilename()));
+  await p.click("#rfTblAll"); await p.waitForFunction(() => !document.querySelector("#rfTblAll").disabled);
+  assert.deepEqual(dls.sort(), ["LOCATION INFO.xlsx", "Promo.xlsx"]);
+  // a file that comes through short is reported, not saved
+  short = true; await p.click('[data-rftbl="promo"]'); await p.waitForFunction(() => /incomplete/.test(document.querySelector('[data-rfmsg="promo"]').textContent));
+  assert.equal(dls.length, 2);
+  assert.deepEqual(errs, []);
+  await p.close();
+});
+
 test("Data refresh deletes saved uploads, one file of a split report, picked files and unfinished uploads", async () => {
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   const html = readFileSync(`${OUT}/locked.html`, "utf8"), posts = [];
@@ -1553,12 +1594,12 @@ test("Data refresh deletes saved uploads, one file of a split report, picked fil
   assert.deepEqual(posts[0], { file: "location", part: 1 });
   assert.match(await card("location"), /Deleted LOCATION INFO \(2\)\.xlsx\. 1 file left[\s\S]*doesn't change until the next rebuild/);
   // the whole location upload: the rebuild is blocked until a new one is dropped
-  await p.click('[data-rfdel="location"]'); await p.click('[data-rfdel="location"]'); await p.waitForFunction(() => !document.querySelector('[data-rfdel="location"]'));
+  await p.click('[data-rfdel="location"]'); await p.click('[data-rfdel="location"]'); await p.waitForFunction(() => document.querySelector('[data-rfdrop="location"]') && !document.querySelector('[data-rfdel="location"]'));
   assert.deepEqual(posts[1], { file: "location" });
   assert.match(await card("location"), /Not uploaded yet[\s\S]*Upload a new LOCATION INFO\.xlsx before the next rebuild/);
   assert.ok(await p.$eval("#rfGo", b => b.disabled)); assert.match(await mainTextOf(p), /Upload LOCATION INFO\.xlsx before rebuilding/);
   // an optional file can go and the rebuild isn't asked for it
-  await p.click('[data-rfdel="oos_loc"]'); await p.click('[data-rfdel="oos_loc"]'); await p.waitForFunction(() => !document.querySelector('[data-rfdel="oos_loc"]'));
+  await p.click('[data-rfdel="oos_loc"]'); await p.click('[data-rfdel="oos_loc"]'); await p.waitForFunction(() => document.querySelector('[data-rfdrop="oos_loc"]') && !document.querySelector('[data-rfdel="oos_loc"]'));
   assert.match(await card("oos_loc"), /Not uploaded yet \(optional\)/);
   // a picked file can be taken off again; picking the location file unblocks the rebuild
   await p.setInputFiles('[data-rfin="location"]', `${OUT}/fixtures/LOCATION INFO.xlsx`); await p.waitForSelector('[data-rfclear="location"]');

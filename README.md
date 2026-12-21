@@ -235,6 +235,11 @@ The live site rebuilds itself from the dashboard's **Data refresh** page (passwo
   (`dashboard/books.py`): later parts' title and heading rows are skipped and rows repeated across parts (an overlap
   where the export was split) are dropped. On the command line, give a report's files one after another
   (`--location "LOCATION INFO (1).xlsx" "LOCATION INFO (2).xlsx"`).
+- **Downloading the latest data.** Each weekly file has a Download latest data button (and there's one for all of them).
+  A report saved as one file downloads as it was uploaded. For a report in several files, the build also writes the
+  joined table (`write_joined` in `dashboard/books.py`: headings once, repeated rows dropped, the report's own layout)
+  and keeps it with the deploy, so it's ready once a rebuild with those files is live. Files come down in 4 MB parts.
+  Anyone with the dashboard password can download them.
 - **Upload checks.** Each dropped file is read in the browser before anything uploads, using the rules the build
   publishes (`upload_rules()` in `build_dashboard.py`). The page streams the zip and reads only what it needs.
   - **Fail, which blocks the rebuild:**

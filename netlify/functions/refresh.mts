@@ -19,6 +19,9 @@
 // The index files are optional: a rebuild without a new one uses the last upload (else the copy the live build used).
 // cleanup removes chunks no manifest entry points at (uploads that stopped part-way).
 //
+// download serves the index files whole, and each weekly report's latest table in parts (function responses are capped):
+// the upload itself when the report is one file, else the table the live build joined its files into.
+//
 // Every call needs x-refresh-key = sha256("weekly-dashboard-refresh:" + dashboard password), checked
 // against the DASHBOARD_PASSWORD environment variable. The page derives it from the password typed at
 // the gate, so the password itself is never sent.
@@ -95,9 +98,22 @@ async function manifest(): Promise<Manifest> {
   return ((await store().get("manifest.json", { type: "json" })) as Manifest | null) || { files: {} };
 }
 // the index files the live build used (written by dashboard/netlify_build.py)
-type Live = { built: string; files: Record<string, number> };
+// tables: the weekly reports it joined from several files (v = the uploads each was made from; blobs tbl_<id>_<part>)
+type Joined = { v: string[]; parts: number; size: number; rows: number; sheets: number };
+type Live = { built: string; files: Record<string, number>; tables?: Record<string, Joined> };
 async function liveIndex(): Promise<Live | null> {
   try { return (await getDeployStore("refresh-out").get("idx_meta", { type: "json" })) as Live | null; } catch { return null; }
+}
+// a weekly report's latest data as one table: from = the number of files it was uploaded in; no parts yet when those
+// files haven't been joined by a build that went live. v names the exact data, so the parts of one download match
+type Table = { from: number; v?: string; parts?: number; size?: number; rows?: number; sheets?: number };
+function tableOf(id: string, m: Manifest, live: Live | null): Table | null {
+  const e = m.files[id];
+  if (!e || !FILES[id]?.weekly) return null;
+  const vs = versions({ [id]: e }), v = vs.join(".");
+  if (vs.length === 1) return { from: 1, v, parts: e.parts, size: e.size };
+  const t = live?.tables?.[id];
+  return t && t.v.join(".") === v ? { from: vs.length, v, parts: t.parts, size: t.size, rows: t.rows, sheets: t.sheets } : { from: vs.length };
 }
 const delPrefix = async (v: string) => { const { blobs } = await store().list({ prefix: `v/${v}/` }); for (const x of blobs) await store().delete(x.key); };
 // chunk folders (v/<key>/) no manifest entry points at: uploads that stopped part-way or were never committed
@@ -132,7 +148,8 @@ export default async (req: Request, context: Context) => {
     const m = await manifest();
     const live = await liveIndex();
     const loose = (await orphans(m)).length;
-    return json({ files: FILES, outputs: OUTPUTS, current: m.files, live, loose, season: m.season, week: m.week, batch: m.batch, committed: m.committed,
+    const tables = Object.fromEntries(Object.keys(FILES).map(id => [id, tableOf(id, m, live)]).filter(([, t]) => t));
+    return json({ files: FILES, outputs: OUTPUTS, current: m.files, live, tables, loose, season: m.season, week: m.week, batch: m.batch, committed: m.committed,
       hook: !!Netlify.env.get("REFRESH_BUILD_HOOK"), build: await buildStatus(), good: m.good ? { season: m.good.season, week: m.good.week, batch: m.good.batch } : null });
   }
 
@@ -249,7 +266,18 @@ export default async (req: Request, context: Context) => {
       return b ? download(b, OUTPUTS[id]) : json({ error: "Not built yet" }, 404);
     }
     const m = await manifest(), e = m.files[id];
-    if (!FILES[id] || FILES[id].weekly) return json({ error: "Only index files can be downloaded" }, 400);
+    if (!FILES[id]) return json({ error: "Bad file" }, 400);
+    if (FILES[id].weekly) {
+      // one part (0-based) of the table that status described: v says which data the page is downloading
+      const t = tableOf(id, m, await liveIndex()), part = Number(url.searchParams.get("part") ?? NaN);
+      if (!t) return json({ error: "Not uploaded yet" }, 404);
+      if (!t.parts) return json({ error: "These files are joined at the next rebuild; download the table after it" }, 409);
+      if (!Number.isInteger(part) || part < 0 || part >= t.parts) return json({ error: "Bad part" }, 400);
+      if (url.searchParams.get("v") !== t.v) return json({ error: "The data changed since this page was opened. Reload and download again" }, 409);
+      const b = t.from === 1 ? await store().get(`v/${t.v}/${part}`, { type: "arrayBuffer" })
+        : await getDeployStore("refresh-out").get(`tbl_${id}_${part}`, { type: "arrayBuffer" });
+      return b ? download(b, FILES[id].name) : json({ error: `Part ${part + 1} is missing from storage` }, 404);
+    }
     // the latest version: an upload newer than the live build (a rebuild may still be running), else the
     // copy the live build used, else the last upload
     const live = await liveIndex();

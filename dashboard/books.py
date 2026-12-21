@@ -8,10 +8,14 @@ report's path or a list of paths; the parts are read with the same options and j
 - rows of a later part that repeat a row already read (an overlap where the export was split) are dropped.
 A sniff of the top rows (nrows) reads the first part only.
 """
+import datetime as dt
 import os
 import re
+import zipfile
+from xml.sax.saxutils import escape, quoteattr
 
 import pandas as pd
+import python_calamine
 
 
 def paths_of(path):
@@ -85,3 +89,96 @@ def read_excel(path, **kw):
     out = pd.concat(keep, ignore_index=True)
     print(f"{name(ps[0])}: joined {len(ps)} files, {len(out):,} rows{f', {dropped:,} repeated rows dropped' if dropped else ''}")
     return out
+
+
+# ---------- the joined table, as a workbook to download from the Data refresh page ----------
+XL_ROWS = 1_048_576  # Excel's row limit for one sheet
+_CTRL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+_XML = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_PKG = "http://schemas.openxmlformats.org/package/2006"
+_EPOCH = dt.datetime(1899, 12, 30)
+
+
+def _col(i):
+    s = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def _cells(col, values, r0, strings):
+    """One column of a block of rows as cell XML ("" for a blank); text goes to the shared strings."""
+    out = []
+    for r, v in enumerate(values, r0):
+        if v is None or v is pd.NaT or v == "" or v != v:
+            out.append("")
+        elif isinstance(v, str):
+            out.append(f'<c r="{col}{r}" t="s"><v>{strings.setdefault(v, len(strings))}</v></c>')
+        elif isinstance(v, bool):
+            out.append(f'<c r="{col}{r}" t="b"><v>{int(v)}</v></c>')
+        elif isinstance(v, (int, float)):
+            out.append(f'<c r="{col}{r}"><v>{v!r}</v></c>')
+        elif isinstance(v, dt.datetime):
+            d = v.replace(tzinfo=None) - _EPOCH
+            out.append(f'<c r="{col}{r}" s="{2 if d.seconds else 1}"><v>{d.days + d.seconds / 86400!r}</v></c>')
+        elif isinstance(v, dt.date):
+            out.append(f'<c r="{col}{r}" s="1"><v>{(v - _EPOCH.date()).days}</v></c>')
+        else:
+            out.append(f'<c r="{col}{r}" t="s"><v>{strings.setdefault(str(v), len(strings))}</v></c>')
+    return out
+
+
+def write_xlsx(df, path, sheet="Sheet1", limit=XL_ROWS):
+    """A frame read with header=None -> a workbook with the same rows and cells (no heading row is added). Written
+    straight to XML: these tables run to hundreds of thousands of rows. Past Excel's row limit the rows carry on in
+    further sheets. Returns the number of sheets."""
+    names = [sheet] + [f"{sheet[:25]} ({k})" for k in range(2, (max(len(df), 1) - 1) // limit + 2)]
+    strings, cols, step = {}, [_col(i) for i in range(df.shape[1])], 20_000
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as z:
+        for k in range(len(names)):
+            part = df.iloc[k * limit:(k + 1) * limit]
+            with z.open(f"xl/worksheets/sheet{k + 1}.xml", "w") as f:
+                f.write(f'{_XML}<worksheet xmlns="{_NS}"><sheetData>'.encode())
+                for a in range(0, len(part), step):
+                    block = part.iloc[a:a + step]
+                    by_col = [_cells(c, block.iloc[:, i].tolist(), a + 1, strings) for i, c in enumerate(cols)]
+                    f.write("".join(f'<row r="{r}">{"".join(cs)}</row>' for r, cs in enumerate(zip(*by_col), a + 1)).encode())
+                f.write(b"</sheetData></worksheet>")
+        with z.open("xl/sharedStrings.xml", "w") as f:
+            f.write(f'{_XML}<sst xmlns="{_NS}" uniqueCount="{len(strings)}">'.encode())
+            f.write("".join(f'<si><t xml:space="preserve">{escape(_CTRL.sub("", s))}</t></si>' for s in strings).encode())
+            f.write(b"</sst>")
+        ids = range(1, len(names) + 1)
+        z.writestr("xl/styles.xml", f'{_XML}<styleSheet xmlns="{_NS}"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>'
+                   '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
+                   '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>'
+                   '<cellXfs count="3"><xf/><xf numFmtId="14" applyNumberFormat="1"/><xf numFmtId="22" applyNumberFormat="1"/></cellXfs>'
+                   '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
+        z.writestr("xl/workbook.xml", f'{_XML}<workbook xmlns="{_NS}" xmlns:r="{_REL}"><sheets>'
+                   + "".join(f'<sheet name={quoteattr(n)} sheetId="{i}" r:id="rId{i}"/>' for i, n in zip(ids, names)) + "</sheets></workbook>")
+        rel = lambda i, kind, target: f'<Relationship Id="rId{i}" Type="{_REL}/{kind}" Target="{target}"/>'
+        z.writestr("xl/_rels/workbook.xml.rels", f'{_XML}<Relationships xmlns="{_PKG}/relationships">'
+                   + "".join(rel(i, "worksheet", f"worksheets/sheet{i}.xml") for i in ids)
+                   + rel(len(names) + 1, "sharedStrings", "sharedStrings.xml") + rel(len(names) + 2, "styles", "styles.xml") + "</Relationships>")
+        z.writestr("_rels/.rels", f'{_XML}<Relationships xmlns="{_PKG}/relationships">{rel(1, "officeDocument", "xl/workbook.xml")}</Relationships>')
+        ct = "application/vnd.openxmlformats-officedocument.spreadsheetml"
+        z.writestr("[Content_Types].xml", f'{_XML}<Types xmlns="{_PKG}/content-types">'
+                   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                   f'<Override PartName="/xl/workbook.xml" ContentType="{ct}.sheet.main+xml"/>'
+                   + "".join(f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="{ct}.worksheet+xml"/>' for i in ids)
+                   + f'<Override PartName="/xl/sharedStrings.xml" ContentType="{ct}.sharedStrings+xml"/>'
+                   f'<Override PartName="/xl/styles.xml" ContentType="{ct}.styles+xml"/></Types>')
+    return len(names)
+
+
+def write_joined(paths, out):
+    """The parts of one report -> one workbook holding the table the build makes of them (title and heading rows once,
+    repeated rows dropped), in the report's own layout, so it can be uploaded again as a single file."""
+    df = read_excel(paths, header=None, keep_default_na=False)  # text such as "NA" stays text
+    with python_calamine.CalamineWorkbook.from_path(str(first(paths))) as wb:
+        sheet = wb.sheet_names[0]
+    return {"rows": len(df), "sheets": write_xlsx(df, out, sheet)}

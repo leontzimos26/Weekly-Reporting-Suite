@@ -85,7 +85,9 @@ export const onPreBuild = async ({ utils, constants }) => {
     console.log(`refresh-data: the latest upload (${m.season} ${m.week}) failed to build; this code deploy builds from the last good data (${m.good.season} ${m.good.week})`);
   }
   // written first, so a build that fails from here on is recorded against this upload (onError)
-  await writeFile(join(dir, "config.json"), JSON.stringify({ season: use.season || "", week: use.week || "", batch: use.batch || "", committed: m.committed || "" }));
+  // uploads: the chunk folders of each report's files, which the build stamps on the joined tables it keeps for download
+  const uploads = Object.fromEntries(Object.entries(use.files).map(([id, e]) => [id, [e, ...(e.more || [])].map(f => f.v)]));
+  await writeFile(join(dir, "config.json"), JSON.stringify({ season: use.season || "", week: use.week || "", batch: use.batch || "", committed: m.committed || "", uploads }));
   for (const [id, e] of Object.entries(use.files)) {
     if (!NAMES[id]) continue;
     // a report uploaded in several files: the first as NAMES[id], the others as "<name> (2).xlsx", "(3)"...;

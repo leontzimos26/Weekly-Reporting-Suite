@@ -56,6 +56,18 @@ python3 dashboard/build_dashboard.py "${W_ARGS[@]}" --location "$S/LOCATION INFO
   --mfp "$S/MFP Upload (1).xlsx" "$S/MFP Upload (2).xlsx" --aged "$S/Aged Health (1).xlsx" "$S/Aged Health (2).xlsx" --asr "$S/ASR OOS (1).xlsx" "$S/ASR OOS (2).xlsx" \
   --promo "$S/Promo (1).xlsx" "$S/Promo (2).xlsx" --oos-loc "$S/MYER OOS LOCATION (1).xlsx" "$S/MYER OOS LOCATION (2).xlsx" --out "$OUT/split.html"
 cmp "$OUT/whole.html" "$OUT/split.html" || { echo "a report built from split files differs from the whole files"; exit 1; }
+# the joined tables the Data refresh page offers for download, uploaded again as single files: the same dashboard
+J=$OUT/joined; mkdir -p "$J"
+python3 - "$S" "$J" <<'PY'
+import pathlib, sys
+sys.path.insert(0, "dashboard")
+from books import write_joined
+for a in sorted(pathlib.Path(sys.argv[1]).glob("* (1).xlsx")):
+    write_joined([a, a.with_name(a.name.replace("(1)", "(2)"))], pathlib.Path(sys.argv[2]) / a.name.replace(" (1)", ""))
+PY
+python3 dashboard/build_dashboard.py "${W_ARGS[@]}" --location "$J/LOCATION INFO.xlsx" --style "$J/STYLE INFO.xlsx" --mfp "$J/MFP Upload.xlsx" --aged "$J/Aged Health.xlsx" \
+  --asr "$J/ASR OOS.xlsx" --promo "$J/Promo.xlsx" --oos-loc "$J/MYER OOS LOCATION.xlsx" --out "$OUT/joined.html"
+cmp "$OUT/whole.html" "$OUT/joined.html" || { echo "a dashboard built from the joined tables differs from the whole files"; exit 1; }
 # split builds: the style data in its own file, loaded when a style tab opens (as on Netlify)
 mkdir -p "$OUT/split" "$OUT/split-locked"
 python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/split/index.html" --style-out "$OUT/split/styles.bin"

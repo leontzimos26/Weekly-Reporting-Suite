@@ -2008,6 +2008,40 @@ test("Data refresh templates match the build's checks: every template passes wit
   await p.close();
 });
 
+test("ASR Sku list detail: builds from one row per SKU, and the Data refresh page takes it and the older layouts", async () => {
+  const p = await (await browser.newContext({ acceptDownloads: true })).newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  const html = readFileSync(`${OUT}/skulist.html`, "utf8"), name = "ASR Sku list detail.xlsx";
+  await p.route("https://dash.test/**", r => {
+    const u = new URL(r.request().url());
+    if (u.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });
+    if (u.pathname === "/api/refresh/status") return r.fulfill({ json: { files: { asr: { name, weekly: true } }, outputs: {}, season: "Summer", week: "Week 18", current: saved("asr"), live: { built: "2026-12-01T00:00:00Z", files: {} } } });
+    return r.fulfill({ status: 404, body: "" });
+  });
+  await p.goto("https://dash.test/");
+  await p.fill("#gpw", PASSWORD); await p.click("#gate button");
+  await p.waitForSelector('#tabs a[href="#asr"]', { timeout: 60000 });
+  await tab(p, "asr"); await p.waitForTimeout(400);
+  await p.click('[data-asrv="styles"]'); await p.waitForTimeout(600);
+  assert.match(await mainTextOf(p), /\d+-01/, "style colours listed");
+  // the regions still come from the OOS by location file
+  await p.click('[data-asrv="overview"]'); await p.waitForTimeout(400);
+  assert.ok((await p.$$eval("table.asr thead th:first-child", t => t.map(x => x.textContent.trim()))).includes("Region"));
+  await p.click('[data-asrv="scenario"]'); await p.waitForTimeout(400);
+  const txt = await mainTextOf(p);
+  assert.match(txt, /every SKU \(national\) of the ASR file/); assert.match(txt, /SKUs adjusted/i); assert.doesNotMatch(txt, /style\/locs/i);
+  const card = () => p.$eval('[data-rfdrop="asr"]', e => e.closest(".rf-card").innerText);
+  const settle = () => p.waitForFunction(() => !document.querySelector(".rf-chk .pend"), null, { timeout: 30000 });
+  await tab(p, "refresh"); await p.waitForSelector('[data-rfin="asr"]', { state: "attached" });
+  assert.match(await card(), /ASR Sku list detail\.xlsx/);
+  await p.setInputFiles('[data-rfin="asr"]', `${OUT}/sc/${name}`); await settle();
+  assert.match(await card(), /All 13 headings found/); assert.doesNotMatch(await card(), /Location|Missing|this is the right file/);
+  for (const f of ["fixtures/ASR OOS.xlsx", "sc/ASR OOS.xlsx", "plan/ASR OOS.xlsx"]) {
+    await p.setInputFiles('[data-rfin="asr"]', `${OUT}/${f}`); await settle();
+    assert.match(await card(), /All 1[23] headings found/, f); assert.doesNotMatch(await card(), /Missing/, f);
+  }
+  assert.deepEqual(errs, []); await p.close();
+});
+
 test("campaigns: Consumer Spend Days out lists them as dates; the marketing calendar picks one or more", async () => {
   await tab(page, "consumer-spend"); await page.waitForTimeout(400);
   await page.click('[data-csv="days"]'); await page.waitForTimeout(500);

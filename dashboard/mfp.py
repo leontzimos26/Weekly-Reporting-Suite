@@ -242,8 +242,9 @@ def sku_level(tpc):
 
 
 def read_asr(path, cgs):
-    """ASR / OOS extract (style x location x quintile). Aggregated to style x quintile and
-    location x class group x quintile so the page stays small."""
+    """ASR Sku list detail: one row per SKU, national, with its style colour, quintile, names and measures. The older
+    ASR OOS extract (style x location x quintile) still reads. Aggregated to style x quintile and location x class
+    group x quintile so the page stays small."""
     raw = read_excel(path, header=None)
     head = ["" if pd.isna(h) else str(h).strip() for h in raw.iloc[0]]
     df = raw.iloc[1:].copy()
@@ -300,11 +301,28 @@ def read_asr(path, cgs):
     if i_sku is not None and i_sku != i_style:
         sku_tpc = {c["id"] for c in cgs if sku_level(c.get("tpc"))}
         sku = df[i_sku].map(code)
-        use = pd.to_numeric(df[i_cg], errors="coerce").isin(sku_tpc) & sku.notna()
+        by_sku = pd.to_numeric(df[i_cg], errors="coerce").isin(sku_tpc)
+        if "tpc" in pos:  # the SKU list has the TPC itself (15, 50, 55), so a class group missing from the index still keys right
+            by_sku |= df[pos["tpc"]].map(code).map(lambda v: "B" + str(v).lstrip("Bb") in SKU_TPCS)
+        use = by_sku & sku.notna()
         style = style.where(~use, sku)
         if isinstance(beside(i_sku), pd.Series):
             desc = (desc if isinstance(desc, pd.Series) else pd.Series(desc, index=df.index)).where(~use, beside(i_sku))
-    out = pd.DataFrame({"style": style, "desc": desc,
+    text = lambda v: "" if pd.isna(v) else re.sub(r"\s+", " ", str(v)).strip()
+    # the SKU list names its columns: SKU DESC describes the SKU, so it fills in only for rows keyed on the SKU; a
+    # style colour takes the part before the colour and size ("Nancy FC 44808:Blush:12:B"), kept apart as a fallback
+    alt = pd.Series("", index=df.index)
+    i_sdesc = next((pos[k] for k in ("skudesc", "skudescription") if k in pos), None)
+    if i_sku is not None and i_sdesc is not None:
+        sd, on_sku = df[i_sdesc].map(text), style.eq(df[i_sku].map(code))
+        desc = (desc if isinstance(desc, pd.Series) else pd.Series(desc, index=df.index))
+        desc = desc.where(~(on_sku & desc.eq("")), sd)
+        alt = sd.str.split(":").str[0].str.strip()
+    # supplier name: beside the Supplier code, headed DESC (or blank)
+    i_sup = pos.get("supplier")
+    named = i_sup is not None and i_sup + 1 < len(head) and norm(head[i_sup + 1]) in ("", "desc", "supplierdesc")
+    sup = df[i_sup + 1].map(text) if named else ""
+    out = pd.DataFrame({"style": style, "desc": desc, "alt": alt, "sup": sup, "sku": df[i_sku].map(code) if i_sku is not None else None,
                         "loc": pd.to_numeric(df[i_loc], errors="coerce") if i_loc is not None else 0,
                         "locname": beside(i_loc) if i_loc is not None else "National",
                         "q": df[i_q].fillna("No quintile").astype(str).str.strip(), "cg": pd.to_numeric(df[i_cg], errors="coerce")})
@@ -344,6 +362,7 @@ def read_asr(path, cgs):
            "locs": {"id": locs["loc"].tolist(), "name": locs["name"].tolist()},
            "lq": {"l": lq["loc"].map(l_ix).tolist(), "c": lq["ci"].astype(int).tolist(), "q": lq["qi"].tolist(), **pack(lq)}}
     asr["hasLoc"] = i_loc is not None
+    asr["bySku"] = i_loc is None and bool(out["sku"].notna().all()) and not out["sku"].duplicated().any()  # one row per SKU
     return cgs, asr, out
 
 

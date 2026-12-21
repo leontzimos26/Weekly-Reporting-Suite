@@ -33,6 +33,27 @@ def national_oos(src, dst):
     wb.save(dst)
 
 
+SKU_LIST_HEAD = ["Style Colour", "SKU", "SKU DESC", "Quintile SHORT_DESC", "TPC", "  DESC", "Category", "    DESC", "Class Group", "   DESC",
+                 "Supplier", "  DESC", "SOH $", "SOH Un", "SIT Un", "SOA Un", "SOO Un", "Sales Gross $ (inc GST)", "Sales Gross $ (inc GST) Last 13 Wks",
+                 "Sales Gross Un Last 13 Wks", "Repl Fcst Un (Next 13 Wk)", "Sku/Loc Count", "OOS Count", "Repl Hist Sales var Fwd Fcst % (13 Wk)"]
+
+
+def sku_list(src, dst):
+    """ASR Sku list detail: the ASR fixture summed over locations, each style x quintile row as one SKU of the style colour."""
+    import pandas as pd
+    df = pd.read_excel(src)
+    name = df.columns[1]
+    meas = [c for c in SKU_LIST_HEAD if c in df.columns and c not in ("Style", "Class Group")]
+    g = df.groupby(["Style", name, "Quintile", "Class Group"])[meas].sum().reset_index()
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Cube OOS Quintile LW Detail"
+    ws.append(SKU_LIST_HEAD)
+    for i, r in enumerate(g.to_dict("records")):
+        v = {**r, "Style Colour": f"{int(r['Style'])}-01", "SKU": 700000000 + i, "SKU DESC": f"{r[name]}:Red:{i}", "Quintile SHORT_DESC": r["Quintile"],
+             "Supplier": 6000001}
+        ws.append([v.get(h, "SUPPLIER" if j == 11 else 0) for j, h in enumerate(SKU_LIST_HEAD)])
+    wb.save(dst)
+
+
 def region_oos(src, sti, dst):
     """The OOS file by region (no locations): the location file summed to the store index's regions, one heading
     row with Region first. Names in lower case, so the build has to match them to the store index's spelling."""
@@ -50,5 +71,6 @@ if __name__ == "__main__":
     fx, out = sys.argv[1], sys.argv[2]
     convert(f"{fx}/STYLE INFO.xlsx", f"{out}/STYLE INFO.xlsx", 3, 7)
     convert(f"{fx}/ASR OOS.xlsx", f"{out}/ASR OOS.xlsx", 1, 1, drop_location=True)
+    sku_list(f"{fx}/ASR OOS.xlsx", f"{out}/ASR Sku list detail.xlsx")
     national_oos(f"{fx}/MYER OOS LOCATION.xlsx", f"{out}/MYER OOS Data.xlsx")
     region_oos(f"{fx}/MYER OOS LOCATION.xlsx", f"{fx}/Store Index.xlsx", f"{out}/MYER OOS Region.xlsx")

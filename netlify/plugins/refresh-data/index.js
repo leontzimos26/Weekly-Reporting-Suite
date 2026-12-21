@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 
 const NAMES = {
   location: "LOCATION INFO.xlsx", style: "STYLE INFO.xlsx", mfp: "MFP Upload.xlsx", aged: "Aged Health.xlsx",
-  asr: "ASR OOS.xlsx", oos_loc: "MYER OOS LOCATION.xlsx", promo: "Promo.xlsx", cs: "Customer Spend Report.xlsx", class_index: "Class Group Index.xlsx", store_index: "Store Index.xlsx",
+  asr: "ASR Sku list detail.xlsx", oos_loc: "MYER OOS LOCATION.xlsx", promo: "Promo.xlsx", cs: "Customer Spend Report.xlsx", class_index: "Class Group Index.xlsx", store_index: "Store Index.xlsx",
   mfp_index: "Index MFP.xlsx",
 };
 

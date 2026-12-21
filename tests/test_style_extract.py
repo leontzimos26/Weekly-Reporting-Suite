@@ -109,7 +109,8 @@ class SkuKeyTest(unittest.TestCase):
         from dashboard.build_dashboard import upload_rules
         r = upload_rules()
         self.assertIn("Style Colour|SKU|Style", r["style"]["alt"][0]["cols"])
-        self.assertEqual(r["asr"]["cols"][0], "Style|SKU")
+        self.assertEqual(r["asr"]["alt"][0]["cols"][:2], ["Style Colour", "SKU"])  # ASR Sku list detail
+        self.assertIn("SKU", r["asr"]["alt"][1]["cols"][0].split("|"))  # the older ASR OOS layouts
 
 
 class ClearanceCycleHeadingTest(unittest.TestCase):
@@ -208,6 +209,28 @@ class SkuJoinsStyleColourTest(unittest.TestCase):
                {"id": 1600, "desc": "Bedding", "tpc": "B50 Homewares"}, {"id": 1700, "desc": "Games", "tpc": "Entertainment"}]
         _, asr, _ = read_asr(wb, cgs)
         self.assertEqual(sorted(map(str, asr["styles"]["code"])), ["100 Red", "4400123", "4400124", "500 Gold", "7700001", "8800001"])
+
+    def test_asr_sku_list_detail(self):
+        """ASR Sku list detail: one row per SKU, a DESC column beside each code. Apparel keys on Style Colour and sums its
+        SKUs; Cosmetics, Homewares and Entertainment key on the SKU, by the file's own TPC when the index lacks the class
+        group. Names come through, and every total is the file's."""
+        from mfp import read_asr
+        from style_colour_fixtures import SKU_LIST_HEAD
+        m = [100.5, 10, 1, 2, 0, 50, 500, 20, 26.5, 4, 1, 1.3]
+        rows = [["100 Red", 5501, "Nancy:Red:12", "A", 30, "CW", 1, "Bras", 1000, "DRESSES", 6001, "SUP ONE"] + m,
+                ["100 Red", 5502, "Nancy:Red:14", "B", 30, "CW", 1, "Bras", 1000, "DRESSES", 6001, "SUP ONE"] + m,
+                ["200 Pink", 4400123, "Lipstick Pink", None, 15, "CM Cosmetics", 2, "Lips", 1500, "LIPS", 6002, "SUP TWO"] + m,
+                ["300", 7700001, "Pillow", "A", 50, "HO Home", 3, "Bed", 1600, "BED", 6003, "SUP THREE"] + m]
+        wb = io.BytesIO(); pd.DataFrame(rows, columns=SKU_LIST_HEAD).to_excel(wb, engine="openpyxl", index=False); wb.seek(0)
+        _, asr, out = read_asr(wb, [{"id": 1000, "desc": "Dresses", "tpc": "B30 Apparel"}, {"id": 1500, "desc": "Lips", "tpc": "B15 Cosmetics"}])
+        self.assertEqual(asr["styles"]["code"], ["100 Red", "4400123", "7700001"])
+        self.assertEqual(asr["styles"]["desc"], ["", "Lipstick Pink", "Pillow"])  # a style colour's name isn't one size's
+        self.assertEqual(out["alt"].iloc[0], "Nancy")
+        self.assertEqual(out["sup"].tolist(), ["SUP ONE", "SUP ONE", "SUP TWO", "SUP THREE"])
+        self.assertEqual(asr["q"], ["A", "B", "No quintile"])
+        self.assertTrue(asr["bySku"]); self.assertFalse(asr["hasLoc"])
+        for k, want in (("sohu", 40), ("s13", 80), ("f13", 106), ("skuloc", 16), ("oos", 4), ("sohr", 402)):
+            self.assertAlmostEqual(sum(asr["sq"][k]), want)
 
     def test_weeks_ranged_is_checked_after_replenishment_ind(self):
         from dashboard.build_dashboard import upload_rules

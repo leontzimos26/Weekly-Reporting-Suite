@@ -202,12 +202,18 @@ test("weekly tables download in parts: the upload itself, or the files the live 
   // several files: not offered until a build has joined them, nor from a build that joined other files
   const a = await upload("location", Buffer.from("part-a"), "kkkkkkkk2"), b = await upload("location", Buffer.from("part-b"), "kkkkkkkk3");
   await commit({ location: [a, b] });
-  assert.deepEqual((await tables()).location, { from: 2 });
+  t = (await tables()).location;
+  assert.deepEqual([t.from, t.parts, t.files.map(f => [f.v, f.size])], [2, undefined, [["kkkkkkkk2-location", 6], ["kkkkkkkk3-location", 6]]]);
+  assert.equal(await get("location", t.files[0]) + await get("location", t.files[1]), "part-apart-b", "until then, the files as uploaded");
   assert.equal((await call(`download?file=location&part=0&v=${old.v}`)).status, 409);
   const meta = v => out.setJSON("idx_meta", { built: "2000-01-01T00:00:00.000Z", files: {}, tables: { location: { v, parts: 2, size: 12, rows: 42, sheets: 1 } } });
   await out.set("tbl_location_0", "joined"); await out.set("tbl_location_1", "-table");
   await meta(["kkkkkkkk2-location", "zzzzzzzz1-location"]);
-  assert.deepEqual((await tables()).location, { from: 2 });
+  assert.equal((await tables()).location.files.length, 2);
+  // a build that couldn't join them says why
+  await out.setJSON("idx_meta", { built: "2000-01-01T00:00:00.000Z", files: {}, tables: { location: { v: ["kkkkkkkk2-location", "kkkkkkkk3-location"], error: "no space" } } });
+  t = (await tables()).location;
+  assert.deepEqual([t.error, t.parts, t.files.length], ["no space", undefined, 2]);
   await meta(["kkkkkkkk2-location", "kkkkkkkk3-location"]);
   t = (await tables()).location;
   assert.deepEqual([t.from, t.parts, t.size, t.rows, t.sheets], [2, 2, 12, 42, 1]);

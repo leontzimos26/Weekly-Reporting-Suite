@@ -2714,7 +2714,7 @@ function brandMerge(src = S) {
 const mergedBrand = (cg, b, src = S) => brandMerge(src).map.get(cg + "|" + b) ?? (src.names || BRANDS)[b];
 // Style info: style (colour)s with a forecast in the OOS style file that are No NCV only, with this week, STD vs LY,
 // stock, the last 13 weeks' rate and the forecast rate; summed to brand or product type when picked
-const ASR_SI_K = ["s", "su", "osd", "s_ly", "suh", "suhly", "sh", "shly", "sohu", "wac", "inb", "s13", "f13", "skuloc", "oos"];
+const ASR_SI_K = ["s", "su", "osd", "s_ly", "suh", "suhly", "sh", "shly", "sohu", "wac", "sohu_ly", "inb", "s13", "f13", "skuloc", "oos"];
 function asrInfoRows() {
   return memo("asrinfo|" + asrQ, () => {
     const T = styleTotals(), A = asrByKey(), ok = noNcvOnly(), ms = masks.sup;
@@ -2725,7 +2725,7 @@ function asrInfoRows() {
       if (ms && supIx && S.supplier) { const si = supIx[S.supplier[i]]; if (si >= 0 && !ms[si]) continue; }
       const o = A.get(String(S.style[i])); if (!o || !(o.a.f13 > 0)) continue;
       const g = k => T.acc[k] ? T.acc[k][x] : 0, a = {};
-      for (const k of ["s", "su", "osd", "s_ly", "suh", "suhly", "sh", "shly", "sohu", "wac"]) a[k] = g(k);
+      for (const k of ["s", "su", "osd", "s_ly", "suh", "suhly", "sh", "shly", "sohu", "wac", "sohu_ly"]) a[k] = g(k);
       a.s13 = o.a.s13; a.f13 = o.a.f13; a.skuloc = o.a.skuloc; a.oos = o.a.oos;
       // inbound: SIT + SOA (in transit + allocated) and SOO (on order) from the style data, else from the OOS style file
       a.inb = S.sia || S.soo ? g("sia") + g("soo") : o.a.sit + o.a.soa + o.a.soo;
@@ -2767,7 +2767,8 @@ const ASR_ICOLS = by => [
   { grp: "Season to date", label: "Units var %", f: r => varp(r.a.suh, r.a.suhly), t: "pct", v: 1 },
   { grp: "Season to date", label: "Sales $", f: r => r.a.sh, t: "$" }, { grp: "Season to date", label: "Sales $ LY", f: r => r.a.shly, t: "$" },
   { grp: "Season to date", label: "Sales $ var %", f: r => varp(r.a.sh, r.a.shly), t: "pct", v: 1 },
-  { grp: "Stock", label: "SOH units", f: r => r.a.sohu, t: "int" }, { grp: "Stock", label: "SOH cost", f: r => r.a.wac, t: "$" },
+  { grp: "Stock", label: "SOH units", f: r => r.a.sohu, t: "int" }, { grp: "Stock", label: "SOH units LY", f: r => r.a.sohu_ly, t: "int" },
+  { grp: "Stock", label: "SOH cost", f: r => r.a.wac, t: "$" },
   { grp: "Stock", label: "Inbound units", f: r => r.a.inb, t: "int" },
   { grp: "Rate of sale", label: "Avg / wk, last 13 wks", f: r => r.a.s13 / 13, t: "dec" }, { grp: "Rate of sale", label: "Fcst / wk, next 13 wks", f: r => asrFw(r.a), t: "dec" },
   { grp: "Rate of sale", label: "Weeks cover (fcst)", f: r => div(r.a.sohu, asrFw(r.a)), t: "wc" },
@@ -3090,7 +3091,7 @@ function renderAsr(page, st, main) {
       <label class="note">Subtotals</label>${subSeg}
       <label class="note">${asrBy === "style" ? SK.many : "Rows"}</label><span class="seg" role="group" aria-label="Show the rows under the subtotals">${[["1", "Show"], ["0", "Hide"]].map(([k, l]) => `<button data-asrleaf="${k}" aria-pressed="${asrLeaves === (k === "1")}"${levels.length ? "" : " disabled title=\"Turn on a subtotal to hide the rows under it\""}>${l}</button>`).join("")}</span>
       <label class="note">Sort by</label>${mfSeg("asrs", asrSort, ASR_SORTS, "Sort by")}<span class="spacer"></span><span class="note">${nf0.format(base.length)} ${SK.nouns}${asrBy !== "style" ? ` in ${nf0.format(new Set(base.map(r => r[asrBy])).size)} ${{ brand: "brands", pt: "product types", sup: "suppliers" }[asrBy]}` : ""}</span></div>
-      <p class="note" style="padding:0 12px 8px">${SK.many} with a replenishment forecast in the OOS style file that are full price only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Inbound units = SIT + SOA (in transit plus allocated) + SOO (on order), from the style data (from the OOS style file when the style data has none). Weeks cover = SOH units ÷ forecast / wk; forward cover incl inbound = (SOH + inbound units) ÷ forecast / wk.${joinNote}${mergeNote}</p>${t.html}</section>`;
+      <p class="note" style="padding:0 12px 8px">${SK.many} with a replenishment forecast in the OOS style file that are full price only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units, SOH units LY and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Inbound units = SIT + SOA (in transit plus allocated) + SOO (on order), from the style data (from the OOS style file when the style data has none). Weeks cover = SOH units ÷ forecast / wk; forward cover incl inbound = (SOH + inbound units) ÷ forecast / wk.${joinNote}${mergeNote}</p>${t.html}</section>`;
     $$("[data-asrby]").forEach(b => b.onclick = () => { asrBy = b.dataset.asrby; renderPage(); });
     $$("[data-asrleaf]").forEach(b => b.onclick = () => { asrLeaves = b.dataset.asrleaf === "1"; renderPage(); });
     $$("[data-asrsub]").forEach(b => b.onclick = () => { const k = b.dataset.asrsub; asrSubs.has(k) ? asrSubs.delete(k) : asrSubs.add(k); renderPage(); });

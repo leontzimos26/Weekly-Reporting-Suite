@@ -1388,7 +1388,7 @@ test("TPC picker on open: loads only the TPCs ticked, Select all, change later, 
   await ctx.close();
 });
 
-test("national OOS file: regions and stores from the ASR style file, without LY", async () => {
+test("national OOS file: regions from the ASR style file, without LY; no store list on the Overview", async () => {
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto(`file://${process.cwd()}/${OUT}/national.html`); await p.waitForSelector("#tabs a", { timeout: 60000 });
   await tab(p, "asr"); await p.waitForTimeout(600);
@@ -1399,18 +1399,50 @@ test("national OOS file: regions and stores from the ASR style file, without LY"
   assert.ok((await p.$$("table.heat td.hm")).length >= 6, "heatmap from the style file");
   const heads = await p.$$eval("table.asr", ts => ts.map(t => [...t.querySelectorAll("thead th")].map(x => x.textContent.trim())));
   const reg = heads.find(h => h[0] === "Region"), sto = heads.find(h => h[0] === "Store"), q = heads.find(h => h[0] === "Quintile");
-  assert.ok(reg && sto && q, heads.map(h => h[0]).join("|"));
-  assert.ok(!reg.includes("In stock % LY") && !sto.includes("OOS % LY"), reg.join("|"));
+  assert.ok(reg && q && !sto, heads.map(h => h[0]).join("|"));
+  assert.ok(!reg.includes("In stock % LY"), reg.join("|"));
   assert.ok(q.includes("In stock % LY"), "quintiles keep LY");
   // warehouses: one "Warehouses" line among the regions, not in the store list
   const firstCol = await p.$$eval("table.asr", ts => ts.map(t => [t.querySelector("thead th").textContent.trim(), [...t.querySelectorAll("tbody td.first")].map(x => x.textContent.trim())]));
-  const regs = firstCol.find(x => x[0] === "Region")[1], stores = firstCol.find(x => x[0] === "Store")[1];
+  const regs = firstCol.find(x => x[0] === "Region")[1];
   assert.ok(regs.includes("Warehouses"), regs.join("|"));
-  assert.ok(stores.length > 3 && !stores.includes("Store 23 (23)"), "no warehouse (fixture store 23) in the store list");
   assert.match(t, /\d+\.\d wks/);
   assert.doesNotMatch(t, /NaN|undefined|Infinity/);
   await p.click('[data-asrv="alerts"]'); await p.waitForTimeout(600);
   assert.doesNotMatch(await p.$eval("#main", m => m.innerText), /NaN|undefined|Infinity|LY –/);
+  assert.deepEqual(errs, []);
+  await p.close();
+});
+
+test("OOS file by region (no locations): the Overview by region with LY, totals agree, store filter keeps the stores' regions", async () => {
+  const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.goto(`file://${process.cwd()}/${OUT}/region.html`); await p.waitForSelector("#tabs a", { timeout: 60000 });
+  await tab(p, "asr"); await p.waitForTimeout(600);
+  const t = await p.$eval("#main", m => m.innerText);
+  assert.match(t, /Out of stock % by region and quintile/);
+  assert.match(t, /pts = vs LY/, "the heatmap has LY from the region file");
+  assert.doesNotMatch(t, /By store|no LY/);
+  assert.ok((await p.$$("table.heat td.hm")).length >= 10, "heatmap cells");
+  const tables = await p.$$eval("table.asr", ts => ts.map(t => ({ first: t.querySelector("thead th").textContent.trim(), heads: [...t.querySelectorAll("thead th")].map(x => x.textContent.trim()),
+    rows: [...t.querySelectorAll("tbody tr:not(.total) td.first")].map(x => x.textContent.trim()), tot: [...t.querySelectorAll("tbody tr.total td")].map(x => x.textContent.trim()) })));
+  const reg = tables.find(x => x.first === "Region"), q = tables.find(x => x.first === "Quintile");
+  assert.ok(reg && q && !tables.some(x => x.first === "Store"), tables.map(x => x.first).join("|"));
+  assert.ok(reg.heads.includes("In stock % LY") && reg.heads.includes("OOS % LY"), reg.heads.join("|"));
+  // region names spelt as the store index has them (the file has them in lower case)
+  for (const r of ["VIC", "NSW", "QLD"]) assert.ok(reg.rows.includes(r), reg.rows.join("|"));
+  const sl = x => x.tot[x.heads.indexOf("Sku/loc")];
+  assert.equal(sl(reg), sl(q), "region and quintile totals agree");
+  assert.doesNotMatch(t, /NaN|undefined|Infinity/);
+  // the Region filter (a store filter) narrows the region list to that region
+  await p.click('.fbtn[data-f="region"]'); await p.waitForSelector("#popList li");
+  await p.hover("#popList li:nth-child(1)"); const one = await p.$eval("#popList li:nth-child(1) .only", b => b.dataset.only);
+  await p.click("#popList li:nth-child(1) .only"); await p.keyboard.press("Escape"); await p.waitForTimeout(400);
+  const regs = await p.$$eval("table.asr", ts => { const t = ts.find(x => x.querySelector("thead th").textContent.trim() === "Region"); return [...t.querySelectorAll("tbody tr:not(.total) td.first")].map(x => x.textContent.trim()); });
+  assert.deepEqual(regs, [one]);
+  await p.click("#resetAll"); await p.waitForTimeout(300);
+  await p.click('[data-asrv="alerts"]'); await p.waitForTimeout(600);
+  const al = await p.$eval("#main", m => m.innerText);
+  assert.doesNotMatch(al, /NaN|undefined|Infinity/);
   assert.deepEqual(errs, []);
   await p.close();
 });
@@ -1842,8 +1874,9 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   assert.deepEqual(await page.$$eval("[data-asrv]", b => b.map(x => x.textContent)), ["Overview", "Style info", "Alerts", "Cover scenario"]);
   await page.click('[data-asrv="overview"]'); await page.waitForTimeout(500);
   const ov = await mainText();
-  for (const t of ["In stock", "Out of stock % by quintile, TY vs LY", "Out of stock % by region and quintile", "Share of last 13 weeks sales by quintile, by TPC", "By quintile", "Drill down", "By region", "By category", "By supplier", "By store"])
+  for (const t of ["In stock", "Out of stock % by quintile, TY vs LY", "Out of stock % by region and quintile", "Share of last 13 weeks sales by quintile, by TPC", "By quintile", "Drill down", "By region", "By category", "By supplier"])
     assert.ok(ov.toLowerCase().includes(t.toLowerCase()), t);
+  assert.doesNotMatch(ov, /By store/, "the Overview is by region only");
   assert.match(ov, /\d+\.\d wks/, "weeks cover under the quintiles");
   assert.ok((await page.$$("table.heat td.hm")).length >= 10, "heatmap cells");
   assert.equal(await page.$$eval("figure.chart svg text.cl", t => t.filter(x => /Footwear|Intimate|Childrens|Menswear|Womens/.test(x.textContent)).length), 5, "one bar per TPC");

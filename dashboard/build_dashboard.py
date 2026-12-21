@@ -457,7 +457,7 @@ def upload_rules():
           ["Replenishment Ind|Replenishment Ind ID", None, "replenishment comes from the quintile alone."],
           [WEEKS_RANGED, "Replenishment Ind|Replenishment Ind ID", "the Newness tab (styles ranged 1-4 or 1-8 weeks) stays empty."]]
     ol_cols = [c for _, c in OL_COLS if c != "Aged SOH WAC $ (>=26Wks)"]
-    ol_opt = [["Location ID", None, "without it the file is national (no store or region views)."],
+    ol_opt = [["Region|Region DESC|Region Name|Region ID|Location ID", None, "without it the file is national (no region views)."],
               ["Brand ID", None, "the OOS views can't be cut by brand."],
               ["Aged SOH WAC $ (>=26Wks)", None, "aged stock on the OOS views shows as zero."]]
     return {
@@ -872,11 +872,19 @@ def build(args):
         # names: the BigQuery view has location IDs only, so they come from the store index (then the ID)
         sname = {l["id"]: l["name"] for l in locs if l.get("name") and l["name"] != "(blank)"}
         ol["lname"] = [n or sname.get(i) or f"Location {i}" for i, n in zip(ol["lid"], ol["lname"])]
+        if "reg" in ol:  # a region file: Region IDs named from the store index, names spelt as the store index has them
+            rid = {str(int(i)): clean_str(n) for i, n in zip(pd.to_numeric(sti["region_id"], errors="coerce"), sti["region"]) if i == i and clean_str(n, "")}
+            canon = {l["region"].lower(): l["region"] for l in locs if l.get("region")}
+            named = [rid.get(r, r) for r in ol["reg"]]
+            named = [canon.get(r.lower(), r) for r in named]
+            regs = sorted(set(named), key=lambda r: (r == "No region", r))
+            ol["r"] = [regs.index(named[i]) for i in ol["r"]]
+            ol["reg"] = regs
         bl = {b.lower(): i for i, b in enumerate(brands)}
         ol["bx"] = [bl.get(b.lower(), -1) for b in ol["brands"]]
         del ol["sups"]
         asr["ol"] = ol
-        print(f"oos by location: {ol['n']:,} rows, {len(ol['lid'])} locations")
+        print(f"oos by location: {ol['n']:,} rows, " + (f"{len(ol['reg'])} regions" if "reg" in ol else f"{len(ol['lid'])} locations"))
     if asr is not None:  # an ASR export with location ids but no names: name them from the store index and this file
         nm = {l["id"]: l["name"] for l in locs if l.get("name")}
         if "ol" in asr:

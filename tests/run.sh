@@ -29,6 +29,9 @@ python3 dashboard/build_dashboard.py "${NO_ARGS[@]}" --out "$OUT/no-oos-loc.html
 # national OOS file (no locations): stores and regions come from the ASR style file
 NA_ARGS=("${ARGS[@]}"); for i in "${!NA_ARGS[@]}"; do case "${NA_ARGS[$i]}" in "$F/MYER OOS LOCATION.xlsx") NA_ARGS[$i]="$OUT/sc/MYER OOS Data.xlsx";; esac; done
 python3 dashboard/build_dashboard.py "${NA_ARGS[@]}" --out "$OUT/national.html"
+# OOS file by region (no locations): the ASR Overview by region, with LY
+RG_ARGS=("${ARGS[@]}"); for i in "${!RG_ARGS[@]}"; do case "${RG_ARGS[$i]}" in "$F/MYER OOS LOCATION.xlsx") RG_ARGS[$i]="$OUT/sc/MYER OOS Region.xlsx";; esac; done
+python3 dashboard/build_dashboard.py "${RG_ARGS[@]}" --out "$OUT/region.html"
 # no index files at all (they're optional): class groups and locations show as Unmapped
 python3 dashboard/build_dashboard.py --location "$F/LOCATION INFO.xlsx" --style "$F/STYLE INFO.xlsx" --season Summer --week "Week 18" \
   --mfp "$F/MFP Upload.xlsx" --asr "$F/ASR OOS.xlsx" --oos-loc "$F/MYER OOS LOCATION.xlsx" --promo "$F/Promo.xlsx" --cs "$F/Customer Spend Report.xlsx" \

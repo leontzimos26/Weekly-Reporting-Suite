@@ -2545,7 +2545,7 @@ function mkOpen(x, colLabel) {
   $("#mkClose", host).onclick = close;
 }
 
-// ---------- OOS by location (MYER OOS LOCATION): in stock vs LY by quintile, region, store, category, supplier ----------
+// ---------- OOS file (MYER OOS LOCATION): in stock vs LY by quintile, region, category, supplier ----------
 const OLK = ["sk", "sl", "sk_ly", "sl_ly", "oos", "oos_ly", "su", "sohr", "sohu", "sit", "soo", "soa", "wac", "aged", "w13"];
 const olZero = () => Object.fromEntries(OLK.map(k => [k, 0]));
 const olOos = a => div(a.oos, a.sl), olOosLy = a => div(a.oos_ly, a.sl_ly);
@@ -2568,13 +2568,25 @@ function locSrc() {
 // locations the store index codes as warehouses sit together under "Warehouses" (not their own region)
 const isWh = x => x >= 0 && /^warehouse/i.test(LOCS[x].type || "");
 const olRegion = (l, O = locSrc()) => { const x = O.lx[l]; return x >= 0 ? (isWh(x) ? "Warehouses" : LOCS[x].region || "Unmapped") : "Not in the store index"; };
+// where the region views read from: the OOS file's own Region column (by region, with LY); an older OOS file by
+// location (its stores' regions from the store index); else the ASR style file by store (no LY). null = no regions.
+function regSrc() {
+  const O = ASR.ol;
+  if (O && O.reg) return { O, key: k => O.reg[O.r[k]] };
+  const LO = locSrc(); return LO ? { O: LO, key: k => olRegion(LO.l[k], LO) } : null;
+}
+// a region file under the store filters: a region is on when any store picked is in it (warehouses = "Warehouses")
+const olRegsOn = O => { const ml = masks.loc, on = new Set();
+  LOCS.forEach((l, i) => { if (ml[i]) on.add((isWh(i) ? "Warehouses" : l.region || "").toLowerCase()); });
+  return O.reg.map(r => on.has(r.toLowerCase())); };
 // sums the location file by key(row) -> label, under the class group, store, brand and supplier filters and the quintile pick
 function olGroup(key, q = asrQ, O = ASR.ol) {
-  // a national file (no locations) ignores the store filter; the store and region views read locSrc()
+  // a national file (no locations) ignores the store filter; a region file keeps the regions of the stores picked
   const out = new Map(), mc = masks.cg, ml = masks.loc, mb = masks.brand, ms = masks.sup, locOn = O.hasLoc !== false && storeFilterOn();
+  const rOn = O.reg && storeFilterOn() ? olRegsOn(O) : null;
   const qi = q === "all" ? -1 : O.q.indexOf(q);
   for (let k = 0; k < O.n; k++) {
-    if (!mc[O.c[k]] || (qi >= 0 && O.qq[k] !== qi) || (ms && !ms[O.p[k]])) continue;
+    if (!mc[O.c[k]] || (qi >= 0 && O.qq[k] !== qi) || (ms && !ms[O.p[k]]) || (rOn && !rOn[O.r[k]])) continue;
     const lx = O.lx[O.l[k]], bx = O.bx[O.b[k]];
     if (lx >= 0 ? locOn && !ml[lx] : locOn) continue;
     if (bx >= 0 && !mb[bx]) continue;
@@ -2620,9 +2632,9 @@ function olQuintileChart(Q) {
     <svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Out of stock % by quintile, TY vs LY"><line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" class="cax"></line>${g}</svg></figure>`;
 }
 // region x quintile heatmap of OOS %, shade = OOS % (one hue), vs LY in each cell
-function olHeatmap(regions, Q, O = locSrc()) {
-  const qs = Q.map(r => r.label);
-  const by = olGroup(k => olRegion(O.l[k], O) + "\u0001" + O.q[O.qq[k]], "all", O);
+function olHeatmap(regions, Q, R = regSrc()) {
+  const qs = Q.map(r => r.label), O = R.O;
+  const by = olGroup(k => R.key(k) + "\u0001" + O.q[O.qq[k]], "all", O);
   let mx = 0.0001; for (const r of by.values()) { const v = olOos(r.a); if (v !== null && r.a.sl >= 50) mx = Math.max(mx, v); }
   const td = (a, strong) => { if (!a || !a.sl) return `<td class="hm">–</td>`; const v = olOos(a), ly = olOosLy(a), d = v !== null && ly !== null ? v - ly : null;
     const pct = Math.round(Math.min(1, (v ?? 0) / mx) * 58);
@@ -2850,9 +2862,9 @@ function olAlerts() {
     out.push(...hits.slice(0, top));
   };
   add("Quintile", [...olGroup(k => ASR.ol.q[ASR.ol.qq[k]], "all").values()], oosLimit, 0, 10);
-  const LO = locSrc();
+  const RS = regSrc(), LO = locSrc();
+  if (RS) add("Region", [...olGroup(RS.key, asrQ, RS.O).values()], OOS_LIMIT.loc, 500, 12);
   if (LO) {
-    add("Region", [...olGroup(k => olRegion(LO.l[k], LO), asrQ, LO).values()], OOS_LIMIT.loc, 500, 12);
     const key = new Set(["BNM STORES", "ONLINE STORE"]);
     add("Store", [...olGroup(k => { const x = LO.lx[LO.l[k]]; return x >= 0 && key.has(LOCS[x].type) ? LO.lname[LO.l[k]] : null; }, asrQ, LO).values()], OOS_LIMIT.loc, 500, 15);
   }
@@ -3031,24 +3043,24 @@ function renderAsr(page, st, main) {
       tile("SOH", fmtBig(Tq.sohu), `units · ${fmtBig(Tq.sohr, "$")} at retail`),
       tile("Inbound", fmtBig(Tq.sit + Tq.soa), `units: ${fmtBig(Tq.sit)} in transit · ${fmtBig(Tq.soa)} allocated`),
     ].join("")}</section>`;
-    const LO = locSrc(), LQ = LO ? [...olGroup(k => LO.q[LO.qq[k]], "all", LO).values()].filter(r => r.a.sl).sort((a, b) => LO.q.indexOf(a.label) - LO.q.indexOf(b.label)) : [];
-    const regions = LO ? [...olGroup(k => olRegion(LO.l[k], LO), "all", LO).values()].filter(r => r.a.sl).sort((a, b) => b.a.sl - a.a.sl) : [];
-    const charts = `<div class="charts boxed asrc">${olQuintileChart(Q.filter(r => r.a.sl))}${olTpcStack(qList)}</div>${LO ? `<div class="charts boxed">${olHeatmap(regions, LQ, LO)}</div>` : ""}`;
+    // region only (no store level): from the OOS file's Region column, else see regSrc
+    const RS = regSrc(), RO = RS && RS.O;
+    const LQ = RS ? [...olGroup(k => RO.q[RO.qq[k]], "all", RO).values()].filter(r => r.a.sl).sort((a, b) => RO.q.indexOf(a.label) - RO.q.indexOf(b.label)) : [];
+    const regions = RS ? [...olGroup(RS.key, "all", RO).values()].filter(r => r.a.sl).sort((a, b) => b.a.sl - a.a.sl) : [];
+    const charts = `<div class="charts boxed asrc">${olQuintileChart(Q.filter(r => r.a.sl))}${olTpcStack(qList)}</div>${regions.length ? `<div class="charts boxed">${olHeatmap(regions, LQ, RS)}</div>` : ""}`;
     const qt = olTable(Q.filter(r => r.a.sl || r.a.sl_ly), "Quintile");
     const sortOos = (a, b) => (olOos(b.a) ?? 0) - (olOos(a.a) ?? 0);
-    const noLy = !!(LO && LO.noLy);
-    const reg = LO ? olTable([...olGroup(k => olRegion(LO.l[k], LO), asrQ, LO).values()].sort(sortOos), "Region", { max: 420, noLy }) : null;
+    const noLy = !!(RO && RO.noLy);
+    const reg = RS ? olTable([...olGroup(RS.key, asrQ, RO).values()].filter(r => r.a.sl || r.a.sl_ly).sort(sortOos), "Region", { max: 420, noLy }) : null;
     const cats = olTable([...olGroup(k => CGS[ASR.ol.c[k]].cat).values()].sort((a, b) => b.a.sl - a.a.sl), "Category");
     const supRows = [...olGroup(k => ASR.suppliers[ASR.ol.p[k]]).values()].sort((a, b) => b.a.sl - a.a.sl), sups = olTable(supRows, "Supplier");
-    // stores only: warehouses are in the region table as one "Warehouses" line
-    const stores = LO ? olTable([...olGroup(k => isWh(LO.lx[LO.l[k]]) ? null : LO.lname[LO.l[k]] + " (" + LO.lid[LO.l[k]] + ")", asrQ, LO).values()].sort(sortOos), "Store", { noLy }) : null;
-    const locNote = noLy ? `<p class="note" style="padding:0 12px 6px">Regions and stores come from the ASR style file (store level, no LY), so their sku/loc and OOS totals can differ a little from the national file above.</p>` : "";
+    const locNote = noLy ? `<p class="note" style="padding:0 12px 6px">Regions come from the ASR style file (store level, no LY), so their sku/loc and OOS totals can differ a little from the national file above.</p>` : "";
     lastTable = sups.xt();
-    xArea("By quintile", qt.xt); if (reg) xArea("By region", reg.xt); xArea("By category", cats.xt); xArea("By supplier", sups.xt); if (stores) xArea("By store", stores.xt);
+    xArea("By quintile", qt.xt); if (reg) xArea("By region", reg.xt); xArea("By category", cats.xt); xArea("By supplier", sups.xt);
     main.innerHTML = head + kp + `<section class="card"><div class="toolbar"><h2>Overview</h2><span class="note">From the OOS file${asrQ !== "all" ? `; tiles and drill down for quintile ${esc(asrQ)}` : ""}. In stock % = 1 − OOS count ÷ sku/loc count; LY from the same file. Weeks cover = SOH units ÷ average weekly units sold over the last 13 weeks.</span></div>
       ${charts}<h3 class="sec">By quintile</h3>${qt.html}</section>
-      <section class="card"><div class="toolbar"><h2>Drill down</h2><span class="spacer"></span><span class="note">The quintile pick applies here. Worst out of stock first for regions and stores. Export to Excel lets you pick the lists, one sheet each.</span></div>
-      ${reg ? `<h3 class="sec">By region</h3>${locNote}${reg.html}` : ""}<h3 class="sec">By category</h3>${cats.html}<h3 class="sec">By supplier</h3>${sups.html}${stores ? `<h3 class="sec">By store</h3>${stores.html}` : ""}</section>`;
+      <section class="card"><div class="toolbar"><h2>Drill down</h2><span class="spacer"></span><span class="note">The quintile pick applies here. Worst out of stock first for regions. Export to Excel lets you pick the lists, one sheet each.</span></div>
+      ${reg ? `<h3 class="sec">By region</h3>${locNote}${reg.html}` : ""}<h3 class="sec">By category</h3>${cats.html}<h3 class="sec">By supplier</h3>${sups.html}</section>`;
     return wire();
   }
   const all = asrStyleRows(), SK = styleKey(), noun = SK.noun;
@@ -3125,7 +3137,7 @@ const RF_TEMPLATES = {
   aged: { sheet: "Aged health", rows: [], head: ["Class Group", "Aged Stock Over 6Mths LY $", "Aged Stock Over 6Mths TY $", "Aged Stock Mix % LY", "Aged Stock Mix % TY",
     "Full Priced aged TY $", "Full Priced aged var $", "Full Priced TY mix %", "Clearance aged TY $", "Clearance aged var $", "Clearance TY mix %"] },
   asr: { sheet: "ASR", rows: [], head: ["Style Colour", "Location", "Quintile", "Class Group", "SOH $", "SOH Un", "SIT Un", "SOA Un", "SOO Un", "Sales Gross Un Last 13 Wks", "Repl Fcst Un (Next 13 Wk)", "Sku/Loc Count", "OOS Count"] },
-  oos_loc: { sheet: "OOS by location", rows: [], head: ["Location ID", "Class Group ID", "Supplier DESC", "Brand ID", "Quintile SHORT_DESC", "Sku Count", "Sku/Loc Count", "SKU Count LY", "Sku/Loc Count LY",
+  oos_loc: { sheet: "OOS by region", rows: [], head: ["Region", "Class Group ID", "Supplier DESC", "Brand ID", "Quintile SHORT_DESC", "Sku Count", "Sku/Loc Count", "SKU Count LY", "Sku/Loc Count LY",
     "OOS Count", "OOS Count LY", "Sales Gross Un", "SOH $", "SOH Un", "SIT Un", "SOO Un", "SOA Un", "SOH WAC $", "13 Wk Avg Gross Sales Un / Sku Loc", "Aged SOH WAC $ (>=26Wks)"] },
   promo: { sheet: "Promo", rows: [], head: ["Season", "Week", "Campaign", "Event Description", "OFFER name", "tpc_name", "business_name", "start_date", "end_date", "Offer status",
     "online", "store_availability", "perc_est_sales_mix_offer_to_event"] },
@@ -4099,8 +4111,8 @@ function filterApplies(f) {
   if (current && current.summary) return SUMMARY_KEYS.has(f.key);
   // the promotional file has no class groups, so the marketing calendar drops that one selection
   if (current && current.mk) return f.ent === "cg" && f.key !== "cg";
-  // ASR: class group filters; with the OOS by location file, stores and brands too
-  if (current && current.asr) return f.ent === "cg" || (!!(ASR && ASR.ol) && ((f.ent === "loc" && !!locSrc()) || (f.ent === "brand" && ASR.ol.bx.some(x => x >= 0))));
+  // ASR: class group filters; with the OOS file by location or region, stores (a region file: their regions) and brands too
+  if (current && current.asr) return f.ent === "cg" || (!!(ASR && ASR.ol) && ((f.ent === "loc" && (!!locSrc() || !!ASR.ol.reg)) || (f.ent === "brand" && ASR.ol.bx.some(x => x >= 0))));
   if (current && (current.mfp || current.id === "aged-health" || current.promo || current.cs)) return f.ent === "cg";
   if (current && (current.styles || current.newness)) return !(f.ent === "loc" || f.key === "ncv");
   return true;
@@ -4592,11 +4604,11 @@ function emailAsr() {
     c.push(over.length ? `By quintile, over the out of stock limit: ${over.map(fq).join(", ")}.` : `Every quintile is within its out of stock limit.`);
     const worse = Q.filter(r => r.a.sl && d(r.a) !== null && d(r.a) >= 0.005 && !over.includes(r));
     if (worse.length) c.push(`Also worse than LY: ${worse.map(fq).join(", ")}.`);
-    const LO = locSrc();
-    if (LO) {
-      const R = [...olGroup(k => olRegion(LO.l[k], LO), "all", LO).values()].filter(r => r.a.sl).sort((a, b) => (olOos(b.a) ?? 0) - (olOos(a.a) ?? 0));
+    const RS = regSrc();
+    if (RS) {
+      const R = [...olGroup(RS.key, "all", RS.O).values()].filter(r => r.a.sl).sort((a, b) => (olOos(b.a) ?? 0) - (olOos(a.a) ?? 0));
       if (R.length) {
-        const noLy = !!LO.noLy, RT = olTot(R);
+        const noLy = !!RS.O.noLy, RT = olTot(R);
         const rc = (label, a) => [{ text: label }, oc(a, OOS_LIMIT.loc), ...(noLy ? [] : [cellV(olOosLy(a), "pct"), dc(a)]), cellV(a.sl, "int"), cellV(a.oos, "int"), { text: wcTxt(olWc(a)) }];
         imgs.push(tablePng(`ASR out of stock by region${noLy ? "" : " · TY vs LY"}`, [{ label: "Region" }, { label: "OOS %" }, ...(noLy ? [] : [{ label: "OOS % LY" }, { label: "vs LY" }]), { label: "Sku/locs" }, { label: "OOS" }, { label: "Weeks cover" }],
           [...R.map(r => ({ cells: rc(r.label, r.a) })), { kind: "total", cells: rc("Total", RT) }]));

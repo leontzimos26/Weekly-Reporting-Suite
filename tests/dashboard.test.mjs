@@ -2041,3 +2041,20 @@ test("opens on the executive summary even when the address names another page", 
   assert.match(await p.$eval('#tabs a[aria-current="page"]', a => a.textContent), /Executive summary/);
   await p.close();
 });
+
+test("columns resize by dragging a heading's right edge; the width holds across redraws and the drag doesn't sort", async () => {
+  await tab(page, "top-styles"); await page.waitForSelector("#main table.t thead tr.c th");
+  const desc = () => page.evaluateHandle(() => [...document.querySelectorAll("#main table.t thead tr.c th")].find(t => t.textContent.trim() === "Description"));
+  const sorted = () => page.$eval("#main table.t thead th.sorted", t => t.textContent);
+  const s0 = await sorted(), r = await (await desc()).boundingBox();
+  await page.mouse.move(r.x + r.width - 2, r.y + r.height / 2); await page.mouse.down();
+  await page.mouse.move(r.x + r.width + 200, r.y + r.height / 2, { steps: 4 }); await page.mouse.up();
+  const w = async () => page.evaluate(th => { const col = [...th.parentNode.cells].indexOf(th), row = th.closest("table").tBodies[0].rows[1];
+    return [Math.round(th.getBoundingClientRect().width), Math.round(row.cells[col].getBoundingClientRect().width)]; }, await desc());
+  const [thW, tdW] = await w();
+  assert.ok(Math.abs(thW - (r.width + 200)) < 4, `heading ${thW} vs ${r.width + 200}`); assert.equal(tdW, thW);
+  assert.equal(await sorted(), s0);
+  await page.evaluate(() => [...document.querySelectorAll("#main table.t thead tr.c th")].find(t => t.textContent.trim() === "Brand").click());
+  assert.equal((await w())[0], thW);
+  await page.evaluate(() => localStorage.removeItem("wtdColW"));
+});

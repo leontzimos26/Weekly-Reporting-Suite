@@ -318,6 +318,10 @@ table.t tr.asub:hover td { background: var(--sub1) }
 .tog { font: inherit; background: none; border: 0; padding: 0 6px 0 0; color: var(--accent); cursor: pointer; width: 18px }
 .cnt { color: var(--muted); font-weight: 400; font-size: 11.5px; margin-left: 4px }
 table.t td.txt { text-align: left; max-width: 320px; overflow: hidden; text-overflow: ellipsis }
+/* resizable columns: the right edge of a column heading drags (see rzApplyAll) */
+table.t thead th.rzh { cursor: col-resize; box-shadow: inset -3px 0 0 var(--accent) }
+table.t th[data-rzw], table.t td[data-rzw] { overflow: hidden; text-overflow: ellipsis }
+html.rzing, html.rzing * { cursor: col-resize !important; user-select: none !important }
 /* ASR overview charts: TY vs LY bars, quintile shades (sequential, A darkest), OOS heatmap */
 :root { --q1: #d3ece9; --q2: #9fd3cd; --q3: #5fb2aa; --q4: #2a8a83; --q5: #0b5e59; --bly: #b9c4ca;
   --qt1: #17222b; --qt2: #17222b; --qt3: #17222b; --qt4: #ffffff; --qt5: #ffffff }
@@ -5638,7 +5642,79 @@ function polishMain() {
   }
 }
 let polishQ = false;
-new MutationObserver(() => { if (polishQ) return; polishQ = true; queueMicrotask(() => { polishQ = false; polishMain(); }); }).observe(document.getElementById("main"), { childList: true, subtree: true });
+new MutationObserver(() => { if (polishQ) return; polishQ = true; queueMicrotask(() => { polishQ = false; polishMain(); rzApplyAll(); }); }).observe(document.getElementById("main"), { childList: true, subtree: true });
+
+// Resizable columns: drag the right edge of any column heading to widen or narrow that column (long style
+// descriptions and names show in full once it's wide enough); double-click the edge to fit the widest text, and
+// double-click again to go back. A width is kept for that column and table, across redraws, filters and visits.
+const RZ_KEY = "wtdColW", RZ_EDGE = () => (isMob() ? 14 : 7);
+let rzW = {}; try { rzW = JSON.parse(localStorage.getItem(RZ_KEY) || "{}") || {}; } catch (e) { rzW = {}; }
+const rzSave = () => { try { localStorage.setItem(RZ_KEY, JSON.stringify(rzW)); } catch (e) { /* storage blocked: keep for this visit */ } };
+// each cell's logical column (colspans and rowspans taken into account)
+function rzGrid(t) {
+  const taken = [], cols = new Map();
+  [...t.rows].forEach((tr, r) => { let c = 0; taken[r] = taken[r] || [];
+    for (const cell of tr.cells) { while (taken[r][c]) c++; cols.set(cell, c);
+      for (let i = 0; i < (cell.rowSpan || 1); i++) for (let k = 0; k < (cell.colSpan || 1); k++) (taken[r + i] = taken[r + i] || [])[c + k] = 1;
+      c += cell.colSpan || 1; } });
+  return cols;
+}
+const rzLabel = th => th.textContent.replace(/\s+/g, " ").trim();
+const rzTableKey = t => { const all = $$("#main table.t"); return (current ? current.id : "") + "|" + all.indexOf(t); };
+const rzKey = (t, th) => rzTableKey(t) + "|" + rzLabel(th);
+function rzSet(t, col, w, grid) {
+  grid = grid || rzGrid(t);
+  for (const [cell, c] of grid) if (c === col && (cell.colSpan || 1) === 1) {
+    if (w == null) { cell.style.width = cell.style.minWidth = cell.style.maxWidth = ""; delete cell.dataset.rzw; }
+    else { const v = w + "px"; cell.style.width = cell.style.minWidth = cell.style.maxWidth = v; cell.dataset.rzw = "1"; }
+  }
+}
+// the column headings a width can hang on: the bottom heading row (the group row above it can't be resized)
+const rzHeads = t => { const h = t.tHead; if (!h || !h.rows.length) return []; const last = h.rows[h.rows.length - 1]; return [...last.cells].filter(th => (th.colSpan || 1) === 1); };
+function rzApplyAll() {
+  for (const t of $$("#main table.t")) {
+    const heads = rzHeads(t); if (!heads.length) continue; let grid = null;
+    for (const th of heads) { const w = rzW[rzKey(t, th)]; if (w && !th.dataset.rzw) { grid = grid || rzGrid(t); rzSet(t, grid.get(th), w, grid); } }
+  }
+}
+const rzEdgeTh = e => { const th = e.target.closest && e.target.closest("#main table.t thead th"); if (!th) return null;
+  const t = th.closest("table"); if (!rzHeads(t).includes(th)) return null;
+  const r = th.getBoundingClientRect(); return r.right - e.clientX <= RZ_EDGE() && r.right - e.clientX >= -2 ? th : null; };
+let rzDrag = null, rzSwallow = false;
+document.addEventListener("pointermove", e => {
+  if (rzDrag) { const d = rzDrag; d.w = Math.max(40, Math.round(d.w0 + e.clientX - d.x0));
+    if (!d.raf) d.raf = requestAnimationFrame(() => { d.raf = 0; rzSet(d.t, d.col, d.w, d.grid); }); e.preventDefault(); return; }
+  if (e.pointerType !== "mouse") return;
+  const prev = document.querySelector("#main th.rzh"), th = rzEdgeTh(e);
+  if (prev && prev !== th) prev.classList.remove("rzh");
+  if (th) th.classList.add("rzh");
+});
+document.addEventListener("pointerdown", e => {
+  if (e.button !== 0) return; const th = rzEdgeTh(e); if (!th) return;
+  const t = th.closest("table"), grid = rzGrid(t);
+  rzDrag = { th, t, grid, col: grid.get(th), x0: e.clientX, w0: th.getBoundingClientRect().width, w: null, raf: 0 };
+  document.documentElement.classList.add("rzing"); e.preventDefault();
+});
+const rzEnd = () => {
+  const d = rzDrag; if (!d) return; rzDrag = null; document.documentElement.classList.remove("rzing");
+  if (d.raf) cancelAnimationFrame(d.raf);
+  if (d.w != null && Math.abs(d.w - d.w0) > 2) { rzSet(d.t, d.col, d.w, d.grid); rzW[rzKey(d.t, d.th)] = d.w; rzSave(); }
+  rzSwallow = true; setTimeout(() => { rzSwallow = false; }, 0); // the click that ends a drag doesn't sort the column
+};
+document.addEventListener("pointerup", rzEnd); document.addEventListener("pointercancel", rzEnd);
+window.addEventListener("click", e => { if (rzSwallow && e.target.closest && e.target.closest("thead")) { e.stopPropagation(); e.preventDefault(); } rzSwallow = false; }, true);
+document.addEventListener("dblclick", e => {
+  const th = rzEdgeTh(e); if (!th) return; e.preventDefault();
+  const t = th.closest("table"), grid = rzGrid(t), col = grid.get(th), k = rzKey(t, th);
+  if (th.dataset.rzw && rzW[k] && th.dataset.rzfit) { delete rzW[k]; delete th.dataset.rzfit; rzSet(t, col, null, grid); rzSave(); return; }
+  // fit: measure each cell's full text with no width cap
+  rzSet(t, col, null, grid); let w = 40;
+  const cells = [...grid].filter(([cell, c]) => c === col && (cell.colSpan || 1) === 1).map(([cell]) => cell);
+  cells.forEach(cell => { cell.style.maxWidth = "none"; });
+  cells.forEach(cell => { w = Math.max(w, cell.scrollWidth + 2); });
+  cells.forEach(cell => { cell.style.maxWidth = ""; });
+  w = Math.min(w, 1200); rzSet(t, col, w, grid); th.dataset.rzfit = "1"; rzW[k] = w; rzSave();
+});
 
 // One set of filters for every tab. A tab shows and applies only the filters its data supports; the others are kept
 // and apply again on the tabs that have them. The style pages start on MEBs and National Brand when no merchandise

@@ -211,6 +211,20 @@ class SplitSkuStyleColourTest(unittest.TestCase):
         self.assertEqual(style_codes(sty["Style"]).tolist(), ["100 Red", "4400123"])
         self.assertEqual(sty["Style DESC"].tolist(), ["Dress", "Lipstick"])
 
+    def test_style_inbound_reads_sit_plus_soa_and_soo(self):
+        from build_dashboard import style_inbound
+        # one "SIT Un + SOA Un" column, as the export has it
+        got = style_inbound(pd.DataFrame({"SIT Un + SOA Un": [3, "1,200"], "SOO Un ": [5, None]}))
+        self.assertEqual(sorted(got), ["sia", "soo"])
+        self.assertEqual(got["sia"].tolist(), [3, 1200])
+        self.assertEqual(got["soo"].tolist(), [5, 0])
+        # SIT Un and SOA Un as their own columns: added up
+        got = style_inbound(pd.DataFrame({"SIT Un": [1, 2], "SOA Un": [10, 20]}))
+        self.assertEqual(got["sia"].tolist(), [11, 22])
+        self.assertEqual(got["sit"].tolist(), [1, 2])
+        # neither: nothing, so the page falls back to the OOS style file
+        self.assertEqual(style_inbound(pd.DataFrame({"Sales Un": [1]})), {})
+
     def test_asr_parts(self):
         import tempfile
         from mfp import read_asr, ASR_COLS

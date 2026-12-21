@@ -2715,8 +2715,8 @@ function asrInfoRows() {
       const g = k => T.acc[k] ? T.acc[k][x] : 0, a = {};
       for (const k of ["s", "su", "osd", "s_ly", "suh", "suhly", "sh", "shly", "sohu", "wac"]) a[k] = g(k);
       a.s13 = o.a.s13; a.f13 = o.a.f13; a.skuloc = o.a.skuloc; a.oos = o.a.oos;
-      // inbound: in transit + on order from the style data, else from the OOS style file
-      a.inb = S.sit || S.soo ? g("sit") + g("soo") : o.a.sit + o.a.soo;
+      // inbound: SIT + SOA (in transit + allocated) and SOO (on order) from the style data, else from the OOS style file
+      a.inb = S.sia || S.soo ? g("sia") + g("soo") : o.a.sit + o.a.soa + o.a.soo;
       rows.push({ code: String(S.style[i]), desc: S.desc[i], brand: mergedBrand(S.cg[i], S.brand[i]), brand0: BRANDS[S.brand[i]], pt: PTS[S.pt[i]], sup: S.suppliers ? S.suppliers[S.supplier[i]] : "",
         qs: [...o.qs].sort().join(" "), a });
     }
@@ -3078,7 +3078,7 @@ function renderAsr(page, st, main) {
       <label class="note">Subtotals</label>${subSeg}
       <label class="note">${asrBy === "style" ? SK.many : "Rows"}</label><span class="seg" role="group" aria-label="Show the rows under the subtotals">${[["1", "Show"], ["0", "Hide"]].map(([k, l]) => `<button data-asrleaf="${k}" aria-pressed="${asrLeaves === (k === "1")}"${levels.length ? "" : " disabled title=\"Turn on a subtotal to hide the rows under it\""}>${l}</button>`).join("")}</span>
       <label class="note">Sort by</label>${mfSeg("asrs", asrSort, ASR_SORTS, "Sort by")}<span class="spacer"></span><span class="note">${nf0.format(base.length)} ${SK.nouns}${asrBy !== "style" ? ` in ${nf0.format(new Set(base.map(r => r[asrBy])).size)} ${{ brand: "brands", pt: "product types", sup: "suppliers" }[asrBy]}` : ""}</span></div>
-      <p class="note" style="padding:0 12px 8px">${SK.many} with a replenishment forecast in the OOS style file that are full price only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Weeks cover = SOH units ÷ forecast / wk; forward cover incl inbound = (SOH + in transit + on order units) ÷ forecast / wk.${joinNote}${mergeNote}</p>${t.html}</section>`;
+      <p class="note" style="padding:0 12px 8px">${SK.many} with a replenishment forecast in the OOS style file that are full price only (no clearance cycle on any row). Last week and season to date from the style data, vs LY; SOH units and cost from the style data. Avg / wk = last 13 weeks' units ÷ 13 and forecast / wk = next 13 weeks' forecast ÷ 13, both from the OOS style file. Inbound units = SIT + SOA (in transit plus allocated) + SOO (on order), from the style data (from the OOS style file when the style data has none). Weeks cover = SOH units ÷ forecast / wk; forward cover incl inbound = (SOH + inbound units) ÷ forecast / wk.${joinNote}${mergeNote}</p>${t.html}</section>`;
     $$("[data-asrby]").forEach(b => b.onclick = () => { asrBy = b.dataset.asrby; renderPage(); });
     $$("[data-asrleaf]").forEach(b => b.onclick = () => { asrLeaves = b.dataset.asrleaf === "1"; renderPage(); });
     $$("[data-asrsub]").forEach(b => b.onclick = () => { const k = b.dataset.asrsub; asrSubs.has(k) ? asrSubs.delete(k) : asrSubs.add(k); renderPage(); });
@@ -3118,7 +3118,7 @@ const RF_TEMPLATES = {
     "SOH Un", "SOH Un Comp LY", "SOH WAC $", "SOH WAC $ Comp LY", "Demand Un", "Demand Un Comp LY", "Demand Un HTD", "Demand Un HTD LY"] },
   style: { sheet: "Style sales and stock", rows: [], head: ["Class Group ID", "Brand", "Supplier", "Clearance Cycle", "Style Colour", "Style Colour description", "Product Type",
     "Primary Colour", "Supplier Colour", "Replen-Quintile", "Replenishment Ind", "# Weeks Ranged", "Avg Sales Un L4Wks", "Online Sales Un", ...RF_SALES, "2nd GP $", "2nd GP $ HTD", "MD $", "MD $ HTD",
-    "Online Sales $", "Online Sales $ HTD", "Sales $", "Sales $ Comp LY", "Sales $ HTD", "Sales $ HTD LY", "SOH Un", "SOH Un Comp LY", "SOH WAC $", "SOH $", "Aged >6Mth SOH WAC $"] },
+    "Online Sales $", "Online Sales $ HTD", "Sales $", "Sales $ Comp LY", "Sales $ HTD", "Sales $ HTD LY", "SOH Un", "SOH Un Comp LY", "SOH WAC $", "SOH $", "Aged >6Mth SOH WAC $", "SIT Un + SOA Un", "SOO Un"] },
   mfp: { sheet: "MFP", rows: [], head: ["Week", "Class Group ID", "Regular or clearance", ...["Sls inc Conc R", "2nd GP inc Conc $", "Deals in 2nd GP $"].flatMap(m => ["WP", "LY", "BD", "CP"].map(v => `BU ${v} ${m}`)),
     "BU WP Ttl MD R", "BU LY Ttl MD R", "BU CP Ttl MD R", "BU BD Ttl MD R", "BU WP Int C", "BU LY Int C", "BU CP Int C", "BU BD Int C", "BU WP CSOH C", "BU LY CSOH C", "BU BD CSOH C", "BU CP CSOH C",
     "BU WP Sls U", "BU LY Sls U", "BU WP CSOH U", "BU LY CSOH U", "BU WP Sls C", "BU LY Sls C", "BU BD Sls C", "BU CP Sls C"] },
@@ -3950,18 +3950,18 @@ const STYLE_COLS = [
   { grp: "Stock on hand", id: "sohu", label: "SOH units", f: r => r.a.sohu, t: "int" },
   { grp: "Stock on hand", id: "sohu_ly", label: "SOH units LY", f: r => S.sohu_ly ? r.a.sohu_ly : null, t: "int", ly: 1 },
   { grp: "Stock on hand", id: "sohu_vp", label: "SOH units Var %", f: r => S.sohu_ly ? varp(r.a.sohu, r.a.sohu_ly) : null, t: "pct" },
-  // inbound units from the style data (when the export has them): in transit + on order
-  { grp: "Inbound units", id: "sit", label: "In transit", f: r => S.sit ? r.a.sit : null, t: "int" },
+  // inbound units from the style data (when the export has them): SIT + SOA (in transit + allocated) and on order
+  { grp: "Inbound units", id: "sia", label: "SIT + SOA", f: r => S.sia ? r.a.sia : null, t: "int" },
   { grp: "Inbound units", id: "soo", label: "On order", f: r => S.soo ? r.a.soo : null, t: "int" },
-  { grp: "Inbound units", id: "inb", label: "Total", f: r => S.sit || S.soo ? (r.a.sit || 0) + (r.a.soo || 0) : null, t: "int" },
-  { grp: "Inbound units", id: "inbp", label: "% of SOH", f: r => S.sit || S.soo ? div((r.a.sit || 0) + (r.a.soo || 0), r.a.sohu) : null, t: "pct" },
+  { grp: "Inbound units", id: "inb", label: "Total", f: r => S.sia || S.soo ? (r.a.sia || 0) + (r.a.soo || 0) : null, t: "int" },
+  { grp: "Inbound units", id: "inbp", label: "% of SOH", f: r => S.sia || S.soo ? div((r.a.sia || 0) + (r.a.soo || 0), r.a.sohu) : null, t: "pct" },
   { grp: "Aged stock > 6 mths", id: "aged", label: "SOH cost", f: r => S.aged ? r.a.aged : null, t: "$" },
   { grp: "Aged stock > 6 mths", id: "agedp", label: "% of SOH cost", f: r => S.aged ? div(r.a.aged, r.a.wac) : null, t: "pct" },
   // out of stock rate from the ASR extract: SKU-locations at zero ÷ ranged SKU-locations (all quintiles); blank when the style isn't on ASR
   { grp: "Replenishment (ASR)", id: "oosp", label: "OOS %", f: r => r.a.skuloc ? r.a.oos / r.a.skuloc : null, t: "pct", c: -1 },
   // current average prices of the stock on hand: cost (SOH cost / SOH units) and retail inc GST (SOH $ / SOH units x 1.1)
 ];
-const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","sohu_ly","aged","osu","su_ly","suhly","osd","oshd","sit","soo"];
+const STYLE_MET = ["su","suh","sohu","s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","sohu_ly","aged","osu","su_ly","suhly","osd","oshd","sit","sia","soo"];
 const STYLE_WS = { wsu: "su", wsuh: "suh", wsohu: "sohu" }; // wholesale-only copies for sell-through
 const STYLE_MONEY = new Set(["s","sh","md","mdh","gp","gph","wac","sohr","s_ly","shly","aged","osd","oshd"]);
 // OOS by style code from the ASR extract, built once. Each ASR code is filed as written (style, style colour or SKU),

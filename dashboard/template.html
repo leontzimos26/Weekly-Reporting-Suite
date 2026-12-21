@@ -4112,6 +4112,8 @@ function filterApplies(f) {
   // the promotional file has no class groups, so the marketing calendar drops that one selection
   if (current && current.mk) return f.ent === "cg" && f.key !== "cg";
   // ASR: class group filters; with the OOS file by location or region, stores (a region file: their regions) and brands too
+  // the ASR Overview is by region only: no Location (single store) filter there; Region, store type and the like stay
+  if (current && current.asr && asrView === "overview" && f.key === "loc") return false;
   if (current && current.asr) return f.ent === "cg" || (!!(ASR && ASR.ol) && ((f.ent === "loc" && (!!locSrc() || !!ASR.ol.reg)) || (f.ent === "brand" && ASR.ol.bx.some(x => x >= 0))));
   if (current && (current.mfp || current.id === "aged-health" || current.promo || current.cs)) return f.ent === "cg";
   if (current && (current.styles || current.newness)) return !(f.ent === "loc" || f.key === "ncv");

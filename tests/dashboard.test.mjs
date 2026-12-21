@@ -171,27 +171,26 @@ test("filters hold across tabs", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("executive summary trade alerts: red and green against topline, largest $ gap first, no fixed sales % rule", async () => {
+test("executive summary trade alerts: performance to forecast and LY only, with topline and the score left off", async () => {
   await tab(page, "summary"); await page.waitForTimeout(500);
-  const num = t => { const m = t.match(/([+-])\$([\d.,]+)([KMkm]?)/); return m ? parseFloat(m[1] + m[2].replace(/,/g, "")) * ({ k: 1e3, m: 1e6 }[m[3].toLowerCase()] || 1) : NaN; };
-  const read = () => page.$$eval(".tal li", ls => ls.map(l => ({ sev: l.querySelector(".chip").textContent, dim: l.querySelector(".dim").textContent, txt: l.innerText.replace(/\s+/g, " ") })));
   let seen = 0;
   for (const per of ["wk", "htd"]) {
     await tap(page, `[data-per="${per}"]`); await page.waitForTimeout(400);
-    const L = await read(); seen += L.length;
+    const L = await page.$$eval(".tal li", ls => ls.map(l => ({ sev: l.querySelector(".chip").textContent, dim: l.querySelector(".dim").textContent, txt: l.innerText.replace(/\s+/g, " ") })));
     for (const a of L) {
+      seen++;
       assert.ok(["Category", "Class group", "Brand", "Product type", "Location"].includes(a.dim), a.dim);
-      const x = num(a.txt), score = +a.txt.match(/score ([+-]?\d+\.\d)/)[1];
-      assert.ok(a.sev === "Red" ? x < 0 && score < 0 : x > 0 && score > 0, a.txt);
-      assert.ok(Math.abs(score) >= 2 || /in [23] of the last [23] weeks/.test(a.txt), a.txt);
-      assert.ok(Math.abs(x) >= 9500, `over the $ floor: ${a.txt}`);
+      assert.doesNotMatch(a.txt, /topline|score|of the last/i);
+      const vars = [...a.txt.matchAll(/([+-]?[\d.,]+)% vs (forecast|LY) \(/g)].map(m => [m[2], parseFloat(m[1].replace(/,/g, ""))]);
+      assert.ok(vars.some(v => v[0] === "LY"), a.txt);
+      if (vars.some(v => v[0] === "forecast")) assert.ok(["Category", "Class group"].includes(a.dim), a.txt);
+      assert.ok(vars.some(v => a.sev === "Red" ? v[1] <= 0 : v[1] >= 0), a.txt);
     }
-    for (const sev of ["Red", "Green"]) { const xs = L.filter(a => a.sev === sev).map(a => Math.abs(num(a.txt))); for (let i = 1; i < xs.length; i++) assert.ok(xs[i - 1] >= xs[i], `${sev} by $ gap: ${xs}`); }
   }
   assert.ok(seen > 0, "the fixtures give some trade alerts");
   await tap(page, '[data-per="wk"]'); await page.waitForTimeout(300);
   const txt = await page.$eval(".sumgrid .alerts", e => e.innerText);
-  assert.doesNotMatch(txt, /sales down 15%|NaN|undefined|Infinity/);
+  assert.doesNotMatch(txt, /topline|score|NaN|undefined|Infinity/i);
   assert.deepEqual(errors, []);
 });
 

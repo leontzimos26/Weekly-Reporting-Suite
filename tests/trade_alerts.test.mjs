@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 const src = readFileSync(new URL("../dashboard/template.html", import.meta.url), "utf8");
 const TA = new Function(`return ${src.match(/^const TA = (\{.*\});$/m)[1]}`)();
-const { taSpread, taScore, taFlag } = new Function(src.split("// trade-score:start")[1].split("// trade-score:end")[0].replace(/^[^\n]*\n/, "") + "return { taSpread, taScore, taFlag };")();
+const { taSpread, taScore, taFlag, taAgrees, taForecast } = new Function(src.split("// trade-score:start")[1].split("// trade-score:end")[0].replace(/^[^\n]*\n/, "") + "return { taSpread, taScore, taFlag, taAgrees, taForecast };")();
 const rows = growth => growth.map(x => ({ ly: 100000, ty: 100000 * (1 + x) }));
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
 
@@ -42,4 +42,17 @@ test("red and green: 2 or more, or 1.5 in 2 of the last 3 weeks, over the $ floo
   assert.equal(f(-1.6, -20000, [-1.5, 0, -1.6]), "high"); assert.equal(f(1.6, 20000, [1.7, null, 1.6]), "good");
   assert.equal(f(-1.6, -20000, [0, 0, -1.6]), null, "one week only");
   assert.equal(f(-1.6, -20000, [1.8, 1.9, -1.6]), null, "earlier weeks the other way don't count");
+});
+
+test("red has to be behind forecast or LY, and green ahead of one of them", () => {
+  assert.equal(taAgrees("good", { ty: 96, ly: 100 }, null), false, "down on LY, only better than topline");
+  assert.equal(taAgrees("good", { ty: 96, ly: 100 }, { ty: 96, cp: 90 }), true, "ahead of forecast");
+  assert.equal(taAgrees("high", { ty: 102, ly: 100 }, null), false, "up on LY");
+  assert.equal(taAgrees("high", { ty: 102, ly: 100 }, { ty: 102, cp: 120 }), true, "behind forecast");
+});
+
+test("forecast shows only where the MFP holds the item with the same sales", () => {
+  assert.deepEqual(taForecast({ ty: 100 }, { s_ty: 98, s_cp: 120 }), { ty: 98, cp: 120 });
+  assert.equal(taForecast({ ty: 100 }, { s_ty: 60, s_cp: 120 }), null, "the MFP covers only part of it");
+  assert.equal(taForecast({ ty: 100 }, { s_ty: 0, s_cp: 0 }), null, "not in the MFP");
 });

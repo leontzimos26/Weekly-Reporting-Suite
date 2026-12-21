@@ -47,6 +47,9 @@ const FILES: Record<string, { name: string; weekly: boolean; optional?: boolean 
 const OUTPUTS: Record<string, string> = { mfp_bridge_out: "MFP class group bridge.xlsx", aged_bridge_out: "Aged health class group bridge.xlsx" };
 const MAX_PART = 4 * 1024 * 1024;
 const store = () => getStore({ name: "refresh-data", consistency: "strong" });
+// what the Python build left in .netlify/blobs/deploy/refresh-out/. Netlify uploads that folder to the deploy's unnamed
+// store in us-east-2, with the whole relative path as the key ("refresh-out/idx_meta"): not to a store named refresh-out
+const built = () => getDeployStore({ region: "us-east-2" });
 const json = (o: unknown, status = 200) => Response.json(o, { status, headers: { "cache-control": "no-store" } });
 const sha = (s: string) => createHash("sha256").update(s).digest();
 
@@ -102,7 +105,7 @@ async function manifest(): Promise<Manifest> {
 type Joined = { v: string[]; parts: number; size: number; rows: number; sheets: number; error?: string };
 type Live = { built: string; files: Record<string, number>; tables?: Record<string, Joined> };
 async function liveIndex(): Promise<Live | null> {
-  try { return (await getDeployStore("refresh-out").get("idx_meta", { type: "json" })) as Live | null; } catch { return null; }
+  try { return (await built().get("refresh-out/" + "idx_meta", { type: "json" })) as Live | null; } catch { return null; }
 }
 // a weekly report's latest data as one table: from = the number of files it was uploaded in; when no live build has
 // joined those files there are no parts, but the files themselves (and error, why the build couldn't join them).
@@ -265,7 +268,7 @@ export default async (req: Request, context: Context) => {
   if (action === "download" && req.method === "GET") {
     const id = url.searchParams.get("file") || "";
     if (OUTPUTS[id]) {
-      const b = await getDeployStore("refresh-out").get(id, { type: "arrayBuffer" });
+      const b = await built().get("refresh-out/" + id, { type: "arrayBuffer" });
       return b ? download(b, OUTPUTS[id]) : json({ error: "Not built yet" }, 404);
     }
     const m = await manifest(), e = m.files[id];
@@ -280,14 +283,14 @@ export default async (req: Request, context: Context) => {
       if (!src) return json({ error: "The data changed since this page was opened. Reload and download again" }, 409);
       if (part >= src.parts!) return json({ error: "Bad part" }, 400);
       const b = t.from === 1 || src !== t ? await store().get(`v/${v}/${part}`, { type: "arrayBuffer" })
-        : await getDeployStore("refresh-out").get(`tbl_${id}_${part}`, { type: "arrayBuffer" });
+        : await built().get("refresh-out/" + `tbl_${id}_${part}`, { type: "arrayBuffer" });
       return b ? download(b, FILES[id].name) : json({ error: `Part ${part + 1} is missing from storage` }, 404);
     }
     // the latest version: an upload newer than the live build (a rebuild may still be running), else the
     // copy the live build used, else the last upload
     const live = await liveIndex();
     if (live && live.files[id] && !(e && e.uploaded > live.built)) {
-      const b = await getDeployStore("refresh-out").get("idx_" + id, { type: "arrayBuffer" });
+      const b = await built().get("refresh-out/" + "idx_" + id, { type: "arrayBuffer" });
       if (b) return download(b, FILES[id].name);
     }
     if (!e) return json({ error: "Not uploaded yet" }, 404);

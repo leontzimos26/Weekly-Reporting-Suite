@@ -41,6 +41,13 @@ const upload = async (id, bytes, v, chunk = 5) => {
   return { v, parts, size: bytes.length, name: id + ".xlsx" };
 };
 
+// the build's files as Netlify stores them: it uploads .netlify/blobs/deploy/ to the deploy's unnamed store, keyed by
+// the path inside it (getKeysToUpload in @netlify/build), so refresh-out/ is part of the key and not a store's name
+const buildOutput = {
+  set: (k, v) => getDeployStore({ region: "us-east-2" }).set("refresh-out/" + k, v),
+  setJSON: (k, v) => getDeployStore({ region: "us-east-2" }).setJSON("refresh-out/" + k, v),
+};
+
 test("rejects calls without the right key", async () => {
   assert.equal((await call("status", { key: "0".repeat(64) })).status, 401);
   assert.equal((await call("status", { key: "nope" })).status, 401);
@@ -107,7 +114,7 @@ test("rejects a bad week", async () => {
 
 test("index files come from the live build unless a newer upload is waiting", async () => {
   // the build keeps the index files it used; Store Index and Index MFP were never uploaded after it
-  const out = getDeployStore("refresh-out"), built = new Date(Date.now() + 60000).toISOString();
+  const out = buildOutput, built = new Date(Date.now() + 60000).toISOString();
   await out.set("idx_store_index", "store-index-from-build");
   await out.set("idx_mfp_index", "mfp-index-from-build");
   await out.setJSON("idx_meta", { built, files: { store_index: 22, mfp_index: 20 } });
@@ -123,6 +130,28 @@ test("index files come from the live build unless a newer upload is waiting", as
   // an upload newer than the live build wins
   await out.setJSON("idx_meta", { built: "2000-01-01T00:00:00.000Z", files: { store_index: 22 } });
   assert.equal(Buffer.from(await (await call("download?file=store_index")).arrayBuffer()).toString(), "store_index-content-11");
+});
+
+test("the class group bridges the build wrote download", async () => {
+  assert.equal((await call("download?file=mfp_bridge_out")).status, 404);
+  await buildOutput.set("mfp_bridge_out", "bridge");
+  const r = await call("download?file=mfp_bridge_out");
+  assert.equal(r.status, 200);
+  assert.equal(Buffer.from(await r.arrayBuffer()).toString(), "bridge");
+});
+
+test("a build takes an index file that was never uploaded from the live build's files", async () => {
+  const P = await plugin(), store = getStore({ name: "refresh-data", consistency: "strong" }), m = await store.get("manifest.json", { type: "json" });
+  const { store_index, ...files } = m.files;
+  await store.setJSON("manifest.json", { ...m, files });
+  await buildOutput.set("idx_store_index", "live-store-index");
+  globalThis.fetch = async (u, i) => String(u).startsWith("https://api.netlify.com/") ? Response.json({ published_deploy: { id: "deploy1" } }) : realFetch(u, i);
+  try {
+    await inDir(async d => {
+      await P.onPreBuild({ utils: { build: { failBuild: x => { throw new Error(x); } } }, constants: { SITE_ID: "site", NETLIFY_API_TOKEN: "tok" } });
+      assert.equal(readFileSync(join(d, ".refresh-data", "Store Index.xlsx"), "utf8"), "live-store-index");
+    });
+  } finally { globalThis.fetch = realFetch; await store.setJSON("manifest.json", m); }
 });
 
 test("a weekly report can be committed as several files; index files can't", async () => {
@@ -189,7 +218,7 @@ test("delete: one file of a split report, a whole upload, and chunks of unfinish
 });
 
 test("weekly tables download in parts: the upload itself, or the files the live build joined", async () => {
-  const out = getDeployStore("refresh-out"), text = async r => Buffer.from(await r.arrayBuffer()).toString();
+  const out = buildOutput, text = async r => Buffer.from(await r.arrayBuffer()).toString();
   const get = async (id, t) => { let s = ""; for (let i = 0; i < t.parts; i++) { const r = await call(`download?file=${id}&part=${i}&v=${encodeURIComponent(t.v)}`); assert.equal(r.status, 200); s += await text(r); } return s; };
   const commit = files => call("commit", { method: "POST", json: { season: "Summer", week: "Week 22", files } });
   const tables = async () => (await (await call("status")).json()).tables;

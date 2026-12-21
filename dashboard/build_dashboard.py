@@ -457,7 +457,7 @@ def upload_rules():
           ["Replenishment Ind|Replenishment Ind ID", None, "replenishment comes from the quintile alone."],
           [WEEKS_RANGED, "Replenishment Ind|Replenishment Ind ID", "the Newness tab (styles ranged 1-4 or 1-8 weeks) stays empty."]]
     ol_cols = [c for _, c in OL_COLS if c != "Aged SOH WAC $ (>=26Wks)"]
-    ol_opt = [["Region|Region DESC|Region Name|Region ID|Location ID", None, "without it the file is national (no region views)."],
+    ol_opt = [["Location ID|Region|Region DESC|Region Name|Region ID", None, "without it the file is national (no region views)."],
               ["Brand ID", None, "the OOS views can't be cut by brand."],
               ["Aged SOH WAC $ (>=26Wks)", None, "aged stock on the OOS views shows as zero."]]
     return {

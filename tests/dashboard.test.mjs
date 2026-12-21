@@ -429,13 +429,13 @@ test("Top styles: sales and stock vs LY, online units and mix, OOS % from ASR, a
   assert.ok(body.some(r => /%/.test(r[col("OOS %")])), "some styles carry an OOS rate");
   assert.ok(body.some(r => /%/.test(r[col("SOH units Var %")])), "stock variance");
   assert.ok(body.some(r => /%/.test(r[col("Online mix %")])), "online mix on the week");
-  // inbound units: in transit, on order, total and % of SOH
+  // inbound units: SIT + SOA (in transit + allocated), on order, total and % of SOH
   const ib = g.findIndex(([t]) => /Inbound/.test(t));
   assert.ok(ib >= 0, "inbound group");
-  for (const x of ["In transit", "On order", "Total", "% of SOH"]) assert.ok(h.includes(x), x);
-  const it = col("In transit"), oo = col("On order"), tt = col("Total");
+  for (const x of ["SIT + SOA", "On order", "Total", "% of SOH"]) assert.ok(h.includes(x), x);
+  const it = col("SIT + SOA"), oo = col("On order"), tt = col("Total");
   const ibn = v => +String(v).replace(/[,\s]/g, "") || 0;
-  assert.ok(body.every(r => ibn(r[tt]) === ibn(r[it]) + ibn(r[oo])), "total = in transit + on order");
+  assert.ok(body.every(r => ibn(r[tt]) === ibn(r[it]) + ibn(r[oo])), "total = SIT + SOA + on order");
   assert.ok(body.some(r => ibn(r[tt]) > 0), "some inbound");
   assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
   // HTD: no online units in the style extract, so the online columns go blank
@@ -1855,7 +1855,7 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   const heads = await page.$$eval("table.asri thead tr.c th", t => t.map(x => x.textContent.replace(" ($000)", "")));
   assert.deepEqual(heads.slice(1, 6), ["Description", "Brand", "Product type", "Supplier", "Quintile"]);
   assert.deepEqual(heads.slice(6), ["Sales $", "Sales units", "Online sales $", "Sales $ vs LY %", "Units", "Units LY", "Units var %", "Sales $", "Sales $ LY", "Sales $ var %",
-    "SOH units", "SOH cost", "SIT + SOA units", "SOO units", "Avg / wk, last 13 wks", "Fcst / wk, next 13 wks", "Weeks cover (fcst)", "Fwd cover incl SIT + SOA", "OOS %"]);
+    "SOH units", "SOH cost", "Inbound units", "Avg / wk, last 13 wks", "Fcst / wk, next 13 wks", "Weeks cover (fcst)", "Fwd cover incl inbound", "OOS %"]);
   const n = await page.$eval("#main", m => +m.innerText.match(/([\d,]+) styles/)[1].replace(/,/g, ""));
   assert.ok(n > 5 && n < 150, "only forecast, No NCV styles: " + n);
   // every listed style is No NCV only (fixture: clearance cycle colours are Orange / Red)

@@ -195,6 +195,20 @@ class SkuJoinsStyleColourTest(unittest.TestCase):
         red = list(map(str, asr["styles"]["code"])).index("100 Red")
         self.assertEqual(sum(v for s, v in zip(asr["sq"]["s"], asr["sq"]["skuloc"]) if s == red), 2)
 
+    def test_asr_cosmetics_homewares_entertainment_by_sku(self):
+        """Cosmetics, Homewares and Entertainment always key on the SKU, even with a Style Colour filled in; apparel keeps
+        its Style Colour."""
+        from mfp import read_asr, ASR_COLS
+        heads = ["Style Colour", "Sku", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]
+        rows = [["100 Red", 5501, "A", 1000], ["200 Pink", 4400123, "A", 1500], ["200 Pink", 4400124, "A", 1500],
+                ["300 Grey", 7700001, "B", 1600], ["400 Blue", 8800001, "B", 1700], ["500 Gold", None, "C", 1500]]
+        rows = [r + [1] * len(ASR_COLS) for r in rows]
+        wb = io.BytesIO(); pd.DataFrame(rows, columns=heads).to_excel(wb, engine="openpyxl", index=False); wb.seek(0)
+        cgs = [{"id": 1000, "desc": "Dresses", "tpc": "B20 Apparel"}, {"id": 1500, "desc": "Lips", "tpc": "B15 Cosmetics"},
+               {"id": 1600, "desc": "Bedding", "tpc": "B50 Homewares"}, {"id": 1700, "desc": "Games", "tpc": "Entertainment"}]
+        _, asr, _ = read_asr(wb, cgs)
+        self.assertEqual(sorted(map(str, asr["styles"]["code"])), ["100 Red", "4400123", "4400124", "500 Gold", "7700001", "8800001"])
+
     def test_weeks_ranged_is_checked_after_replenishment_ind(self):
         from dashboard.build_dashboard import upload_rules
         for alt in upload_rules()["style"]["alt"]:

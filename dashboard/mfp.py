@@ -231,6 +231,16 @@ ASR_COLS = [("sohr", "SOH $"), ("sohu", "SOH Un"), ("sit", "SIT Un"), ("soa", "S
             ("s13", "Sales Gross Un Last 13 Wks"), ("f13", "Repl Fcst Un (Next 13 Wk)"), ("skuloc", "Sku/Loc Count"), ("oos", "OOS Count")]
 
 
+SKU_TPCS = {"B15", "B50", "B55"}  # Cosmetics, Homewares, Entertainment
+
+
+def sku_level(tpc):
+    """True for a TPC read at SKU level on the ASR tab: Cosmetics, Homewares and Entertainment (by code or name)."""
+    t = str(tpc or "")
+    m = re.match(r"\s*([A-Z]\d{2})", t)
+    return bool(m and m.group(1) in SKU_TPCS) or bool(re.search(r"(?i)cosmetic|homeware|entertain", t))
+
+
 def read_asr(path, cgs):
     """ASR / OOS extract (style x location x quintile). Aggregated to style x quintile and
     location x class group x quintile so the page stays small."""
@@ -253,7 +263,7 @@ def read_asr(path, cgs):
             return i
         raise KeyError(name)
     # Style, or Style Colour / SKU once the export is at style colour level (that heading wins when both are there)
-    # with both, Style Colour is the key and SKU fills the rows it leaves blank (Cosmetics, Hardgoods), whichever comes first
+    # with both, Style Colour is the key and SKU fills the rows it leaves blank, whichever comes first (but see SKU_TPCS)
     i_style = next((i for h, i in pos.items() if h.startswith(("stylecolour", "stylecolor"))), None)
     if i_style is None:
         i_style = next((i for h, i in pos.items() if h in ("sku", "skuid", "skucode")), None)
@@ -284,6 +294,16 @@ def read_asr(path, cgs):
             style = style.where(~gap, other)
             if isinstance(desc, pd.Series) and isinstance(beside(i), pd.Series):
                 desc = desc.where(~gap, beside(i))
+    # Cosmetics, Homewares and Entertainment are always by SKU: their rows key on the SKU wherever it is filled,
+    # even with a Style Colour beside it (the style data has them by SKU too)
+    i_sku = next((i for h, i in pos.items() if h in ("sku", "skuid", "skucode")), None)
+    if i_sku is not None and i_sku != i_style:
+        sku_tpc = {c["id"] for c in cgs if sku_level(c.get("tpc"))}
+        sku = df[i_sku].map(code)
+        use = pd.to_numeric(df[i_cg], errors="coerce").isin(sku_tpc) & sku.notna()
+        style = style.where(~use, sku)
+        if isinstance(beside(i_sku), pd.Series):
+            desc = (desc if isinstance(desc, pd.Series) else pd.Series(desc, index=df.index)).where(~use, beside(i_sku))
     out = pd.DataFrame({"style": style, "desc": desc,
                         "loc": pd.to_numeric(df[i_loc], errors="coerce") if i_loc is not None else 0,
                         "locname": beside(i_loc) if i_loc is not None else "National",

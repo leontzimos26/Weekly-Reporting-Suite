@@ -52,7 +52,7 @@ def run_build(args):
 def joined_tables(cfg, parts):
     """Each weekly report uploaded in several files, joined into the one table the dashboard is built from, for the Data
     refresh page to download: blobs tbl_<file id>_<part>. Returns file id -> {v, parts, size, rows, sheets}, v being the
-    uploads it was made from, so the page only offers a table made from the latest ones. (A report uploaded as one file
+    uploads it was made from, so the page only offers a table made from the latest ones; {v, error} for one it couldn't make. (A report uploaded as one file
     is already that table; the page downloads the upload itself.) A table that can't be written never stops the build."""
     out = {}
     for fid, name in WEEKLY_FILES.items():
@@ -70,7 +70,9 @@ def joined_tables(cfg, parts):
                     n += 1
             out[fid] = {"v": v, "parts": n, "size": tmp.stat().st_size, **info}
         except (Exception, SystemExit) as e:
-            print(f"WARNING: {name}: couldn't write the joined table for download ({e})")
+            why = str(e) if isinstance(e, SystemExit) else f"{type(e).__name__}: {e}"
+            out[fid] = {"v": v, "error": why[:500]}
+            print(f"WARNING: {name}: couldn't write the joined table for download ({why})")
         finally:
             tmp.unlink(missing_ok=True)
     return out

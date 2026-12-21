@@ -58,7 +58,8 @@ class Joined(unittest.TestCase):
         cfg = {"uploads": {"promo": ["a-promo", "b-promo"], "aged": ["a-aged", "b-aged"], "mfp": ["a-mfp"]}}
         with mock.patch.multiple(nb, DATA=self.dir, OUT_BLOBS=blobs, PART=1000):
             t = nb.joined_tables(cfg, files.get)
-        self.assertEqual(list(t), ["promo"])  # one file needs no join; an unreadable one is only a warning
+        self.assertEqual(sorted(t), ["aged", "promo"])  # one file needs no join; an unreadable one only says why
+        self.assertIn("Cannot detect file format", t["aged"]["error"])
         self.assertEqual((t["promo"]["v"], t["promo"]["rows"]), (["a-promo", "b-promo"], 6))
         data = b"".join((blobs / f"tbl_promo_{i}").read_bytes() for i in range(t["promo"]["parts"]))
         self.assertEqual(len(data), t["promo"]["size"])

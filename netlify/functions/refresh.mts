@@ -99,21 +99,24 @@ async function manifest(): Promise<Manifest> {
 }
 // the index files the live build used (written by dashboard/netlify_build.py)
 // tables: the weekly reports it joined from several files (v = the uploads each was made from; blobs tbl_<id>_<part>)
-type Joined = { v: string[]; parts: number; size: number; rows: number; sheets: number };
+type Joined = { v: string[]; parts: number; size: number; rows: number; sheets: number; error?: string };
 type Live = { built: string; files: Record<string, number>; tables?: Record<string, Joined> };
 async function liveIndex(): Promise<Live | null> {
   try { return (await getDeployStore("refresh-out").get("idx_meta", { type: "json" })) as Live | null; } catch { return null; }
 }
-// a weekly report's latest data as one table: from = the number of files it was uploaded in; no parts yet when those
-// files haven't been joined by a build that went live. v names the exact data, so the parts of one download match
-type Table = { from: number; v?: string; parts?: number; size?: number; rows?: number; sheets?: number };
+// a weekly report's latest data as one table: from = the number of files it was uploaded in; when no live build has
+// joined those files there are no parts, but the files themselves (and error, why the build couldn't join them).
+// v names the exact data, so the parts of one download match
+type Table = { from: number; files?: Part[]; error?: string; v?: string; parts?: number; size?: number; rows?: number; sheets?: number };
 function tableOf(id: string, m: Manifest, live: Live | null): Table | null {
   const e = m.files[id];
   if (!e || !FILES[id]?.weekly) return null;
   const vs = versions({ [id]: e }), v = vs.join(".");
   if (vs.length === 1) return { from: 1, v, parts: e.parts, size: e.size };
   const t = live?.tables?.[id];
-  return t && t.v.join(".") === v ? { from: vs.length, v, parts: t.parts, size: t.size, rows: t.rows, sheets: t.sheets } : { from: vs.length };
+  if (t && t.parts && t.v.join(".") === v) return { from: vs.length, v, parts: t.parts, size: t.size, rows: t.rows, sheets: t.sheets };
+  const more = e.more || [], first = { v: e.v, parts: e.parts, name: e.name, size: e.size - more.reduce((a, x) => a + x.size, 0) };
+  return { from: vs.length, files: [first, ...more], ...(t && t.error && t.v.join(".") === v ? { error: t.error } : {}) };
 }
 const delPrefix = async (v: string) => { const { blobs } = await store().list({ prefix: `v/${v}/` }); for (const x of blobs) await store().delete(x.key); };
 // chunk folders (v/<key>/) no manifest entry points at: uploads that stopped part-way or were never committed
@@ -271,10 +274,12 @@ export default async (req: Request, context: Context) => {
       // one part (0-based) of the table that status described: v says which data the page is downloading
       const t = tableOf(id, m, await liveIndex()), part = Number(url.searchParams.get("part") ?? NaN);
       if (!t) return json({ error: "Not uploaded yet" }, 404);
-      if (!t.parts) return json({ error: "These files are joined at the next rebuild; download the table after it" }, 409);
-      if (!Number.isInteger(part) || part < 0 || part >= t.parts) return json({ error: "Bad part" }, 400);
-      if (url.searchParams.get("v") !== t.v) return json({ error: "The data changed since this page was opened. Reload and download again" }, 409);
-      const b = t.from === 1 ? await store().get(`v/${t.v}/${part}`, { type: "arrayBuffer" })
+      if (!Number.isInteger(part) || part < 0) return json({ error: "Bad part" }, 400);
+      // the one table, or one of the uploaded files when they haven't been joined
+      const v = url.searchParams.get("v"), src = [t, ...(t.files || [])].find(x => x.parts && x.v === v);
+      if (!src) return json({ error: "The data changed since this page was opened. Reload and download again" }, 409);
+      if (part >= src.parts!) return json({ error: "Bad part" }, 400);
+      const b = t.from === 1 || src !== t ? await store().get(`v/${v}/${part}`, { type: "arrayBuffer" })
         : await getDeployStore("refresh-out").get(`tbl_${id}_${part}`, { type: "arrayBuffer" });
       return b ? download(b, FILES[id].name) : json({ error: `Part ${part + 1} is missing from storage` }, 404);
     }

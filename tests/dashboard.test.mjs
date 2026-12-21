@@ -1529,8 +1529,8 @@ test("Data refresh downloads each weekly file's latest data as one table", async
     if (u.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });
     if (u.pathname === "/api/refresh/status") return r.fulfill({ json: { files: F, outputs: {}, season: "Summer", week: "Week 18", live: { built: up, files: {} },
       current: { location: two("LOCATION INFO"), style: two("STYLE INFO"), promo: { v: "c", name: "Promo.xlsx", size: 5, uploaded: up } },
-      tables: { location: { from: 2, v: "a.b", parts: 2, size: 12, rows: 444129, sheets: 1 }, style: { from: 2 }, promo: { from: 1, v: "c", parts: 1, size: 5 } } } });
-    if (u.pathname === "/api/refresh/download") { got.push(`${q("file")}:${q("part")}:${q("v")}`); return r.fulfill({ body: short ? "" : data[q("file")][+q("part")] }); }
+      tables: { location: { from: 2, v: "a.b", parts: 2, size: 12, rows: 444129, sheets: 1 }, style: { from: 2, error: "different <headings>", files: [{ v: "a", parts: 1, size: 5, name: "STYLE INFO (1).xlsx" }, { v: "b", parts: 1, size: 4, name: "STYLE INFO (2).xlsx" }] }, promo: { from: 1, v: "c", parts: 1, size: 5 } } } });
+    if (u.pathname === "/api/refresh/download") { got.push(`${q("file")}:${q("part")}:${q("v")}`); return r.fulfill({ body: short ? "" : q("file") === "style" ? { a: "first", b: "next" }[q("v")] : data[q("file")][+q("part")] }); }
     return r.fulfill({ status: 404, body: "" });
   });
   await p.goto("https://dash.test/");
@@ -1538,9 +1538,9 @@ test("Data refresh downloads each weekly file's latest data as one table", async
   await p.waitForSelector('#tabs a[href="#refresh"]', { timeout: 60000 });
   await tab(p, "refresh"); await p.waitForSelector("[data-rftbl]");
   const card = id => p.$eval(`[data-rfdrop="${id}"]`, d => d.closest(".rf-card").innerText);
-  assert.deepEqual(await p.$$eval("[data-rftbl]", b => b.map(x => x.dataset.rftbl)), ["location", "promo"]);
+  assert.deepEqual(await p.$$eval("[data-rftbl]", b => b.map(x => x.dataset.rftbl)), ["location", "style", "promo"]);
   assert.match(await card("location"), /Consolidated table: 2 files joined · 444,129 rows/);
-  assert.match(await card("style"), /ready to download once a rebuild has joined these 2 files/);
+  assert.match(await card("style"), /couldn't join these 2 files \(different <headings>\)[\s\S]*Download latest data \(2 files\)/);
   assert.doesNotMatch(await card("promo"), /Consolidated/);
   const [d] = await Promise.all([p.waitForEvent("download"), p.click('[data-rftbl="location"]')]);
   assert.equal(d.suggestedFilename(), "LOCATION INFO.xlsx");
@@ -1550,10 +1550,10 @@ test("Data refresh downloads each weekly file's latest data as one table", async
   // every table at once
   const dls = []; p.on("download", x => dls.push(x.suggestedFilename()));
   await p.click("#rfTblAll"); await p.waitForFunction(() => !document.querySelector("#rfTblAll").disabled);
-  assert.deepEqual(dls.sort(), ["LOCATION INFO.xlsx", "Promo.xlsx"]);
+  assert.deepEqual(dls.sort(), ["LOCATION INFO.xlsx", "Promo.xlsx", "STYLE INFO (1).xlsx", "STYLE INFO (2).xlsx"]);
   // a file that comes through short is reported, not saved
   short = true; await p.click('[data-rftbl="promo"]'); await p.waitForFunction(() => /incomplete/.test(document.querySelector('[data-rfmsg="promo"]').textContent));
-  assert.equal(dls.length, 2);
+  assert.equal(dls.length, 4);
   assert.deepEqual(errs, []);
   await p.close();
 });

@@ -2767,7 +2767,7 @@ const ASR_ICOLS = by => [
   { grp: "Season to date", label: "Units var %", f: r => varp(r.a.suh, r.a.suhly), t: "pct", v: 1 },
   { grp: "Season to date", label: "Sales $", f: r => r.a.sh, t: "$" }, { grp: "Season to date", label: "Sales $ LY", f: r => r.a.shly, t: "$" },
   { grp: "Season to date", label: "Sales $ var %", f: r => varp(r.a.sh, r.a.shly), t: "pct", v: 1 },
-  { grp: "Stock", label: "SOH units", f: r => r.a.sohu, t: "int" }, { grp: "Stock", label: "SOH units LY", f: r => r.a.sohu_ly, t: "int" },
+  { grp: "Stock", label: "SOH units", f: r => r.a.sohu, t: "int" }, { grp: "Stock", label: "SOH units LY", f: r => r.a.sohu_ly, t: "int" }, { grp: "Stock", label: "SOH units vs LY %", f: r => varp(r.a.sohu, r.a.sohu_ly), t: "pct", v: 1 },
   { grp: "Stock", label: "SOH cost", f: r => r.a.wac, t: "$" },
   { grp: "Stock", label: "Inbound units", f: r => r.a.inb, t: "int" },
   { grp: "Rate of sale", label: "Avg / wk, last 13 wks", f: r => r.a.s13 / 13, t: "dec" }, { grp: "Rate of sale", label: "Fcst / wk, next 13 wks", f: r => asrFw(r.a), t: "dec" },

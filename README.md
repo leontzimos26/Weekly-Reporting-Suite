@@ -180,7 +180,10 @@ measured against how far its peers normally spread, so the threshold moves with 
   the brands in their category. Topline is the current selection's total.
 - **Red:** a score of -2 or lower, or -1.5 or lower in 2 of the last 3 weeks. **Green** is the reverse. Both need a $ gap to
   topline (gap × LY sales) of $10,000 or more for the week; season to date uses $10,000 a week.
-- **Order:** largest $ gap first, top 10 of each on the page and all of them in the export.
+- **Shown on each alert:** sales vs forecast (CP, for categories and class groups in the MFP) and vs LY. Topline and the score only
+  choose and rank the alerts, so they are not shown. Each figure is green or red by its own result, so one alert can show both.
+  The red alerts are listed as "Trading behind" (behind forecast or LY) and the green as "Trading ahead" (ahead of one of them).
+- **Order:** largest $ gap to topline first, top 10 of each on the page and all of them in the export.
 - **Weekly history:** the 2 of 3 weeks check is for the week view, and uses the MFP's weeks, so it covers only the categories and class groups in the MFP.
   Brands, product types and stores use the -2 / +2 score alone.
 - **Few peers:** a group with under 8 peers (sales LY over the floor) uses the spread of its whole level, then of the whole business.

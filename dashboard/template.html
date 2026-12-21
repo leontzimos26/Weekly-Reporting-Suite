@@ -356,7 +356,7 @@ details.defs ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; 
 .sumgrid ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.45 }
 .alerts ul { list-style: none; padding: 0 }
 .alerts li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline }
-.alerts .tal li { display: block } .tal .chip { margin-right: 4px }
+.alerts .tal li { display: block } .tah { margin: 10px 0 6px; font-size: 13px } .tah .chip { background: var(--surface-2); color: var(--muted) }
 .rf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 0 12px 12px }
 .rf-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; background: var(--surface); min-width: 0 }
 .rf-card h4 { margin: 0; font-size: 13.5px; display: flex; gap: 6px; align-items: center; justify-content: space-between }
@@ -4372,6 +4372,13 @@ function taFlag(x, run, floor, T) {
   const sg = x.d < 0 ? -1 : 1, hits = run.filter(z => z !== null && z * sg >= T.zRun).length;
   return x.z * sg >= T.z || hits >= T.runN ? (sg < 0 ? "high" : "good") : null;
 }
+// the item's forecast (CP) from its MFP values, only where the MFP's sales agree with the sales data (within 5%)
+function taForecast(r, v) { return v.s_cp > 0 && Math.abs(v.s_ty - r.ty) <= 0.05 * Math.abs(r.ty) ? { ty: v.s_ty, cp: v.s_cp } : null; }
+// an alert has to be true of the figures it shows: red is behind forecast or LY, green is ahead of one of them
+function taAgrees(sev, r, fc) {
+  const vars = [r.ty - r.ly, ...(fc ? [fc.ty - fc.cp] : [])];
+  return vars.some(v => sev === "high" ? v < 0 : v > 0);
+}
 // trade-score:end
 // Every merchandise, brand and store value let through: a small selection borrows its spread from the whole business
 let taAll = null;
@@ -4410,38 +4417,45 @@ function tradeAlerts() {
     }
     return i => H.map(h => h[i] ? h[i].z : null);
   };
+  const forecast = l => {
+    if (!l.groupOf || !MF || !MFD || MF_A === null) return () => null;
+    const cube = mfCube(l.groupOf, l.n, "all"), ws = mfWeeks(per === "wk" ? "wk" : "std");
+    return r => taForecast(r, mfVal(cube, r.g, ws));
+  };
   for (const l of L) {
     const rows = l.rows(), pool = taSpread(rows, floor, TA) ?? taSpread(taWhole(l.rows), floor, TA);
     if (!pool) { unscored.push(l.dim); continue; }
     // brands are scored against the other brands in their category, or against all brands where it has too few
     const own = new Map();
     if (l.byCat) for (const c of new Set(rows.map(r => r.cat))) own.set(c, taSpread(rows.filter(r => r.cat === c), floor, TA));
-    const past = history(l);
+    const past = history(l), fcOf = forecast(l);
     for (const r of rows) {
       const x = taScore(r, top, own.get(r.cat) ?? pool, TA); if (!x) continue;
       const run = past(r.g), sev = taFlag(x, run, floor, TA); if (!sev) continue;
+      const fc = fcOf(r); if (!taAgrees(sev, r, fc)) continue;
       // a category, class group and brand that are (within 10%) the same sales are one alert, at the first of those levels
       const near = (a, b) => Math.abs(a - b) <= 0.1 * Math.max(Math.abs(a), Math.abs(b));
       const same = r.cat === null ? null : found.find(f => f.cat === r.cat && f.dim !== l.dim && near(f.ty, r.ty) && near(f.ly, r.ly));
       if (same) { same.also.push(`${l.dim.toLowerCase()} ${l.byCat ? BRANDS[r.g % nB] : r.label}`); continue; }
-      const sg = x.d < 0 ? -1 : 1, scored = run.filter(z => z !== null);
-      found.push({ ...r, ...x, sev, dim: l.dim, vp: r.ty / r.ly - 1, hits: scored.filter(z => z * sg >= TA.zRun).length, weeks: scored.length, also: [] });
+      found.push({ ...r, ...x, sev, dim: l.dim, fc, also: [] });
     }
   }
   const list = sev => found.filter(f => f.sev === sev).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
   return { red: list("high"), green: list("good"), top, floor, unscored };
 }
-function taMsg(a) {
-  return `${money(a.d)} vs topline's trend. Sales ${fmtBig(a.ty, "$")}, ${pctTxt(a.vp)} vs LY, score ${a.z > 0 ? "+" : ""}${nf1.format(a.z)}`
-    + (a.hits >= TA.runN ? `, ${a.d < 0 ? "below" : "above"} in ${a.hits} of the last ${a.weeks} weeks` : "") + "."
-    + (a.also.length ? ` Largely the same sales as ${a.also.join(" and ")}.` : "");
+// what an alert says: performance to forecast (CP, where the MFP holds the item) and to LY, each figure coloured by its
+// own result. The score and topline only choose and rank the alerts, so they aren't shown
+function taHtml(a) {
+  const v = (x, base, name) => `<span class="${cls(varp(x, base))}">${pctTxt(varp(x, base))} vs ${name} (${money(x - base)})</span>`;
+  return `Sales ${fmtBig(a.ty, "$")}, ${a.fc ? v(a.fc.ty, a.fc.cp, "forecast") + ", " : ""}${v(a.ty, a.ly, "LY")}.`
+    + (a.also.length ? ` Largely the same sales as ${esc(a.also.join(" and "))}.` : "");
 }
 function tradeAlertsHtml(TR) {
-  const list = (rows, chip, name) => rows.length ? `<ul class="tal">${rows.slice(0, TA.show).map(a => `<li><span class="chip ${chip}">${name}</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(taMsg(a))}</li>`).join("")}</ul>${rows.length > TA.show ? `<p class="note">${rows.length - TA.show} more ${name.toLowerCase()} alerts. Export to see all of them.</p>` : ""}` : "";
-  const body = list(TR.red, "high", "Red") + list(TR.green, "good", "Green");
-  return `<h3 id="taHead">Trade alerts <span class="chip high">${TR.red.length} red</span> <span class="chip good">${TR.green.length} green</span></h3>
+  const list = (rows, side, name) => rows.length ? `<h4 class="tah">${name} <span class="chip">${rows.length}</span></h4><ul class="tal" data-side="${side}">${rows.slice(0, TA.show).map(a => `<li><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${taHtml(a)}</li>`).join("")}</ul>${rows.length > TA.show ? `<p class="note">${rows.length - TA.show} more ${name.toLowerCase()}. Export to see all of them.</p>` : ""}` : "";
+  const body = list(TR.red, "behind", "Trading behind") + list(TR.green, "ahead", "Trading ahead");
+  return `<h3 id="taHead">Trade alerts</h3>
     ${body || `<p class="note">No trade alerts for this selection.</p>`}
-    <p class="note">Sales vs LY compared with topline${TR.top === null ? "" : ` (${pctTxt(TR.top)})`}, largest $ gap first. The score is the gap to topline divided by the normal spread of growth among its peers (median absolute deviation): class groups against class groups, brands against brands in their category. Red is a score of -${TA.z} or lower${per === "wk" ? `, or -${nf1.format(TA.zRun)} or lower in ${TA.runN} of the last ${TA.runOf} weeks` : ""}; green is the reverse. The $ gap must be ${fmtBig(TR.floor, "$")}+${per === "wk" ? "" : ` (${fmtBig(TA.floor, "$")} a week)`}. ${per === "wk" ? "The weekly check covers categories and class groups in the MFP only. " : ""}Groups with under ${TA.minPeers} peers use the spread of the whole level. New ranges and exits (sales in one year 5% or less of the other) are left out.${TR.unscored.length ? ` Too few items to score: ${TR.unscored.join(", ").toLowerCase()}.` : ""}</p>`;
+    <p class="note">Sales ${per === "wk" ? "for the week" : "season to date"} against forecast (CP, for categories and class groups in the MFP) and LY. Each figure is green when ahead and red when behind. Alerts are the items moving most unusually for their level, ranked by how much they matter to total sales, so the order isn't by the figures shown. New ranges and exits are left out.${TR.unscored.length ? ` Too few items to compare: ${TR.unscored.join(", ").toLowerCase()}.` : ""}</p>`;
 }
 
 function buildSummary() {
@@ -4913,7 +4927,7 @@ const XROLE = { // font bold/size/colour, fill, border
   "": {}, title: { b: 1, sz: 14 }, note: { col: "FF5A6975" }, sec: { b: 1, sz: 11, fill: "FFDCEFED" },
   h: { b: 1, col: "FFFFFFFF", fill: "FF0B6E69", bd: 1, wrap: 1 }, hg: { b: 1, col: "FFFFFFFF", fill: "FF0B6E69", bd: 1, center: 1 },
   tot: { b: 1, fill: "FFE7F0EF", bd: 1 }, sub0: { b: 1, fill: "FFE3EEEC", bd: 1 }, sub1: { b: 1, fill: "FFF0F5F4", bd: 1 }, sub2: { fill: "FFF7F9F9", bd: 1 },
-  body: { bd: 1 }, act: { col: "FF5A6975", fill: "FFF3F5F6", bd: 1 }, wsum: { b: 1, i: 1, fill: "FFE3EEEC", bd: 1 }, high: { b: 1, col: "FF8A1F17", fill: "FFF6D5D2", bd: 1 }, med: { b: 1, col: "FF7A5200", fill: "FFFBECCB", bd: 1 },
+  body: { bd: 1 }, up: { col: "FF1B7A3D", bd: 1 }, down: { col: "FFB4342B", bd: 1 }, act: { col: "FF5A6975", fill: "FFF3F5F6", bd: 1 }, wsum: { b: 1, i: 1, fill: "FFE3EEEC", bd: 1 }, high: { b: 1, col: "FF8A1F17", fill: "FFF6D5D2", bd: 1 }, med: { b: 1, col: "FF7A5200", fill: "FFFBECCB", bd: 1 },
 };
 const xesc = s => String(s).replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
 const xcol = i => { let s = ""; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; };
@@ -5056,8 +5070,10 @@ function summaryAreas() {
     return W;
   } });
   out.push({ name: "Trade alerts", sheet: (rows, C) => {
-    rows.push([C("Trade alerts: sales vs LY against topline", "txt", "sec")], ["Alert", "Area", "Name", "Sales $", "Sales $ LY", "Var %", "Topline var %", "$ gap to topline", "Score", "Weeks beyond 1.5 (of last 3)", "Largely the same sales as"].map(h => C(h, "txt", "h")));
-    for (const a of [...D.TR.red, ...D.TR.green]) rows.push([C(a.sev === "high" ? "Red" : "Green", "txt", a.sev === "high" ? "high" : "body"), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.ty, "$", "body"), C(a.ly, "$", "body"), C(a.vp, "pct", "body"), C(D.TR.top, "pct", "body"), C(a.d, "$", "body"), C(Math.round(a.z * 10) / 10, "dec", "body"), C(a.weeks ? a.hits : null, "int", "body"), C(a.also.join(", "))]);
+    rows.push([C("Trade alerts: sales vs forecast and LY", "txt", "sec")], ["Alert", "Area", "Name", "Sales $", "Forecast $", "Var $ vs forecast", "Var % vs forecast", "LY $", "Var $ vs LY", "Var % vs LY", "Largely the same sales as"].map(h => C(h, "txt", "h")));
+    const vs = (x, base) => { const r = { pos: "up", neg: "down" }[cls(varp(x, base))] || "body"; return [C(x - base, "$", r), C(varp(x, base), "pct", r)]; }; // coloured by its own result
+    for (const a of [...D.TR.red, ...D.TR.green]) rows.push([C(a.sev === "high" ? "Trading behind" : "Trading ahead", "txt", "body"), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.ty, "$", "body"),
+      C(a.fc ? a.fc.cp : null, "$", "body"), ...(a.fc ? vs(a.fc.ty, a.fc.cp) : [C(null, "$", "body"), C(null, "pct", "body")]), C(a.ly, "$", "body"), ...vs(a.ty, a.ly), C(a.also.join(", "))]);
     return W;
   } });
   if (D.K) out.push({ name: "Key overtrade", sheet: (rows, C) => {

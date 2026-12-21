@@ -253,7 +253,10 @@ def read_asr(path, cgs):
             return i
         raise KeyError(name)
     # Style, or Style Colour / SKU once the export is at style colour level (that heading wins when both are there)
-    i_style = next((i for h, i in pos.items() if h.startswith(("stylecolour", "stylecolor")) or h in ("sku", "skuid", "skucode")), None)
+    # with both, Style Colour is the key and SKU fills the rows it leaves blank (Cosmetics, Hardgoods), whichever comes first
+    i_style = next((i for h, i in pos.items() if h.startswith(("stylecolour", "stylecolor"))), None)
+    if i_style is None:
+        i_style = next((i for h, i in pos.items() if h in ("sku", "skuid", "skucode")), None)
     if i_style is None:
         i_style = col("Style")
     try:  # a style colour level export has no location: everything sits on one "National" row

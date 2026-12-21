@@ -181,6 +181,20 @@ class SkuJoinsStyleColourTest(unittest.TestCase):
         _, asr, _ = read_asr(wb, [{"id": 1000, "desc": "Dresses", "tpc": "B20 Apparel"}, {"id": 1500, "desc": "Lips", "tpc": "B15 Cosmetics"}])
         self.assertEqual(sorted(map(str, asr["styles"]["code"])), ["100 Red", "4400123"])
 
+    def test_asr_style_colour_and_sku_no_location(self):
+        """The style OOS file with Location removed and Style Colour and Sku added (Sku first): rows key on Style Colour,
+        summed over their SKUs; a row with no Style Colour keys on its SKU; everything sits on one national row."""
+        from mfp import read_asr, ASR_COLS
+        heads = ["Sku", "Style Colour", "Quintile", "Class Group"] + [c for _, c in ASR_COLS]
+        rows = [[5501, "100 Red", "A", 1000] + [1] * len(ASR_COLS), [5502, "100 Red", "A", 1000] + [1] * len(ASR_COLS),
+                [4400123, None, "B", 1500] + [1] * len(ASR_COLS)]
+        wb = io.BytesIO(); pd.DataFrame(rows, columns=heads).to_excel(wb, engine="openpyxl", index=False); wb.seek(0)
+        _, asr, _ = read_asr(wb, [{"id": 1000, "desc": "Dresses", "tpc": "B20 Apparel"}, {"id": 1500, "desc": "Lips", "tpc": "B15 Cosmetics"}])
+        self.assertEqual(sorted(map(str, asr["styles"]["code"])), ["100 Red", "4400123"])
+        self.assertFalse(asr["hasLoc"])
+        red = list(map(str, asr["styles"]["code"])).index("100 Red")
+        self.assertEqual(sum(v for s, v in zip(asr["sq"]["s"], asr["sq"]["skuloc"]) if s == red), 2)
+
     def test_weeks_ranged_is_checked_after_replenishment_ind(self):
         from dashboard.build_dashboard import upload_rules
         for alt in upload_rules()["style"]["alt"]:

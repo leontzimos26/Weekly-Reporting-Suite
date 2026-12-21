@@ -45,7 +45,10 @@ def main(fx, out):
     sty = sty.rename(columns={"# of wks ranged": "# Weeks Ranged"})
     if "# Weeks Ranged" not in sty.columns:
         sty["# Weeks Ranged"] = None
-    extra = [x for x in ("SIT Un", "SOO Un") if x in sty.columns]  # optional columns the build reads
+    # optional columns the build reads; the plan view has in transit and allocated as one column
+    if "SIT Un" in sty.columns and "SOA Un" in sty.columns:
+        sty["SIT Un + SOA Un"] = sty["SIT Un"] + sty["SOA Un"]
+    extra = [x for x in ("SIT Un", "SIT Un + SOA Un", "SOO Un") if x in sty.columns]
     sty = sty[PLAN_STYLE + extra]
     # SKU joins to Style Colour: every third row is keyed on SKU instead (as Cosmetics and Hardgoods rows are)
     sku = sty.index % 3 == 2

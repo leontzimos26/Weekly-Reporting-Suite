@@ -344,7 +344,23 @@ def zigzag_planes(a):
     z = ((a << 1) ^ (a >> 31)).view("<u4")
     return z.view(np.uint8).reshape(-1, 4).T.copy()
 
-STYLE_INBOUND = [("sit", "SIT Un"), ("soo", "SOO Un")]  # optional columns of the style export
+STYLE_INBOUND = [("sit", "SIT Un"), ("soa", "SOA Un"), ("soo", "SOO Un")]  # optional columns of the style export
+
+
+def style_inbound(sty):
+    """Inbound units from the style export, each optional, headings matched on letters and digits only:
+    sit (SIT Un), soo (SOO Un), and sia, stock in transit plus allocated: a "SIT Un + SOA Un" column when the export
+    has one, else SIT Un + SOA Un added up from their own columns. {key: numbers}, only for what the export has."""
+    by = {letters(c): c for c in sty.columns}
+    col = lambda name: num(sty[by[letters(name)]]) if letters(name) in by else None
+    out = {k: v for k, v in ((k, col(c)) for k, c in STYLE_INBOUND) if v is not None}
+    both = next((c for h, c in by.items() if re.fullmatch(r"sit(un)?(and)?soa(un)?", h)), None)
+    if both is not None:
+        out["sia"] = num(sty[both])
+    elif "sit" in out or "soa" in out:
+        out["sia"] = out.get("sit", 0) + out.get("soa", 0)
+    out.pop("soa", None)
+    return out
 
 
 def pack_styles(styles):
@@ -623,9 +639,10 @@ def build(args):
     # styles that sold, or hold stock (Top 100 can rank by SOH units, SOH cost or aged stock cost)
     keep = sty[["Sales Un", "Sales $", "Sales $ HTD", "2nd GP $", "2nd GP $ HTD", "Sales Un HTD",
                 "SOH Un", "SOH WAC $", "Aged >6Mth SOH WAC $"]].abs().sum(axis=1) > 0
-    for _, c in STYLE_INBOUND:  # stock still to arrive keeps a style too
-        if c in sty.columns:
-            keep |= pd.to_numeric(sty[c], errors="coerce").fillna(0).abs() > 0
+    inbound = style_inbound(sty)
+    for k, v in inbound.items():  # stock still to arrive keeps a style too
+        keep |= v.abs() > 0
+        sty["_in_" + k] = v
     sty = sty[keep].reset_index(drop=True)
     sty["_code"] = style_codes(sty["Style"])
     sty = sty[sty["_code"] != ""].reset_index(drop=True)
@@ -655,10 +672,9 @@ def build(args):
     }
     for key, col, money in STYLE_METRICS:
         styles[key] = to_int32(sty[col], money).tolist()
-    # inbound units, when the export has them: stock in transit and stock on order
-    for key, col in STYLE_INBOUND:
-        if col in sty.columns:
-            styles[key] = to_int32(pd.to_numeric(sty[col], errors="coerce").fillna(0), False).tolist()
+    # inbound units, when the export has them: in transit (sit), in transit + allocated (sia), on order (soo)
+    for key in inbound:
+        styles[key] = to_int32(sty["_in_" + key], False).tolist()
     # weeks ranged (Newness tab): "# of wks ranged", matched loosely on its letters; -1 = blank
     wr_col = next((c for c in sty.columns if re.sub(r"[^a-z]", "", str(c).lower()).endswith(("wksranged", "weeksranged"))), None)
     if wr_col is not None:

@@ -356,7 +356,7 @@ details.defs ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; 
 .sumgrid ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.45 }
 .alerts ul { list-style: none; padding: 0 }
 .alerts li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline }
-.alerts .tal li { display: block } .tal .chip { margin-right: 4px }
+.alerts .tal li { display: block } .tah { margin: 10px 0 6px; font-size: 13px } .tah .chip { background: var(--surface-2); color: var(--muted) }
 .rf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 0 12px 12px }
 .rf-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; background: var(--surface); min-width: 0 }
 .rf-card h4 { margin: 0; font-size: 13.5px; display: flex; gap: 6px; align-items: center; justify-content: space-between }
@@ -4415,19 +4415,19 @@ function tradeAlerts() {
   const list = sev => found.filter(f => f.sev === sev).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
   return { red: list("high"), green: list("good"), top, floor, unscored };
 }
-// what an alert says: performance to forecast (CP, where the MFP holds the item) and to LY. The score and topline only
-// choose and rank the alerts, so they aren't shown
-function taMsg(a) {
-  const v = (x, base, name) => `${pctTxt(varp(x, base))} vs ${name} (${money(x - base)})`;
+// what an alert says: performance to forecast (CP, where the MFP holds the item) and to LY, each figure coloured by its
+// own result. The score and topline only choose and rank the alerts, so they aren't shown
+function taHtml(a) {
+  const v = (x, base, name) => `<span class="${cls(varp(x, base))}">${pctTxt(varp(x, base))} vs ${name} (${money(x - base)})</span>`;
   return `Sales ${fmtBig(a.ty, "$")}, ${a.fc ? v(a.fc.ty, a.fc.cp, "forecast") + ", " : ""}${v(a.ty, a.ly, "LY")}.`
-    + (a.also.length ? ` Largely the same sales as ${a.also.join(" and ")}.` : "");
+    + (a.also.length ? ` Largely the same sales as ${esc(a.also.join(" and "))}.` : "");
 }
 function tradeAlertsHtml(TR) {
-  const list = (rows, chip, name) => rows.length ? `<ul class="tal">${rows.slice(0, TA.show).map(a => `<li><span class="chip ${chip}">${name}</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(taMsg(a))}</li>`).join("")}</ul>${rows.length > TA.show ? `<p class="note">${rows.length - TA.show} more ${name.toLowerCase()} alerts. Export to see all of them.</p>` : ""}` : "";
-  const body = list(TR.red, "high", "Red") + list(TR.green, "good", "Green");
-  return `<h3 id="taHead">Trade alerts <span class="chip high">${TR.red.length} red</span> <span class="chip good">${TR.green.length} green</span></h3>
+  const list = (rows, side, name) => rows.length ? `<h4 class="tah">${name} <span class="chip">${rows.length}</span></h4><ul class="tal" data-side="${side}">${rows.slice(0, TA.show).map(a => `<li><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${taHtml(a)}</li>`).join("")}</ul>${rows.length > TA.show ? `<p class="note">${rows.length - TA.show} more ${name.toLowerCase()}. Export to see all of them.</p>` : ""}` : "";
+  const body = list(TR.red, "behind", "Trading behind") + list(TR.green, "ahead", "Trading ahead");
+  return `<h3 id="taHead">Trade alerts</h3>
     ${body || `<p class="note">No trade alerts for this selection.</p>`}
-    <p class="note">Sales ${per === "wk" ? "for the week" : "season to date"} against forecast (CP, for categories and class groups in the MFP) and LY. Red is behind forecast or LY, green is ahead. Alerts are the items moving most unusually for their level, ranked by how much they matter to total sales, so the order isn't by the figures shown. New ranges and exits are left out.${TR.unscored.length ? ` Too few items to compare: ${TR.unscored.join(", ").toLowerCase()}.` : ""}</p>`;
+    <p class="note">Sales ${per === "wk" ? "for the week" : "season to date"} against forecast (CP, for categories and class groups in the MFP) and LY. Each figure is green when ahead and red when behind. Alerts are the items moving most unusually for their level, ranked by how much they matter to total sales, so the order isn't by the figures shown. New ranges and exits are left out.${TR.unscored.length ? ` Too few items to compare: ${TR.unscored.join(", ").toLowerCase()}.` : ""}</p>`;
 }
 
 function buildSummary() {
@@ -4899,7 +4899,7 @@ const XROLE = { // font bold/size/colour, fill, border
   "": {}, title: { b: 1, sz: 14 }, note: { col: "FF5A6975" }, sec: { b: 1, sz: 11, fill: "FFDCEFED" },
   h: { b: 1, col: "FFFFFFFF", fill: "FF0B6E69", bd: 1, wrap: 1 }, hg: { b: 1, col: "FFFFFFFF", fill: "FF0B6E69", bd: 1, center: 1 },
   tot: { b: 1, fill: "FFE7F0EF", bd: 1 }, sub0: { b: 1, fill: "FFE3EEEC", bd: 1 }, sub1: { b: 1, fill: "FFF0F5F4", bd: 1 }, sub2: { fill: "FFF7F9F9", bd: 1 },
-  body: { bd: 1 }, act: { col: "FF5A6975", fill: "FFF3F5F6", bd: 1 }, wsum: { b: 1, i: 1, fill: "FFE3EEEC", bd: 1 }, high: { b: 1, col: "FF8A1F17", fill: "FFF6D5D2", bd: 1 }, med: { b: 1, col: "FF7A5200", fill: "FFFBECCB", bd: 1 },
+  body: { bd: 1 }, up: { col: "FF1B7A3D", bd: 1 }, down: { col: "FFB4342B", bd: 1 }, act: { col: "FF5A6975", fill: "FFF3F5F6", bd: 1 }, wsum: { b: 1, i: 1, fill: "FFE3EEEC", bd: 1 }, high: { b: 1, col: "FF8A1F17", fill: "FFF6D5D2", bd: 1 }, med: { b: 1, col: "FF7A5200", fill: "FFFBECCB", bd: 1 },
 };
 const xesc = s => String(s).replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
 const xcol = i => { let s = ""; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; };
@@ -5043,8 +5043,9 @@ function summaryAreas() {
   } });
   out.push({ name: "Trade alerts", sheet: (rows, C) => {
     rows.push([C("Trade alerts: sales vs forecast and LY", "txt", "sec")], ["Alert", "Area", "Name", "Sales $", "Forecast $", "Var $ vs forecast", "Var % vs forecast", "LY $", "Var $ vs LY", "Var % vs LY", "Largely the same sales as"].map(h => C(h, "txt", "h")));
-    for (const a of [...D.TR.red, ...D.TR.green]) rows.push([C(a.sev === "high" ? "Red" : "Green", "txt", a.sev === "high" ? "high" : "body"), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.ty, "$", "body"),
-      C(a.fc ? a.fc.cp : null, "$", "body"), C(a.fc ? a.fc.ty - a.fc.cp : null, "$", "body"), C(a.fc ? varp(a.fc.ty, a.fc.cp) : null, "pct", "body"), C(a.ly, "$", "body"), C(a.ty - a.ly, "$", "body"), C(varp(a.ty, a.ly), "pct", "body"), C(a.also.join(", "))]);
+    const vs = (x, base) => { const r = { pos: "up", neg: "down" }[cls(varp(x, base))] || "body"; return [C(x - base, "$", r), C(varp(x, base), "pct", r)]; }; // coloured by its own result
+    for (const a of [...D.TR.red, ...D.TR.green]) rows.push([C(a.sev === "high" ? "Trading behind" : "Trading ahead", "txt", "body"), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.ty, "$", "body"),
+      C(a.fc ? a.fc.cp : null, "$", "body"), ...(a.fc ? vs(a.fc.ty, a.fc.cp) : [C(null, "$", "body"), C(null, "pct", "body")]), C(a.ly, "$", "body"), ...vs(a.ty, a.ly), C(a.also.join(", "))]);
     return W;
   } });
   if (D.K) out.push({ name: "Key overtrade", sheet: (rows, C) => {

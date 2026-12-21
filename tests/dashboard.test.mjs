@@ -176,15 +176,18 @@ test("executive summary trade alerts: performance to forecast and LY only, with 
   let seen = 0;
   for (const per of ["wk", "htd"]) {
     await tap(page, `[data-per="${per}"]`); await page.waitForTimeout(400);
-    const L = await page.$$eval(".tal li", ls => ls.map(l => ({ sev: l.querySelector(".chip").textContent, dim: l.querySelector(".dim").textContent, txt: l.innerText.replace(/\s+/g, " ") })));
+    const L = await page.$$eval(".tal li", ls => ls.map(l => ({ side: l.parentElement.dataset.side, dim: l.querySelector(".dim").textContent, txt: l.innerText.replace(/\s+/g, " "), chip: !!l.querySelector(".chip"),
+      figs: [...l.querySelectorAll("span:not(.dim)")].map(x => [x.className, x.textContent]) })));
     for (const a of L) {
       seen++;
+      assert.ok(!a.chip && a.figs.length, "no overall colour on the alert");
+      for (const [c, t] of a.figs) { const v = parseFloat(t.replace(/,/g, "")); assert.equal(c, v > 0 ? "pos" : v < 0 ? "neg" : c, `each figure by its own result: ${t}`); }
       assert.ok(["Category", "Class group", "Brand", "Product type", "Location"].includes(a.dim), a.dim);
       assert.doesNotMatch(a.txt, /topline|score|of the last/i);
       const vars = [...a.txt.matchAll(/([+-]?[\d.,]+)% vs (forecast|LY) \(/g)].map(m => [m[2], parseFloat(m[1].replace(/,/g, ""))]);
       assert.ok(vars.some(v => v[0] === "LY"), a.txt);
       if (vars.some(v => v[0] === "forecast")) assert.ok(["Category", "Class group"].includes(a.dim), a.txt);
-      assert.ok(vars.some(v => a.sev === "Red" ? v[1] <= 0 : v[1] >= 0), a.txt);
+      assert.ok(vars.some(v => a.side === "behind" ? v[1] <= 0 : v[1] >= 0), a.txt);
     }
   }
   assert.ok(seen > 0, "the fixtures give some trade alerts");

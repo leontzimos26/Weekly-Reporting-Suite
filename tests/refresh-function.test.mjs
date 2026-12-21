@@ -94,7 +94,7 @@ test("a commit with a missing chunk is refused", async () => {
   assert.equal(r.status, 409);
 });
 
-test("index files download intact; weekly files don't", async () => {
+test("index files download intact; weekly files need a part", async () => {
   const r = await call("download?file=class_index");
   assert.equal(r.status, 200);
   assert.equal(Buffer.from(await r.arrayBuffer()).toString(), "class_index-content-11");
@@ -188,6 +188,38 @@ test("delete: one file of a split report, a whole upload, and chunks of unfinish
   assert.ok(await blobsOf("hhhhhhhh2-location") > 0);
 });
 
+test("weekly tables download in parts: the upload itself, or the files the live build joined", async () => {
+  const out = getDeployStore("refresh-out"), text = async r => Buffer.from(await r.arrayBuffer()).toString();
+  const get = async (id, t) => { let s = ""; for (let i = 0; i < t.parts; i++) { const r = await call(`download?file=${id}&part=${i}&v=${encodeURIComponent(t.v)}`); assert.equal(r.status, 200); s += await text(r); } return s; };
+  const commit = files => call("commit", { method: "POST", json: { season: "Summer", week: "Week 22", files } });
+  const tables = async () => (await (await call("status")).json()).tables;
+  // one file: the upload, byte for byte
+  await commit({ location: await upload("location", Buffer.from("one-location-file"), "kkkkkkkk1") });
+  let t = (await tables()).location;
+  assert.deepEqual([t.from, t.parts, t.size], [1, 4, 17]);
+  assert.equal(await get("location", t), "one-location-file");
+  const old = t;
+  // several files: not offered until a build has joined them, nor from a build that joined other files
+  const a = await upload("location", Buffer.from("part-a"), "kkkkkkkk2"), b = await upload("location", Buffer.from("part-b"), "kkkkkkkk3");
+  await commit({ location: [a, b] });
+  assert.deepEqual((await tables()).location, { from: 2 });
+  assert.equal((await call(`download?file=location&part=0&v=${old.v}`)).status, 409);
+  const meta = v => out.setJSON("idx_meta", { built: "2000-01-01T00:00:00.000Z", files: {}, tables: { location: { v, parts: 2, size: 12, rows: 42, sheets: 1 } } });
+  await out.set("tbl_location_0", "joined"); await out.set("tbl_location_1", "-table");
+  await meta(["kkkkkkkk2-location", "zzzzzzzz1-location"]);
+  assert.deepEqual((await tables()).location, { from: 2 });
+  await meta(["kkkkkkkk2-location", "kkkkkkkk3-location"]);
+  t = (await tables()).location;
+  assert.deepEqual([t.from, t.parts, t.size, t.rows, t.sheets], [2, 2, 12, 42, 1]);
+  assert.equal(await get("location", t), "joined-table");
+  // bad asks: data that has since changed, a part out of range, no key
+  assert.equal((await call(`download?file=location&part=0&v=${old.v}`)).status, 409);
+  assert.equal((await call(`download?file=location&part=2&v=${t.v}`)).status, 400);
+  assert.equal((await call(`download?file=location&part=0&v=${t.v}`, { key: "0".repeat(64) })).status, 401);
+  assert.equal((await call("download?file=nope&part=0")).status, 400);
+  assert.equal((await tables()).class_index, undefined, "index files keep their own download");
+});
+
 // ---- rollback: last good data kept until a build succeeds; failed builds recorded and reported ----
 import { getStore } from "@netlify/blobs";
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
@@ -224,6 +256,7 @@ test("a commit keeps the files it replaces until a build with the new ones succe
   await inDir(async d => {
     await P.onPreBuild({ utils: { build: { failBuild: m => { throw new Error(m); } } }, constants: {} });
     assert.equal(readFileSync(join(d, ".refresh-data", "LOCATION INFO.xlsx"), "utf8"), "location-week-22");
+    assert.deepEqual(JSON.parse(readFileSync(join(d, ".refresh-data", "config.json"), "utf8")).uploads.location, [files.location.v + "-location"]);
     mkdirSync(join(d, "site")); writeFileSync(join(d, "site", "index.html"), 'const ENC = {"salt":1}'); writeFileSync(join(d, "site", "build.json"), "{}");
     await P.onSuccess({ constants: { PUBLISH_DIR: "site" } });
   });

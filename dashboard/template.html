@@ -3161,7 +3161,7 @@ function rfTemplate(id, name) {
   a.href = URL.createObjectURL(xlsxBlob(T.sheet, rows, { widths: T.head.map(h => Math.max(12, Math.min(34, h.length + 2))), freezeRow: rows.length }));
   a.download = name.replace(/\.xlsx$/i, "") + " - template.xlsx"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-const RF = { status: null, loading: false, err: "", picks: {}, prog: {}, msgs: {}, busy: false, phase: "", total: 0, note: "", season: null, week: null, checks: {}, sure: "" };
+const RF = { status: null, loading: false, err: "", picks: {}, prog: {}, msgs: {}, busy: false, phase: "", total: 0, note: "", season: null, week: null, checks: {}, sure: "", getting: {} };
 async function rfKey() {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("weekly-dashboard-refresh:" + (REFRESH_PW || "")));
   return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -3440,6 +3440,25 @@ function rfDelHtml(id, c) {
   return `<ul class="rf-parts">${[{ name: c.name, size: first }, ...more].map((x, i) => `<li><span>${i + 1}. ${esc(x.name)} · ${rfSize(x.size)}</span>${btn(id + ":" + i, x.name)}</li>`).join("")}
     <li><span>Whole report</span>${btn(id, "every file of this report")}</li></ul>`;
 }
+// a weekly report's latest data, as the one table the dashboard is built from (status.tables): fetched in parts
+async function rfTable(id, name, t) {
+  RF.getting[id] = true; const bufs = [];
+  $$(`[data-rftbl="${id}"]`).forEach(b => b.disabled = true);
+  try {
+    for (let i = 0; i < t.parts; i++) {
+      rfSetBar(id, i / t.parts, `Downloading ${rfSize(t.size)}: ${Math.round(i / t.parts * 100)}%`);
+      for (let tries = 0; ; tries++) {
+        try { bufs.push(await (await rfApi(`download?file=${id}&part=${i}&v=${encodeURIComponent(t.v)}`)).blob()); break; }
+        catch (e) { if (tries >= 2) throw e; await new Promise(r => setTimeout(r, 1000 * (tries + 1))); }
+      }
+    }
+    const bl = new Blob(bufs, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    if (bl.size !== t.size) throw new Error("the file came through incomplete");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(bl); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    rfSetBar(id, 0, `Downloaded ${name} (${rfSize(t.size)})`, "pos"); return true;
+  } catch (e) { rfSetBar(id, 0, "Download failed: " + e.message, "neg"); return false; }
+  finally { delete RF.getting[id]; $$(`[data-rftbl="${id}"]`).forEach(b => b.disabled = RF.busy); }
+}
 function renderRefresh(page, st, main) {
   $("#filters").innerHTML = "";
   if (!RF.status && !RF.loading && !RF.err) {
@@ -3456,16 +3475,19 @@ function renderRefresh(page, st, main) {
   const latest = id => { const c = cur[id], l = live.files[id];
     return l && !(c && c.uploaded > live.built) ? { name: files[id].name, size: l, when: live.built, live: true } : c ? { name: c.name, size: c.size, when: c.uploaded } : null; };
   const dlIds = Object.keys(files).filter(i => !files[i].weekly && latest(i));
+  const tables = RF.status.tables || {}, tblIds = Object.keys(files).filter(i => tables[i] && tables[i].parts);
   const cross = rfCross(), lv = id => RF.checks[id] && !RF.checks[id].pending ? rfLevel([...RF.checks[id].items, ...(cross[id] || [])]) : null;
-  const card = (id, f) => { const c = cur[id], p = RF.picks[id], m = RF.msgs[id], L = f.weekly ? null : latest(id);
+  const card = (id, f) => { const c = cur[id], p = RF.picks[id], m = RF.msgs[id], L = f.weekly ? null : latest(id), T = tables[id];
     return `<div class="rf-card"><h4><span>${esc(f.name)}</span>${f.weekly ? `<span class="chip med">Weekly</span>` : `<span class="chip">Index${f.optional ? ", optional" : ""}</span>`}</h4>
       <div class="rf-cur">${L ? `Current: ${esc(L.name)} · ${rfSize(L.size)} · ${L.live ? "used by the live build of" : "uploaded"} ${esc(rfWhen(L.when))}` : c ? `Current: ${esc(c.name)}${c.more && c.more.length ? ` + ${c.more.length} more file${c.more.length > 1 ? "s" : ""}` : ""} · ${rfSize(c.size)} · uploaded ${esc(rfWhen(c.uploaded))}` : `Not uploaded yet${f.optional ? " (optional)" : ""}`}</div>
       ${c ? rfDelHtml(id, c) : ""}
+      ${T && T.from > 1 ? `<div class="rf-cur">${T.parts ? `Consolidated table: ${T.from} files joined · ${nf0.format(T.rows)} rows · ${rfSize(T.size)}${T.sheets > 1 ? `. Too long for one Excel sheet, so it's on ${T.sheets}: don't upload it back as one file` : ""}` : `Consolidated table: ready to download once a rebuild has joined these ${T.from} files`}</div>` : ""}
       <label class="rf-drop${p ? " picked" : ""}" data-rfdrop="${id}"><input type="file" accept=".xlsx" data-rfin="${id}" ${f.weekly ? "multiple" : ""} ${RF.busy ? "disabled" : ""}>${p ? (p.length > 1 ? `${p.length} files · ${rfSize(rfTotal(p))}<br>${p.map(x => esc(x.name)).join("<br>")}` : `${esc(p[0].name)} · ${rfSize(p[0].size)}`) : f.weekly ? "Drop the file here or click to choose<br>(several files if the report is split)" : "Drop the file here or click to choose"}</label>
       <div class="rf-bar" data-rfbar="${id}"><i style="width:${Math.round((RF.prog[id] || 0) * 100)}%"></i></div>
       <div class="rf-st ${m ? m[1] : ""}" data-rfmsg="${id}">${m ? esc(m[0]) : ""}</div>${p ? rfChecksHtml(id, cross) : ""}
       ${p && !RF.busy ? `<button class="rf-x" data-rfclear="${id}" title="Take ${p.length > 1 ? "these files" : "this file"} off the upload">Remove ${p.length > 1 ? `these ${p.length} files` : "this file"}</button>` : ""}
       ${L ? `<button class="btn" data-rfdl="${id}" title="Download the latest version to edit and upload again">Download latest</button>` : ""}
+      ${T && T.parts ? `<button class="btn" data-rftbl="${id}" ${RF.busy || RF.getting[id] ? "disabled" : ""} title="${T.from > 1 ? `The latest upload's ${T.from} files as one table` : "The latest upload"}, as an Excel file">Download latest data</button>` : ""}
       ${f.weekly && RF_TEMPLATES[id] ? `<button class="btn" data-rftpl="${id}" title="The exact sheet name, rows and headings this file must have">Download template</button>` : ""}</div>`; };
   const ids = Object.keys(files), weekly = ids.filter(i => files[i].weekly), index = ids.filter(i => !files[i].weekly);
   const stale = weekly.filter(i => !RF.picks[i]).map(i => files[i].name);
@@ -3479,7 +3501,7 @@ function renderRefresh(page, st, main) {
     : `<div class="rf-st pos">✓ All ${n} file${n > 1 ? "s" : ""} passed the checks.</div>`;
   const outs = Object.entries(outputs).map(([id, nm]) => `<button class="btn" data-rfdl="${id}">${esc(nm)}</button>`).join(" ");
   main.innerHTML = head + `<section class="card">
-    <div class="toolbar"><h2>Weekly files</h2><span class="note">These change every week.</span></div><div class="rf-grid">${weekly.map(i => card(i, files[i])).join("")}</div>
+    <div class="toolbar"><h2>Weekly files</h2><span class="note">These change every week. Download latest data gives you the last upload as one table, with split files already joined.</span><span class="spacer"></span>${tblIds.length > 1 ? `<button class="btn" id="rfTblAll" ${RF.busy || Object.keys(RF.getting).length ? "disabled" : ""} title="Download the latest data of every weekly file, one Excel file each">Download all latest data</button>` : ""}</div><div class="rf-grid">${weekly.map(i => card(i, files[i])).join("")}</div>
     <div class="toolbar"><h2>Index files</h2><span class="note">Only upload these when the mapping changes. Download the latest file, edit it and drop it back in.</span><span class="spacer"></span>${dlIds.length ? `<button class="btn" id="rfDlAll" title="Download every index file the dashboard uses now">Download all index files</button>` : ""}</div><div class="rf-grid">${index.map(i => card(i, files[i])).join("")}</div>
     <div class="toolbar"><h2>Build outputs</h2><span class="note">Class group bridges from the live build, for checking the mapping.</span><span class="spacer"></span>${outs}</div>
     <div class="rf-foot">
@@ -3543,6 +3565,12 @@ function renderRefresh(page, st, main) {
     a.href = URL.createObjectURL(bl); a.download = nm ? nm[1] : id + ".xlsx"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
   $$("[data-rfdl]").forEach(b => b.onclick = () => rfDl(b.dataset.rfdl).catch(e => toast("Download failed: " + e.message)));
+  $$("[data-rftbl]").forEach(b => b.onclick = () => rfTable(b.dataset.rftbl, files[b.dataset.rftbl].name, tables[b.dataset.rftbl]));
+  if ($("#rfTblAll")) $("#rfTblAll").onclick = async e => {
+    const b = e.currentTarget; b.disabled = true; let n = 0;
+    for (const id of tblIds) if (!RF.getting[id] && await rfTable(id, files[id].name, tables[id])) { n++; await new Promise(r => setTimeout(r, 600)); }
+    b.disabled = false; toast(`Downloaded ${n} of ${tblIds.length} weekly files`);
+  };
   if ($("#rfDlAll")) $("#rfDlAll").onclick = async () => {
     // one at a time, a moment apart, so the browser doesn't drop any of the downloads
     try { for (const id of dlIds) { await rfDl(id); await new Promise(r => setTimeout(r, 600)); } toast(`Downloaded ${dlIds.length} index files`); }
@@ -3595,7 +3623,7 @@ async function rfRun() {
       if (el > 20 * 60 * 1000) throw new Error("The rebuild hasn't gone live after 20 minutes. It may have failed; check the Netlify deploy log or ask Claude.");
       rfSetBar("all", 0.5 + 0.45 * Math.min(1, el / EST), `Rebuilding… ${Math.floor(el / 60000)}m ${Math.floor(el / 1000) % 60}s`);
     }
-    RF.phase = "live"; RF.busy = false; RF.prog = { all: 1 };
+    RF.phase = "live"; RF.busy = false; RF.prog = { all: 1 }; RF.status = null; // read again: the new build's tables and outputs
     RF.msgs = { all: [`Live: ${RF.season} week ${RF.week}. Reload the dashboard to see the new data.`, "pos"] }; renderPage();
   } catch (e) {
     RF.busy = false; RF.phase = ""; rfSetBar("all", RF.prog.all || 0, e.message, "neg"); renderPage();

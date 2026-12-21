@@ -1890,7 +1890,7 @@ test("ASR: Overview (in stock vs LY, quintile chart with cover, region heatmap, 
   const heads = await page.$$eval("table.asri thead tr.c th", t => t.map(x => x.textContent.replace(" ($000)", "")));
   assert.deepEqual(heads.slice(1, 6), ["Description", "Brand", "Product type", "Supplier", "Quintile"]);
   assert.deepEqual(heads.slice(6), ["Sales $", "Sales units", "Online sales $", "Sales $ vs LY %", "Units", "Units LY", "Units var %", "Sales $", "Sales $ LY", "Sales $ var %",
-    "SOH units", "SOH cost", "Inbound units", "Avg / wk, last 13 wks", "Fcst / wk, next 13 wks", "Weeks cover (fcst)", "Fwd cover incl inbound", "OOS %"]);
+    "SOH units", "SOH units LY", "SOH cost", "Inbound units", "Avg / wk, last 13 wks", "Fcst / wk, next 13 wks", "Weeks cover (fcst)", "Fwd cover incl inbound", "OOS %"]);
   const n = await page.$eval("#main", m => +m.innerText.match(/([\d,]+) styles/)[1].replace(/,/g, ""));
   assert.ok(n > 5 && n < 150, "only forecast, No NCV styles: " + n);
   // every listed style is No NCV only (fixture: clearance cycle colours are Orange / Red)

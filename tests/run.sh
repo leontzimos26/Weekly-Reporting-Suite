@@ -60,4 +60,4 @@ cmp "$OUT/whole.html" "$OUT/split.html" || { echo "a report built from split fil
 mkdir -p "$OUT/split" "$OUT/split-locked"
 python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/split/index.html" --style-out "$OUT/split/styles.bin"
 DASHBOARD_PASSWORD=test-password python3 dashboard/build_dashboard.py "${ARGS[@]}" --out "$OUT/split-locked/index.html" --style-out "$OUT/split-locked/styles.bin"
-node --test --test-concurrency=1 tests/refresh-function.test.mjs tests/dashboard.test.mjs
+node --test --test-concurrency=1 tests/trade_alerts.test.mjs tests/refresh-function.test.mjs tests/dashboard.test.mjs

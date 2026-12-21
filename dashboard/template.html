@@ -356,6 +356,7 @@ details.defs ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 3px; 
 .sumgrid ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; line-height: 1.45 }
 .alerts ul { list-style: none; padding: 0 }
 .alerts li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline }
+.alerts .tal li { display: block } .tal .chip { margin-right: 4px }
 .rf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 0 12px 12px }
 .rf-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; background: var(--surface); min-width: 0 }
 .rf-card h4 { margin: 0; font-size: 13.5px; display: flex; gap: 6px; align-items: center; justify-content: space-between }
@@ -4315,6 +4316,106 @@ function djsPerf() {
   } finally { per = kp; }
   return out;
 }
+// ---------- Trade alerts: sales vs LY gap to topline, scored against how far the item's peers normally spread ----------
+// score = (item sales vs LY % - topline vs LY %) / spread, where spread is the median absolute deviation (x 1.4826, so
+// it reads as a standard deviation) of the peers' growth. Red: score <= -2, or <= -1.5 in 2 of the last 3 weeks, and
+// sales at least TA.floor a week under what topline's trend would have given. Green is the same in reverse.
+const TA = { z: 2, zRun: 1.5, runN: 2, runOf: 3, floor: 10000, minPeers: 8, exit: 0.05, show: 10 };
+// trade-score:start (pure functions, tested on their own in tests/trade_alerts.test.mjs)
+function taMedian(v) { const a = [...v].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; }
+// robust spread of the rows' growth on LY; rows under the LY floor, or as good as gone, are too erratic to count.
+// null when there are too few peers for a spread to mean anything
+function taSpread(rows, floor, T) {
+  const v = rows.filter(r => r.ly >= floor && r.ty > T.exit * r.ly).map(r => r.ty / r.ly - 1);
+  if (v.length < T.minPeers) return null;
+  const m = taMedian(v), sd = 1.4826 * taMedian(v.map(x => Math.abs(x - m)));
+  return sd > 0 ? sd : null;
+}
+// gap to topline (points of growth), the $ it is worth, and the score. null when the item had next to no sales in
+// either year (a new range or a range exit): its growth isn't a trading result and would swamp any score
+function taScore(r, top, sd, T) {
+  if (!(r.ly > 0) || r.ty <= T.exit * r.ly || r.ly <= T.exit * r.ty || !sd) return null;
+  const gap = r.ty / r.ly - 1 - top;
+  return { gap, d: gap * r.ly, z: gap / sd };
+}
+// run: the item's scores for the last few weeks (null for a week without one). "high" (red), "good" (green) or null
+function taFlag(x, run, floor, T) {
+  if (Math.abs(x.d) < floor) return null;
+  const sg = x.d < 0 ? -1 : 1, hits = run.filter(z => z !== null && z * sg >= T.zRun).length;
+  return x.z * sg >= T.z || hits >= T.runN ? (sg < 0 ? "high" : "good") : null;
+}
+// trade-score:end
+// Every merchandise, brand and store value let through: a small selection borrows its spread from the whole business
+let taAll = null;
+function taWhole(fn) {
+  if (!taAll) taAll = Object.fromEntries(Object.entries(masks).map(([k, m]) => [k, new Uint8Array(m.length).fill(1)]));
+  const keep = masks; masks = taAll; try { return fn(); } finally { masks = keep; }
+}
+let taBrandCat = null; // each location row's category x brand
+function tradeAlerts() {
+  const catNames = SUM_CAT.names(), catOf = SUM_CAT.lookup(), nB = BRANDS.length;
+  const cgG = mfGroups(MF_VIEWS.find(v => v.id === "cg")), cgLookup = memo("taCg", () => Int32Array.from(CGS, (_, i) => cgG.groupOf(i)));
+  if (!taBrandCat) { taBrandCat = new Int32Array(F.n); for (let i = 0; i < F.n; i++) taBrandCat[i] = catOf[F.cg[i]] * nB + F.brand[i]; }
+  const row = (label, r, cat = null) => ({ label, g: r.g, cat, ty: g(r.a, "s"), ly: g(r.a, "s_ly") });
+  const L = [
+    { dim: "Category", rows: () => aggregate({ dim: "cg" }, SUM_CAT).rows.map(r => row(r.label, r, r.g)), groupOf: c => catOf[c], n: catNames.length },
+    { dim: "Class group", rows: () => aggregateNow({ dim: "cg" }, { lookup: () => cgLookup, names: () => cgG.names }).rows.map(r => row(r.label, r, catOf[cgG.rep[r.g]])), groupOf: cgG.groupOf, n: cgG.names.length },
+    { dim: "Brand", byCat: true, rows: () => aggregateNow({ dimArr: taBrandCat }, { lookup: () => null, names: () => ({ length: catNames.length * nB }) }).rows
+        .filter(r => !HIDE_SUB_BRAND.test(BRANDS[r.g % nB])).map(r => { const c = Math.floor(r.g / nB); return row(`${BRANDS[r.g % nB]} (${catNames[c]})`, r, c); }) },
+    { dim: "Product type", rows: () => aggregate({ dim: "pt" }, SUM_PT).rows.filter(r => !HIDE_SUB_BRAND.test(r.label)).map(r => row(r.label, r)) },
+    { dim: "Location", rows: () => aggregate({ dim: "loc" }, SUM_LOC).rows.filter(r => ["BNM STORES", "ONLINE STORE"].includes(LOCS[r.g].type)).map(r => row(r.label, r)) },
+  ];
+  const wks = per === "wk" ? 1 : Math.max(1, MF && MF_A !== null ? mfWeeks("std").length : +((META.week || "").match(/\d+/) || [1])[0]);
+  const floor = TA.floor * wks, tot = aggregate({ dim: "cg" }, SUM_CAT).total, sly = g(tot, "s_ly");
+  if (!(sly > 0)) return { red: [], green: [], top: null, floor, unscored: L.map(l => l.dim) };
+  const top = g(tot, "s") / sly - 1, found = [], unscored = [];
+  // the last 3 weeks' scores from the MFP, for the levels and class groups it holds by week: group -> [score or null]
+  // (week view only: a season to date score already covers more than 3 weeks)
+  const history = l => {
+    if (per !== "wk" || !l.groupOf || !MF || !MFD || MF_A === null) return () => [];
+    const weekRows = w => { const cube = mfCube(l.groupOf, l.n, "all"), out = []; for (let i = 0; i < l.n; i++) { const v = mfVal(cube, i, [w]); out.push({ ty: v.s_ty, ly: v.s_ly }); } return out; };
+    const H = [];
+    for (let w = Math.max(0, MF_A - TA.runOf + 1); w <= MF_A; w++) {
+      const R = weekRows(w), ty = R.reduce((a, r) => a + r.ty, 0), ly = R.reduce((a, r) => a + r.ly, 0);
+      const sd = ly > 0 ? taSpread(R, TA.floor, TA) ?? taSpread(taWhole(() => weekRows(w)), TA.floor, TA) : null;
+      H.push(R.map(r => ly > 0 ? taScore(r, ty / ly - 1, sd, TA) : null));
+    }
+    return i => H.map(h => h[i] ? h[i].z : null);
+  };
+  for (const l of L) {
+    const rows = l.rows(), pool = taSpread(rows, floor, TA) ?? taSpread(taWhole(l.rows), floor, TA);
+    if (!pool) { unscored.push(l.dim); continue; }
+    // brands are scored against the other brands in their category, or against all brands where it has too few
+    const own = new Map();
+    if (l.byCat) for (const c of new Set(rows.map(r => r.cat))) own.set(c, taSpread(rows.filter(r => r.cat === c), floor, TA));
+    const past = history(l);
+    for (const r of rows) {
+      const x = taScore(r, top, own.get(r.cat) ?? pool, TA); if (!x) continue;
+      const run = past(r.g), sev = taFlag(x, run, floor, TA); if (!sev) continue;
+      // a category, class group and brand that are (within 10%) the same sales are one alert, at the first of those levels
+      const near = (a, b) => Math.abs(a - b) <= 0.1 * Math.max(Math.abs(a), Math.abs(b));
+      const same = r.cat === null ? null : found.find(f => f.cat === r.cat && f.dim !== l.dim && near(f.ty, r.ty) && near(f.ly, r.ly));
+      if (same) { same.also.push(`${l.dim.toLowerCase()} ${l.byCat ? BRANDS[r.g % nB] : r.label}`); continue; }
+      const sg = x.d < 0 ? -1 : 1, scored = run.filter(z => z !== null);
+      found.push({ ...r, ...x, sev, dim: l.dim, vp: r.ty / r.ly - 1, hits: scored.filter(z => z * sg >= TA.zRun).length, weeks: scored.length, also: [] });
+    }
+  }
+  const list = sev => found.filter(f => f.sev === sev).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+  return { red: list("high"), green: list("good"), top, floor, unscored };
+}
+function taMsg(a) {
+  return `${money(a.d)} vs topline's trend. Sales ${fmtBig(a.ty, "$")}, ${pctTxt(a.vp)} vs LY, score ${a.z > 0 ? "+" : ""}${nf1.format(a.z)}`
+    + (a.hits >= TA.runN ? `, ${a.d < 0 ? "below" : "above"} in ${a.hits} of the last ${a.weeks} weeks` : "") + "."
+    + (a.also.length ? ` Largely the same sales as ${a.also.join(" and ")}.` : "");
+}
+function tradeAlertsHtml(TR) {
+  const list = (rows, chip, name) => rows.length ? `<ul class="tal">${rows.slice(0, TA.show).map(a => `<li><span class="chip ${chip}">${name}</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(taMsg(a))}</li>`).join("")}</ul>${rows.length > TA.show ? `<p class="note">${rows.length - TA.show} more ${name.toLowerCase()} alerts. Export to see all of them.</p>` : ""}` : "";
+  const body = list(TR.red, "high", "Red") + list(TR.green, "good", "Green");
+  return `<h3 id="taHead">Trade alerts <span class="chip high">${TR.red.length} red</span> <span class="chip good">${TR.green.length} green</span></h3>
+    ${body || `<p class="note">No trade alerts for this selection.</p>`}
+    <p class="note">Sales vs LY compared with topline${TR.top === null ? "" : ` (${pctTxt(TR.top)})`}, largest $ gap first. The score is the gap to topline divided by the normal spread of growth among its peers (median absolute deviation): class groups against class groups, brands against brands in their category. Red is a score of -${TA.z} or lower${per === "wk" ? `, or -${nf1.format(TA.zRun)} or lower in ${TA.runN} of the last ${TA.runOf} weeks` : ""}; green is the reverse. The $ gap must be ${fmtBig(TR.floor, "$")}+${per === "wk" ? "" : ` (${fmtBig(TA.floor, "$")} a week)`}. ${per === "wk" ? "The weekly check covers categories and class groups in the MFP only. " : ""}Groups with under ${TA.minPeers} peers use the spread of the whole level. New ranges and exits (sales in one year 5% or less of the other) are left out.${TR.unscored.length ? ` Too few items to score: ${TR.unscored.join(", ").toLowerCase()}.` : ""}</p>`;
+}
+
 function buildSummary() {
   const Lr = aggregate({ dim: "loc" }, SUM_LOC), Pr = aggregate({ dim: "pt" }, SUM_PT), Br = aggregate({ dim: "brand" }, SUM_BR);
   const t = Lr.total, T = perf(t);
@@ -4360,7 +4461,6 @@ function buildSummary() {
   }
   for (const [dim, list] of alertDims) for (const r of list) {
     const p = r.p;
-    if (p.vp !== null && p.vp <= -0.15) A.push({ sev: p.vp <= -0.25 ? "high" : "med", dim, label: r.label, msg: `Sales ${pctTxt(p.vp)} vs LY (${money(p.v)})`, impact: Math.abs(p.v) });
     const gpp = div(p.gp, p.s), gply = div(p.gply, p.sly);
     if (gpp !== null && gply !== null && gpp - gply <= -0.03) A.push({ sev: gpp - gply <= -0.06 ? "high" : "med", dim, label: r.label, msg: `GP % ${fmt(gpp, "pct")}, ${pts(gpp - gply)} vs LY`, impact: Math.abs(p.s * (gpp - gply)) });
     if (p.md !== null && p.mdly !== null && p.md - p.mdly >= 0.05) A.push({ sev: "med", dim, label: r.label, msg: `Markdown ${fmt(p.md, "pct")}, ${pts(p.md - p.mdly)} vs LY`, impact: Math.abs(p.s * (p.md - p.mdly)) });
@@ -4371,7 +4471,7 @@ function buildSummary() {
   A.sort((a, b) => (a.sev === b.sev ? 0 : a.sev === "high" ? -1 : 1) || (b.asr || 0) - (a.asr || 0) || b.impact - a.impact);
   const O = oosAlerts();
   const K = keyOvertrade();
-  return { t, T, H, A, M, O, K, counts: { high: A.filter(a => a.sev === "high").length, med: A.filter(a => a.sev === "med").length } };
+  return { t, T, H, A, M, O, K, TR: tradeAlerts(), counts: { high: A.filter(a => a.sev === "high").length, med: A.filter(a => a.sev === "med").length } };
 }
 
 // Key overtrade as alerts under the Highlights: top 5 of each lens, ranked by extra $.
@@ -4397,9 +4497,9 @@ function renderSummary(page, st, main) {
     <div class="toolbar"><h2>Executive summary · ${perLabel}</h2><span class="note">Filter by GM Department, TPC, merchandise mix, category${REMIT_ON ? " and remit" : ""} above.</span><span class="spacer"></span><button class="btn pri" id="email" title="Build the weekly executive email with pictures and commentary">Generate executive email</button>${perSeg()}${unitSeg()}${exportBtns()}</div>
     <div class="sumgrid">
       <div class="hl"><h3>Highlights</h3><ul>${D.H.map(h => `<li>${hlHtml(h)}</li>`).join("")}</ul>${D.K ? otAlertsHtml(D.K) : ""}</div>
-      <div class="alerts"><h3>Alerts <span class="chip high">${D.counts.high} high</span> <span class="chip med">${D.counts.med} watch</span></h3>
-        ${D.A.length ? `<ul>${D.A.slice(0, 14).map(a => `<li><span class="chip ${a.sev}">${a.sev === "high" ? "High" : "Watch"}</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("")}</ul>${D.A.length > 14 ? `<p class="note">${D.A.length - 14} more alerts. Export to see all of them.</p>` : ""}` : `<p class="note">No alerts for this selection.</p>`}
-        <p class="note">Alerts flag sales down 15%+ (high at 25%), GP % down 3+ pts (high at 6), markdown % up 5+ pts, and stock at cost up 10%+ while sales fall, by category, store and product type. Categories and product types under 0.5% of sales are left out. Select one category to add brand and class group / brand alerts${oneCat() ? " (shown below for this category; brands under 0.3% of sales are left out)" : ""}.${ASR && MF && oneCat() ? ` Class group / brand alerts (listed first) use MFP sales for class groups in the ASR extract: under or over by 10%+ (high at 20%) on a weighted variance (70% CP, 30% LY: weighted $ variance over the weighted CP and LY sales), ${per === "wk" ? "for the week" : "season to date"}, for class groups at 0.5%+ of those sales. Where one brand is over 99% of a class group's sales, that brand is named.` : ""}</p>
+      <div class="alerts">${tradeAlertsHtml(D.TR)}<h3 style="margin-top:14px">Margin and stock alerts <span class="chip high">${D.counts.high} high</span> <span class="chip med">${D.counts.med} watch</span></h3>
+        ${D.A.length ? `<ul>${D.A.slice(0, 14).map(a => `<li><span class="chip ${a.sev}">${a.sev === "high" ? "High" : "Watch"}</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("")}</ul>${D.A.length > 14 ? `<p class="note">${D.A.length - 14} more alerts. Export to see all of them.</p>` : ""}` : `<p class="note">No margin or stock alerts for this selection.</p>`}
+        <p class="note">Margin and stock alerts flag GP % down 3+ pts (high at 6), markdown % up 5+ pts, and stock at cost up 10%+ while sales fall, by category, store and product type. Categories and product types under 0.5% of sales are left out. Select one category to add brand and class group / brand alerts${oneCat() ? " (shown below for this category; brands under 0.3% of sales are left out)" : ""}.${ASR && MF && oneCat() ? ` Class group / brand alerts (listed first) use MFP sales for class groups in the ASR extract: under or over by 10%+ (high at 20%) on a weighted variance (70% CP, 30% LY: weighted $ variance over the weighted CP and LY sales), ${per === "wk" ? "for the week" : "season to date"}, for class groups at 0.5%+ of those sales. Where one brand is over 99% of a class group's sales, that brand is named.` : ""}</p>
         ${ASR ? `<h3 style="margin-top:14px">ASR alerts <span class="chip med">${D.O.length} out of stock</span></h3>
         ${D.O.length ? `<ul>${["Quintile", "Product type", "Location"].map(dim => { const l = D.O.filter(a => a.dim === dim), n = dim === "Quintile" ? 6 : 5;
           return l.slice(0, n).map(a => `<li><span class="chip med">OOS</span><span class="dim">${esc(a.dim)}</span> <b>${esc(a.label)}</b>: ${esc(a.msg)}</li>`).join("") + (l.length > n ? `<li class="note">${l.length - n} more ${dim === "Location" ? "locations" : "product types"} over the limit. Export to see all of them.</li>` : ""); }).join("")}</ul>` : `<p class="note">No out of stock alerts for this selection.</p>`}
@@ -4923,8 +5023,13 @@ function summaryAreas() {
   const D = lastSummary; if (!D) return out;
   out.push({ name: "Highlights and alerts", sheet: (rows, C) => {
     rows.push([C("Highlights", "txt", "sec")]); D.H.forEach(h => rows.push([C(h)])); rows.push([]);
-    rows.push([C("Alerts", "txt", "sec")], ["Severity", "Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
+    rows.push([C("Margin and stock alerts", "txt", "sec")], ["Severity", "Area", "Name", "Alert"].map(h => C(h, "txt", "h")));
     D.A.forEach(a => rows.push([C(a.sev === "high" ? "High" : "Watch", "txt", a.sev), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.msg)]));
+    return W;
+  } });
+  out.push({ name: "Trade alerts", sheet: (rows, C) => {
+    rows.push([C("Trade alerts: sales vs LY against topline", "txt", "sec")], ["Alert", "Area", "Name", "Sales $", "Sales $ LY", "Var %", "Topline var %", "$ gap to topline", "Score", "Weeks beyond 1.5 (of last 3)", "Largely the same sales as"].map(h => C(h, "txt", "h")));
+    for (const a of [...D.TR.red, ...D.TR.green]) rows.push([C(a.sev === "high" ? "Red" : "Green", "txt", a.sev === "high" ? "high" : "body"), C(a.dim, "txt", "body"), C(a.label, "txt", "body"), C(a.ty, "$", "body"), C(a.ly, "$", "body"), C(a.vp, "pct", "body"), C(D.TR.top, "pct", "body"), C(a.d, "$", "body"), C(Math.round(a.z * 10) / 10, "dec", "body"), C(a.weeks ? a.hits : null, "int", "body"), C(a.also.join(", "))]);
     return W;
   } });
   if (D.K) out.push({ name: "Key overtrade", sheet: (rows, C) => {

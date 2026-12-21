@@ -89,7 +89,7 @@ work in the browser, not the download.
 
 | Page | Rows by |
 | --- | --- |
-| Executive summary | Highlights, alerts and top / bottom 5 locations, product types and brands. Filters: TPC, category, merchandise mix |
+| Executive summary | Highlights, trade alerts (see below), margin and stock alerts, and top / bottom 5 locations, product types and brands. Filters: TPC, category, merchandise mix |
 | Newness | The Brand report (this year only) for new styles: 4 Weeks New (ranged 1–4 weeks) or 8 Weeks New (1–8 weeks), from the `# of wks ranged` column of the style info export. Rows by brand, product type or class group; new styles, % of sales and % of SOH cost against every style in the row, ASP $ inc GST and online mix. "Show styles" lists each row's new styles underneath (their % of sales and % of SOH cost are against every style in that row). National (the style extract has no location). Shows a note until the export has the column |
 | Product type | Product type, with aged stock over 6 months at cost and its % of SOH cost |
 | Brand | Brand, with aged stock over 6 months at cost and its % of SOH cost |
@@ -172,6 +172,20 @@ and the WSSI shading move with each refresh. TY is the working plan (actuals to 
 BD is budget and CP is the current plan (latest forecast). Class groups missing from the Class Group Index get an
 inferred hierarchy (TPC from the nearest class group ID, merch mix from the name prefix); `--mfp-bridge-out` writes
 the bridge used (to map a class group, add it to the Class Group Index).
+
+**Trade alerts** (Executive summary). Each category, class group, brand, product type and store is compared with topline,
+measured against how far its peers normally spread, so the threshold moves with the week instead of a fixed %.
+- **Score:** (the item's sales vs LY % − topline's vs LY %) ÷ spread. The spread is the median absolute deviation × 1.4826
+  of its peers' growth, so one outlier can't inflate it. Class groups are scored against class groups, and brands against
+  the brands in their category. Topline is the current selection's total.
+- **Red:** a score of -2 or lower, or -1.5 or lower in 2 of the last 3 weeks. **Green** is the reverse. Both need a $ gap to
+  topline (gap × LY sales) of $10,000 or more for the week; season to date uses $10,000 a week.
+- **Order:** largest $ gap first, top 10 of each on the page and all of them in the export.
+- **Weekly history:** the 2 of 3 weeks check is for the week view, and uses the MFP's weeks, so it covers only the categories and class groups in the MFP.
+  Brands, product types and stores use the -2 / +2 score alone.
+- **Few peers:** a group with under 8 peers (sales LY over the floor) uses the spread of its whole level, then of the whole business.
+- **Left out:** new ranges and range exits, where one year's sales are 5% or less of the other's.
+- A category, class group and brand that are the same sales (within 10%) are one alert.
 
 **Forward look** (MFP and ASR). For each category, or other MFP view, the page projects stock at cost week by week
 over the next 4 or 6 weeks.

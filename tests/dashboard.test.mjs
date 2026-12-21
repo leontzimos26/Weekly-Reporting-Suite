@@ -171,9 +171,33 @@ test("filters hold across tabs", async () => {
   assert.deepEqual(errors, []);
 });
 
-test("executive summary alerts: category, store and product type; brand and class group once a category is picked", async () => {
+test("executive summary trade alerts: red and green against topline, largest $ gap first, no fixed sales % rule", async () => {
   await tab(page, "summary"); await page.waitForTimeout(500);
-  const dims = () => page.$$eval(".sumgrid .alerts li .dim", ds => [...new Set(ds.map(d => d.textContent))]);
+  const num = t => { const m = t.match(/([+-])\$([\d.,]+)([KMkm]?)/); return m ? parseFloat(m[1] + m[2].replace(/,/g, "")) * ({ k: 1e3, m: 1e6 }[m[3].toLowerCase()] || 1) : NaN; };
+  const read = () => page.$$eval(".tal li", ls => ls.map(l => ({ sev: l.querySelector(".chip").textContent, dim: l.querySelector(".dim").textContent, txt: l.innerText.replace(/\s+/g, " ") })));
+  let seen = 0;
+  for (const per of ["wk", "htd"]) {
+    await tap(page, `[data-per="${per}"]`); await page.waitForTimeout(400);
+    const L = await read(); seen += L.length;
+    for (const a of L) {
+      assert.ok(["Category", "Class group", "Brand", "Product type", "Location"].includes(a.dim), a.dim);
+      const x = num(a.txt), score = +a.txt.match(/score ([+-]?\d+\.\d)/)[1];
+      assert.ok(a.sev === "Red" ? x < 0 && score < 0 : x > 0 && score > 0, a.txt);
+      assert.ok(Math.abs(score) >= 2 || /in [23] of the last [23] weeks/.test(a.txt), a.txt);
+      assert.ok(Math.abs(x) >= 9500, `over the $ floor: ${a.txt}`);
+    }
+    for (const sev of ["Red", "Green"]) { const xs = L.filter(a => a.sev === sev).map(a => Math.abs(num(a.txt))); for (let i = 1; i < xs.length; i++) assert.ok(xs[i - 1] >= xs[i], `${sev} by $ gap: ${xs}`); }
+  }
+  assert.ok(seen > 0, "the fixtures give some trade alerts");
+  await tap(page, '[data-per="wk"]'); await page.waitForTimeout(300);
+  const txt = await page.$eval(".sumgrid .alerts", e => e.innerText);
+  assert.doesNotMatch(txt, /sales down 15%|NaN|undefined|Infinity/);
+  assert.deepEqual(errors, []);
+});
+
+test("executive summary margin and stock alerts: category, store and product type; brand and class group once a category is picked", async () => {
+  await tab(page, "summary"); await page.waitForTimeout(500);
+  const dims = () => page.$$eval(".sumgrid .alerts ul:not(.tal) li .dim", ds => [...new Set(ds.map(d => d.textContent))]);
   const notes = () => page.$$eval(".alerts", es => es.map(e => e.innerText).join("\n"));
   for (const d of await dims()) assert.ok(["Category", "Location", "Product type", "Quintile"].includes(d), `no ${d} alerts without a category`);
   assert.match(await notes(), /Select one category to add brand and class group/);

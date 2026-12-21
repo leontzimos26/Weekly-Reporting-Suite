@@ -2919,8 +2919,9 @@ function scGroup(rows, key) {
   return [...m.values()];
 }
 const scDays = v => v === null || !isFinite(v) ? "–" : nf0.format(v) + " days";
+const scUnit = () => ASR.bySku ? "SKUs" : "Style/locs"; // what one row of the ASR file is
 const SC_COLS = () => [
-  { label: "Style/locs", f: a => a.n, t: "int" }, { label: "Adjusted", f: a => a.adj, t: "int" },
+  { label: scUnit(), f: a => a.n, t: "int" }, { label: "Adjusted", f: a => a.adj, t: "int" },
   { label: "Fcst / wk", f: a => a.r * 7, t: "dec" }, { label: scInb === "all" ? "On hand + inbound + on order" : "On hand + in transit", f: a => a.pos, t: "int" },
   { label: "Cover now", f: a => div(a.pos, a.r), t: "days" }, { label: "Cover after", f: a => div(a.pos + a.add, a.r), t: "days" },
   { label: "Extra units", f: a => a.add, t: "int" }, { label: "Extra SOH @ cost", f: a => a.addC, t: "$full" },
@@ -2939,7 +2940,7 @@ function scTable(rows, firstLabel, { extra = [], max = 520, more = false } = {})
       <tr class="total"><td class="first">Total</td>${cols.map(c => c.t === "txt" ? "<td></td>" : cell(c, tot)).join("")}</tr>${body}</tbody></table></div>` : `<p class="note" style="padding:0 12px">Nothing in this selection.</p>` };
 }
 function renderAsrScenario(head, main, wire) {
-  if (!ASR.rl) { main.innerHTML = head + `<div class="empty">This build has no style x location rows from the ASR file. Rebuild with the ASR OOS file to use the scenario.</div>`; return wire(); }
+  if (!ASR.rl) { main.innerHTML = head + `<div class="empty">This build has no style x location rows from the ASR file. Rebuild with the ASR Sku list detail file to use the scenario.</div>`; return wire(); }
   const { rows, skip, lx } = asrScenario(), st = ASR.styles, L = ASR.locs;
   const T = scZero(), J = scZero(); rows.forEach(w => { scAdd1(T, w); if (w.add > 0) scAdd1(J, w); });
   const storeName = l => L.name[l] + " (" + L.id[l] + ")";
@@ -2957,16 +2958,16 @@ function renderAsrScenario(head, main, wire) {
   lastTable = stt.xt();
   xArea("By quintile", qt.xt); if (rt) xArea("By region", rt.xt); if (lt) xArea("By store", lt.xt); xArea("By category", ct.xt); xArea(`By ${SK.one.toLowerCase()}`, stt.xt);
   // the lowest level: every adjusted style x store x quintile row
-  xArea(`${SK.one} x store detail`, () => xTab(SK.one, [["Description", "txt"], ["Supplier", "txt"], ["Category", "txt"], ["Location ID", "int"], ["Location", "txt"], ["Quintile", "txt"],
+  xArea(ASR.bySku ? "SKU detail" : `${SK.one} x store detail`, () => xTab(SK.one, [...(ASR.bySku ? [["SKU", "txt"]] : []), ["Description", "txt"], ["Supplier", "txt"], ["Category", "txt"], ["Location ID", "int"], ["Location", "txt"], ["Quintile", "txt"],
     ["Fcst / wk", "dec"], ["On hand + inbound", "int"], ["Cover now (days)", "int"], ["Cover after (days)", "int"], ["Extra units", "dec"], ["Unit cost", "$2"], ["Extra SOH @ cost", "$"]],
-    rows.filter(w => w.add > 0).sort((a, b) => b.add * (b.uc || 0) - a.add * (a.uc || 0)).map(w => [st.code[w.s], st.desc[w.s] || "", asrSup(w.s), CGS[st.cg[w.s]].cat, L.id[w.l], L.name[w.l], scQ(ASR.q[w.q]),
+    rows.filter(w => w.add > 0).sort((a, b) => b.add * (b.uc || 0) - a.add * (a.uc || 0)).map(w => [st.code[w.s], ...(ASR.bySku ? [ASR.rl.sku[w.k]] : []), st.desc[w.s] || "", asrSup(w.s), CGS[st.cg[w.s]].cat, L.id[w.l], L.name[w.l], scQ(ASR.q[w.q]),
       w.r * 7, w.pos, div(w.pos, w.r), div(w.pos + w.add, w.r), w.add, w.uc, w.uc === null ? null : w.add * w.uc])));
   const tile = (k, val, cmp) => `<div class="kpi"><span class="k">${k}</span><span class="val">${val}</span><span class="cmp">${cmp}</span></div>`;
   const nT = scT + scAdd;
   const kp = `<section class="kpis" aria-label="Scenario totals">${[
     tile("Extra SOH @ cost", fmtBig(T.addC, "$"), `${pctTxt(div(T.addC, T.sohC))} on today's ${fmtBig(T.sohC, "$")} SOH @ cost`),
     tile("Extra units", fmtBig(T.add), `${nf0.format(scAdd)} days on a ${nf0.format(scT)} day target`),
-    tile("Style/locs adjusted", fmtBig(T.adj), `of ${fmtBig(T.n)} in scope · ${nf0.format(T.styles.size)} ${SK.nouns} · ${nf0.format(T.locs.size)} store${T.locs.size === 1 ? "" : "s"}`),
+    tile(`${scUnit()} adjusted`, fmtBig(T.adj), `of ${fmtBig(T.n)} in scope · ${nf0.format(T.styles.size)} ${SK.nouns} · ${nf0.format(T.locs.size)} store${T.locs.size === 1 ? "" : "s"}`),
     tile("Cover of adjusted rows", `${scDays(div(J.pos, J.r))} → ${scDays(div(J.pos + J.add, J.r))}`, `now → after · all in scope ${scDays(div(T.pos, T.r))} → ${scDays(div(T.pos + T.add, T.r))}`),
     tile("Top-up to new target", fmtBig(T.topC, "$"), `${fmtBig(T.top)} units to bring every row to ${nf0.format(nT)} days`),
   ].join("")}</section>`;
@@ -2986,20 +2987,20 @@ function renderAsrScenario(head, main, wire) {
       ${mfSeg("scwh", scWh ? "1" : "0", [["0", "Stores only"], ["1", "Include warehouses"]], "Warehouses")}</div>`;
   }
   const notes = [];
-  if (skip.noF) notes.push(`${nf0.format(skip.noF)} style/locs in scope have no forecast, so no cover, and are left out (${nf0.format(skip.noFsoh)} units on hand).`);
-  if (T.noC) notes.push(`${nf0.format(T.noC)} adjusted style/locs have no unit cost (style not in the style data with stock), so they add units but no cost.`);
+  if (skip.noF) notes.push(`${nf0.format(skip.noF)} ${ASR.bySku ? "SKUs" : "style/locs"} in scope have no forecast, so no cover, and are left out (${nf0.format(skip.noFsoh)} units on hand).`);
+  if (T.noC) notes.push(`${nf0.format(T.noC)} adjusted ${ASR.bySku ? "SKUs" : "style/locs"} have no unit cost (style not in the style data with stock), so they add units but no cost.`);
   main.innerHTML = head + `<section class="card"><div class="toolbar"><h2>Cover scenario</h2>
       ${num("scT", scT, "Current target (days)", 365)}${num("scAdd", scAdd, "Add days", 365)}
       <label class="note">Quintiles</label>${qBtns}
       <label class="note">Position</label>${mfSeg("scinb", scInb, [["sit", "On hand + in transit"], ["all", "+ allocated + on order"]], "Position")}
       <span class="spacer"></span><span class="note">${esc(locNote)}</span></div>${locUi}
-      <p class="note" style="padding:0 12px 8px">Worked out on every style × store × SKU quintile row of the ASR file. Daily rate = next 13 weeks' replen forecast ÷ 91. Position = SOH + in transit units${scInb === "all" ? " + allocated + on order" : ""} (negative SOH counts as 0). Units needed at a target = target days × daily rate − position, floored at 0. <b>Extra units</b> = needed at ${nf0.format(nT)} days − needed at ${nf0.format(scT)} days, so a row already past ${nf0.format(nT)} days adds nothing and a row below ${nf0.format(scT)} days adds the full ${nf0.format(scAdd)} days. <b>Extra SOH @ cost</b> = extra units × the ${SK.one.toLowerCase()}'s unit cost (SOH WAC $ ÷ SOH units in the style data). <b>Top-up to new target</b> also counts the shortfall rows already have against the current target. Warehouses (store index type Warehouse) are ${scWh ? "included" : "left out"}. The category and supplier filters apply.${notes.length ? " " + notes.join(" ") : ""}</p></section>
+      <p class="note" style="padding:0 12px 8px">Worked out on every ${ASR.bySku ? "SKU (national)" : "style × store × SKU quintile row"} of the ASR file. Daily rate = next 13 weeks' replen forecast ÷ 91. Position = SOH + in transit units${scInb === "all" ? " + allocated + on order" : ""} (negative SOH counts as 0). Units needed at a target = target days × daily rate − position, floored at 0. <b>Extra units</b> = needed at ${nf0.format(nT)} days − needed at ${nf0.format(scT)} days, so a row already past ${nf0.format(nT)} days adds nothing and a row below ${nf0.format(scT)} days adds the full ${nf0.format(scAdd)} days. <b>Extra SOH @ cost</b> = extra units × the ${SK.one.toLowerCase()}'s unit cost (SOH WAC $ ÷ SOH units in the style data). <b>Top-up to new target</b> also counts the shortfall rows already have against the current target. Warehouses (store index type Warehouse) are ${scWh ? "included" : "left out"}. The category and supplier filters apply.${notes.length ? " " + notes.join(" ") : ""}</p></section>
     ${kp}
     <section class="card"><div class="toolbar"><h2>By quintile</h2></div>${qt.html}</section>
     ${rt ? `<section class="card"><div class="toolbar"><h2>By region</h2></div>${rt.html}</section>` : ""}
     ${lt ? `<section class="card"><div class="toolbar"><h2>By store</h2><span class="note">Biggest extra cost first.</span></div>${lt.html}</section>` : ""}
     <section class="card"><div class="toolbar"><h2>By category</h2></div>${ct.html}</section>
-    <section class="card"><div class="toolbar"><h2>By ${SK.one.toLowerCase()}</h2><span class="note">${SK.many} with extra units, biggest extra cost first. Export to Excel has the ${SK.one.toLowerCase()} × store detail.</span></div>${stt.html}</section>`;
+    <section class="card"><div class="toolbar"><h2>By ${SK.one.toLowerCase()}</h2><span class="note">${SK.many} with extra units, biggest extra cost first. Export to Excel has the ${ASR.bySku ? "SKU" : SK.one.toLowerCase() + " × store"} detail.</span></div>${stt.html}</section>`;
   const setN = (id, fn) => { const e = $("#" + id); if (e) e.onchange = () => { const v = Math.max(0, Math.round(+e.value || 0)); fn(v); renderPage(); }; };
   setN("scT", v => scT = v); setN("scAdd", v => scAdd = v);
   $$("[data-scq]").forEach(b => b.onclick = () => { const q = b.dataset.scq; scQs.has(q) ? scQs.delete(q) : scQs.add(q); renderPage(); });
@@ -3141,7 +3142,10 @@ const RF_TEMPLATES = {
     "BU WP Sls U", "BU LY Sls U", "BU WP CSOH U", "BU LY CSOH U", "BU WP Sls C", "BU LY Sls C", "BU BD Sls C", "BU CP Sls C"] },
   aged: { sheet: "Aged health", rows: [], head: ["Class Group", "Aged Stock Over 6Mths LY $", "Aged Stock Over 6Mths TY $", "Aged Stock Mix % LY", "Aged Stock Mix % TY",
     "Full Priced aged TY $", "Full Priced aged var $", "Full Priced TY mix %", "Clearance aged TY $", "Clearance aged var $", "Clearance TY mix %"] },
-  asr: { sheet: "ASR", rows: [], head: ["Style Colour", "Location", "Quintile", "Class Group", "SOH $", "SOH Un", "SIT Un", "SOA Un", "SOO Un", "Sales Gross Un Last 13 Wks", "Repl Fcst Un (Next 13 Wk)", "Sku/Loc Count", "OOS Count"] },
+  // one row per SKU, national; each DESC column names the code to its left (headings as the cube exports them)
+  asr: { sheet: "ASR Sku list detail", rows: [], head: ["Style Colour", "SKU", "SKU DESC", "Quintile SHORT_DESC", "TPC", "  DESC", "Category", "    DESC", "Class Group", "   DESC", "Supplier", "  DESC",
+    "SOH $", "SOH Un", "SIT Un", "SOA Un", "SOO Un", "Sales Gross $ (inc GST)", "Sales Gross $ (inc GST) Last 13 Wks", "Sales Gross Un Last 13 Wks", "Repl Fcst Un (Next 13 Wk)", "Sku/Loc Count", "OOS Count",
+    "Repl Hist Sales var Fwd Fcst % (13 Wk)"] },
   oos_loc: { sheet: "OOS by location", rows: [], head: ["Location ID", "Class Group ID", "Supplier DESC", "Brand ID", "Quintile SHORT_DESC", "Sku Count", "Sku/Loc Count", "SKU Count LY", "Sku/Loc Count LY",
     "OOS Count", "OOS Count LY", "Sales Gross Un", "SOH $", "SOH Un", "SIT Un", "SOO Un", "SOA Un", "SOH WAC $", "13 Wk Avg Gross Sales Un / Sku Loc", "Aged SOH WAC $ (>=26Wks)"] },
   promo: { sheet: "Promo", rows: [], head: ["Season", "Week", "Campaign", "Event Description", "OFFER name", "tpc_name", "business_name", "start_date", "end_date", "Offer status",

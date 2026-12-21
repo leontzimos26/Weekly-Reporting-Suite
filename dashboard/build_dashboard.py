@@ -470,9 +470,13 @@ def upload_rules():
         "mfp": {"alt": [{"row": 1, "cols": ["Week", "Class Group ID", "Regular or clearance"] + [c for _, c, _ in MEASURES], "opt": mfp_opt},
                         {"row": 2, "cols": [c for _, c, _ in MEASURES], "opt": mfp_opt}]},
         "aged": {"alt": [{"row": 1, "cols": [c for _, c in AGED_COLS]}, {"row": 2, "min": 17}]},
-        "asr": {"row": 1, "prefix": 14, "cols": ["Style|SKU", "Quintile", "Class Group"] + [c for _, c in ASR_COLS],
-                "opt": [["Style Colour|SKU", None, "the ASR style views key on style colour (or SKU); a Style column still builds, at style level."],
-                        ["Location", None, "without it the ASR file is national, so the store views come from the OOS location file only."]]},
+        # ASR Sku list detail: one row per SKU, national; the older ASR OOS extract (style x location x quintile) still builds
+        "asr": {"alt": [{"row": 1, "cols": ["Style Colour", "SKU", "Quintile SHORT_DESC|Quintile", "Class Group"] + [c for _, c in ASR_COLS],
+                         "opt": [["SKU DESC", None, "SKUs that aren't in the style data show their code only."],
+                                 ["Supplier", None, "SKUs that aren't in the style data show as Unknown supplier."]]},
+                        {"row": 1, "prefix": 14, "cols": ["Style|Style Colour|SKU", "Quintile|Quintile SHORT_DESC", "Class Group"] + [c for _, c in ASR_COLS],
+                         "opt": [["Style Colour|SKU", None, "the ASR style views key on style colour (or SKU); a Style column still builds, at style level."],
+                                 ["Location", None, "without it the ASR file is national, so the store views come from the OOS location file only."]]}]},
         # the BigQuery view: one heading row; the OOS Data cube export: group headings on row 1, the measures on row 2
         "oos_loc": {"alt": [{"row": 1, "cols": ["Class Group ID", "Supplier DESC", "Quintile SHORT_DESC|Quintile"] + ol_cols, "opt": ol_opt},
                             {"row": 2, "cols": ol_cols, "opt": ol_opt[2:]}]},
@@ -780,7 +784,8 @@ def build(args):
         asr["styles"]["k"] = [jk(c) for c in asr["styles"]["code"]]
         # descriptions: the BigQuery ASR view has none, so they come from the style data (by the same key)
         sdesc = sty.assign(_k=sty["_code"]).groupby("_k")["Style DESC"].first().map(lambda v: clean_str(v, ""))
-        asr["styles"]["desc"] = [d or sdesc.get(k, "") for d, k in zip(asr["styles"]["desc"], asr["styles"]["k"])]
+        salt = _a.groupby("style")[["alt", "sup"]].first().reindex(asr["styles"]["code"])  # the SKU list's own names, for styles not in the style data
+        asr["styles"]["desc"] = [d or sdesc.get(k, "") or a for d, k, a in zip(asr["styles"]["desc"], asr["styles"]["k"], salt["alt"])]
         asr["jk"] = "style" if by_style else "same"
         codes = pd.Index(asr["styles"]["k"])
         sb = sb.reindex(codes)
@@ -793,7 +798,8 @@ def build(args):
         asr["styles"]["ssohly"] = sb["SOH Un Comp LY"].fillna(0).round().astype(int).tolist()
         asr["styles"]["wu"] = sb["Sales Un"].fillna(0).round().astype(int).tolist()
         asr["styles"]["ws"] = sb["Sales $"].fillna(0).round().astype(int).tolist()
-        sup = sty.assign(_k=sty["_code"]).groupby("_k")["Supplier"].first().map(clean_str).reindex(codes).fillna("Unknown supplier")
+        sup = sty.assign(_k=sty["_code"]).groupby("_k")["Supplier"].first().map(clean_str).reindex(codes)
+        sup = [s if isinstance(s, str) else (a or "Unknown supplier") for s, a in zip(sup, salt["sup"])]
         supl = sorted(set(sup))
         asr["suppliers"] = supl
         asr["styles"]["sup"] = [supl.index(s) for s in sup]
@@ -837,6 +843,8 @@ def build(args):
         asr["rl"] = {"s": _a["style"].map(s_ix).astype(int).tolist(), "l": _a["loc"].map(l_ix).astype(int).tolist(), "q": _a["qi"].astype(int).tolist(),
                      **{k: _a[k].round().astype(int).tolist() for k in ("sohu", "sit", "soa", "soo")},
                      "f13": np.round(_a["f13"].to_numpy(), 2).tolist()}
+        if asr["bySku"]:
+            asr["rl"]["sku"] = _a["sku"].tolist()
         print(f"asr scenario: {len(_a):,} style x location x quintile rows; unit cost from style WAC for {src.count(0):,} styles, "
               f"class group ratio for {src.count(1):,}, none for {src.count(2):,}")
         # each style's quintile from the OOS style data: the quintile it holds in the most store sku-locations
@@ -979,6 +987,6 @@ if __name__ == "__main__":
     ap.add_argument("--oos-loc", default="", nargs="+", help="MYER OOS LOCATION: OOS by location, class group, supplier, brand and quintile, TY and LY")
     ap.add_argument("--promo", default="", nargs="+", help="Promotional activity sheet (offers by season and week)")
     ap.add_argument("--cs", default="", nargs="+", help="Customer Spend Report (day x class group: customer spend, B&M, online)")
-    ap.add_argument("--asr", default="", nargs="+", help="ASR / OOS workbook (style x location x quintile)")
+    ap.add_argument("--asr", default="", nargs="+", help="ASR Sku list detail: one row per SKU, national (the older style x location x quintile extract still builds)")
     ap.add_argument("--artifact", action="store_true", help="omit the doctype wrapper (for claude.ai Artifact publishing)")
     build(ap.parse_args())

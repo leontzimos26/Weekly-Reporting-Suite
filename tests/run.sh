@@ -17,6 +17,9 @@ DASHBOARD_PASSWORD=test-password python3 dashboard/build_dashboard.py "${ARGS[@]
 mkdir -p "$OUT/sc"; python3 tests/style_colour_fixtures.py "$F" "$OUT/sc"
 SC_ARGS=("${ARGS[@]}"); for i in "${!SC_ARGS[@]}"; do case "${SC_ARGS[$i]}" in "$F/STYLE INFO.xlsx") SC_ARGS[$i]="$OUT/sc/STYLE INFO.xlsx";; "$F/ASR OOS.xlsx") SC_ARGS[$i]="$OUT/sc/ASR OOS.xlsx";; esac; done
 python3 dashboard/build_dashboard.py "${SC_ARGS[@]}" --out "$OUT/stylecolour.html"
+# ASR Sku list detail: one row per SKU, national
+SK_ARGS=("${SC_ARGS[@]}"); for i in "${!SK_ARGS[@]}"; do case "${SK_ARGS[$i]}" in "$OUT/sc/ASR OOS.xlsx") SK_ARGS[$i]="$OUT/sc/ASR Sku list detail.xlsx";; esac; done
+DASHBOARD_PASSWORD=test-password python3 dashboard/build_dashboard.py "${SK_ARGS[@]}" --out "$OUT/skulist.html"
 # a style colour ASR file against style-level style data (the ASR figures sum to the style number)
 MX_ARGS=("${ARGS[@]}"); for i in "${!MX_ARGS[@]}"; do case "${MX_ARGS[$i]}" in "$F/ASR OOS.xlsx") MX_ARGS[$i]="$OUT/sc/ASR OOS.xlsx";; esac; done
 python3 dashboard/build_dashboard.py "${MX_ARGS[@]}" --out "$OUT/mixed-asr.html"

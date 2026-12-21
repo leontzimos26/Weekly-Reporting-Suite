@@ -73,7 +73,7 @@ def build_sample():
                     "--location", s("LOCATION INFO.xlsx"), "--style", s("STYLE INFO.xlsx"),
                     "--class-index", s("Class Group Index.xlsx"), "--store-index", s("Store Index.xlsx"),
                     "--season", "Summer", "--week", "Week 18", "--mfp", s("MFP Upload.xlsx"), "--mfp-index", s("Index MFP.xlsx"),
-                    "--aged", s("Aged Health.xlsx"), "--asr", s("ASR OOS.xlsx"), "--oos-loc", s("MYER OOS LOCATION.xlsx"), "--promo", s("Promo.xlsx"), "--cs", s("Customer Spend Report.xlsx"),
+                    "--aged", s("Aged Health.xlsx"), "--asr", s("ASR Sku list detail.xlsx"), "--oos-loc", s("MYER OOS LOCATION.xlsx"), "--promo", s("Promo.xlsx"), "--cs", s("Customer Spend Report.xlsx"),
                     "--out", str(SITE / "index.html"), "--style-out", str(SITE / "styles.bin")], check=True, cwd=ROOT / "dashboard")
     (SITE / "build.json").write_text(json.dumps({"batch": "", "sample": True}))
     print("netlify build: no uploaded data; preview built from the synthetic test data")
@@ -110,8 +110,8 @@ def main():
             args += ["--mfp-index", f("Index MFP.xlsx")]
     if have("Aged Health.xlsx"):
         args += ["--aged", *parts("Aged Health.xlsx"), "--aged-bridge-out", str(OUT_BLOBS / "aged_bridge_out.xlsx")]
-    if have("ASR OOS.xlsx"):
-        args += ["--asr", *parts("ASR OOS.xlsx")]
+    if have("ASR Sku list detail.xlsx"):
+        args += ["--asr", *parts("ASR Sku list detail.xlsx")]
     if have("Promo.xlsx"):
         args += ["--promo", *parts("Promo.xlsx")]
     if have("MYER OOS LOCATION.xlsx"):

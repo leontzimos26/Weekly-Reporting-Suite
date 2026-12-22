@@ -1848,7 +1848,7 @@ test("Category report and WSSI: six show toggles, variances to LY, Budget and CP
     const sales = h.slice(1, 8);
     assert.deepEqual(sales, ["TY", "Var $ vs LY", "Var % vs LY", "Var $ vs BD", "Var % vs BD", "Var $ vs CP", "Var % vs CP"], `${id}: ${sales}`);
     // only Sell Thru % has LY / BD / CP value columns (it always shows all four), and forward cover always has LY
-    assert.ok(["BD", "CP"].every(v => h.filter(x => x === v).length === 1) && h.filter(x => x === "LY").length === 2);
+    assert.ok(["BD", "CP"].every(v => h.filter(x => x === v).length === 1) && h.filter(x => x === "LY").length === (id === "wssi" ? 3 : 2)); // the WSSI also has ASP LY
     // each toggle works on its own
     await page.click('[data-mval="bd"]'); await page.waitForTimeout(300);
     h = await heads(); assert.deepEqual(h.slice(1, 3), ["BD", "TY"]);
@@ -1864,7 +1864,7 @@ test("Category report and WSSI: Sell Thru % for LY, BD, CP and TY between Sales 
   for (const id of ["category", "wssi"]) {
     await tab(page, id); await page.waitForTimeout(500);
     const grps = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent.trim()).filter(Boolean));
-    assert.match(grps[0], /^Sales \$/); assert.deepEqual(grps.slice(1, 4), ["Sales units", "Sell Thru %", "Markdown %"], `${id}: ${grps}`);
+    assert.match(grps[0], /^Sales \$/); assert.deepEqual(grps.slice(1, 4), ["Sales units", "Sell Thru %", id === "wssi" ? "ASP $ inc GST" : "Markdown %"], `${id}: ${grps}`);
     if (await page.$('[data-unit="$"]')) { await page.click('[data-unit="$"]'); await page.waitForTimeout(300); }
     // every column as "group|label", and the figures of the total row and the first few rows
     const T = await page.$eval("#main table", t => {
@@ -1887,6 +1887,35 @@ test("Category report and WSSI: Sell Thru % for LY, BD, CP and TY between Sales 
     assert.ok(T.rows[1][at("Sell Thru %|TY")] > 0 && T.rows[1][at("Sell Thru %|TY")] < 100);
     assert.doesNotMatch(await page.$eval("#main", e => e.innerText), /NaN|undefined|Infinity/);
   }
+  assert.deepEqual(errors, []);
+});
+
+test("WSSI: ASP LY and TY after Sell Thru %, sales over units inc GST, with a Show / Hide toggle", async () => {
+  await tab(page, "wssi"); await page.waitForTimeout(500);
+  if (await page.$('[data-unit="$"]')) { await page.click('[data-unit="$"]'); await page.waitForTimeout(300); }
+  await page.click('[data-mval="ly"]'); await page.waitForTimeout(300); // LY sales and units, to check ASP LY
+  const read = () => page.$eval("#main table.wssi", t => {
+    const ids = [];
+    for (const th of t.querySelectorAll("thead tr.g th:not(.first)")) for (let n = 0; n < (+th.getAttribute("colspan") || 1); n++) ids.push(th.textContent.trim());
+    const labs = [...t.querySelectorAll("thead tr.c th:not(.first)")].map(x => x.textContent.trim());
+    const num = x => { const s = x.textContent.trim().replace(/[$,%]|wks/g, "").trim(); return s === "–" || s === "" ? null : parseFloat(s); };
+    return { ids: ids.map((g, i) => g + "|" + labs[i]), rows: [...t.querySelectorAll("tbody tr")].map(tr => [...tr.querySelectorAll("td:not(.first)")].map(num)) };
+  });
+  const T = await read(), at = k => T.ids.indexOf(k), sales = T.ids[0].split("|")[0];
+  assert.deepEqual(T.ids.slice(at("Sell Thru %|TY") + 1, at("Sell Thru %|TY") + 3), ["ASP $ inc GST|LY", "ASP $ inc GST|TY"], `${T.ids}`);
+  let n = 0;
+  for (const r of T.rows) for (const v of ["LY", "TY"]) { // every week, subtotal and total row: its own sales over its own units
+    const u = r[at("Sales units|" + v)]; if (!u) continue;
+    const want = r[at(`${sales}|${v}`)] / u * 1.1, got = r[at("ASP $ inc GST|" + v)];
+    assert.ok(Math.abs(got - want) < 0.006 + want / u, `${v}: ${got} vs ${want}`); n++;
+  }
+  assert.ok(n > 20);
+  await page.click('[data-mval="ly"]'); await page.click('[data-wasp="0"]'); await page.waitForTimeout(300);
+  assert.ok(!(await read()).ids.some(i => i.startsWith("ASP")), "hidden");
+  await page.click('[data-wasp="1"]'); await page.waitForTimeout(300);
+  assert.equal((await read()).ids.filter(i => i.startsWith("ASP")).length, 2, "shown again");
+  await tab(page, "category"); await page.waitForTimeout(300);
+  assert.equal(await page.$("[data-wasp]"), null, "WSSI only");
   assert.deepEqual(errors, []);
 });
 

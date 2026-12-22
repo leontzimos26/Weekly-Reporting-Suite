@@ -715,6 +715,7 @@ const MFVL = { ly: "LY", bd: "BD", cp: "CP", ty: "TY" };
 let mfScope = "all", mfVs = "ly", mfPer = "wk";
 // Category report and WSSI: which comparison values and which variances to show (each toggles on its own)
 const MF_CMP = ["ly", "bd", "cp"];
+let wssiAsp = true; // WSSI: show ASP (LY and TY) after Sell Thru %
 const mfShowVal = { ly: false, bd: false, cp: false }, mfShowVar = { ly: true, bd: true, cp: true };
 const MF_A = MF && MF.asat !== null && MF.asat !== undefined ? MF.asat : null;
 function decodeMFP(raw) {
@@ -1170,9 +1171,18 @@ function swingRiskHtml(view) {
     <h3 class="sec">Upside and excess: trend above plan, or high stock cover</h3>${tbl(up, "Nothing is flagged for this selection.")}
     <p class="note" style="padding:4px 12px 12px">BTA sales risk = LY BTA sales × (1 + STD sales % vs LY), less the TY (working plan) BTA; negative means the plan needs more than the STD run rate delivers. Trend = last 4 weeks sales vs LY (${esc(mfRange(l4))}). "At trend" applies that trend to LY sales for the next 4 weeks and the BTA weeks. Plan above trend: BTA gap at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} below plan. Upside: at least ${RISK_PCT * 100}% and ${fmtBig(RISK_MIN, "$")} above. Cover = closing stock at cost ÷ average weekly cost of sales in the next 4 weeks plan (${MF_SC ? "sales at cost from the MFP" : "sales − (2nd GP − deals)"}, stock-holding class groups only); low under ${COVER_LO} weeks, high over ${COVER_HI} weeks. Total regular + clearance unless the scope toggle above says otherwise.</p></section>`;
 }
+// ASP $ inc GST (WSSI) = MFP sales $ ÷ sales units × 1.1, as on the Merchandise page. Only where the upload has sales units.
+const WSSI_ASP_COLS = ["ly", "ty"].filter(v => MFK.includes("s_" + v) && MFK.includes("u_" + v))
+  .map(v => ({ grp: "ASP $ inc GST", id: "asp_" + v, label: MFVL[v], f: a => { const x = div(a["s_" + v], a["u_" + v]); return x === null ? null : x * GST; }, t: "$2", ly: v !== "ty" }));
+function wssiCols() {
+  const cols = mfCols("", null, "", mfShow());
+  if (!wssiAsp || !WSSI_ASP_COLS.length) return cols;
+  let k = cols.length; while (k && !/^(str|u|s)_/.test(cols[k - 1].id)) k--; // after Sell Thru % (after the sales columns without it)
+  return [...cols.slice(0, k), ...WSSI_ASP_COLS, ...cols.slice(k)];
+}
 function renderWssi(page, st, main) {
   if (!MFD || MF_A === null) return mfMissing(main);
-  const cube = mfCube(() => 0, 1), W = MF.weeks, cols = mfCols("", null, "", mfShow());
+  const cube = mfCube(() => 0, 1), W = MF.weeks, cols = wssiCols();
   const out = [];
   const pushSub = (label, ws, depth) => out.push({ label, a: mfVal(cube, 0, ws), sub: true, depth });
   // period totals sit inline: each quarter after its last month, season to date and balance to achieve after the last
@@ -1204,17 +1214,19 @@ function renderWssi(page, st, main) {
   const total = mfVal(cube, 0, W.map((_, i) => i));
   const rowsAll = out;
   lastTable = { cols, first: "Week", rows: rowsAll.map(r => [r.label, ...cols.map(c => c.f(r.a))]), total: ["Year", ...cols.map(c => c.f(total))], kinds: rowsAll.map(r => r.sum ? "wsum" : r.sub ? "sub" + r.depth : r.act ? "act" : "") };
+  const aspSeg = WSSI_ASP_COLS.length ? `<label class="note">ASP</label><span class="seg" role="group" aria-label="ASP LY and TY"><button data-wasp="1" aria-pressed="${wssiAsp}">Show</button><button data-wasp="0" aria-pressed="${!wssiAsp}">Hide</button></span>` : "";
   main.innerHTML = `<section class="card">
     <div class="toolbar"><h2>WSSI</h2><span class="note">Weeks up to ${esc(mfWeekLabel(MF_A))} are actualised (shaded).</span>
-      <span class="spacer"></span><span class="seg" role="group" aria-label="Subtotals"><button data-subs="1" aria-pressed="${!!st.subs}">Month subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Weeks only</button></span>${scopeSeg()}${showSeg()}${unitSeg()}
+      <span class="spacer"></span><span class="seg" role="group" aria-label="Subtotals"><button data-subs="1" aria-pressed="${!!st.subs}">Month subtotals</button><button data-subs="0" aria-pressed="${!st.subs}">Weeks only</button></span>${scopeSeg()}${showSeg()}${aspSeg}${unitSeg()}
       ${exportBtns(true)}</div>
     <div class="tscroll"><table class="t wssi">${headerHtml(cols, "Week", { sort: "", dir: -1 })}<tbody>
       <tr class="total"><td class="first">Year</td>${cellsHtml(cols, total)}</tr>
       ${out.map(r => `<tr class="${r.sub ? "sub d" + r.depth : ""}${r.sum ? " wsum" : ""}${r.act ? " act" : ""}${r.cur ? " cur" : ""}"><td class="first">${esc(r.label)}${r.cur ? ' <span class="cnt">as at</span>' : ""}</td>${cellsHtml(cols, r.a)}</tr>`).join("")}
-    </tbody></table></div>${mfNote()}</section>`;
+    </tbody></table></div>${WSSI_ASP_COLS.length && wssiAsp ? `<p class="note" style="padding:8px 12px 0">ASP $ inc GST is sales $ ÷ sales units × 1.1, from the MFP.</p>` : ""}${mfNote()}</section>`;
   $$("[data-subs]").forEach(b => b.onclick = () => { st.subs = b.dataset.subs === "1"; renderPage(); });
   $$("[data-mscope]").forEach(b => b.onclick = () => { mfScope = b.dataset.mscope; renderPage(); });
   wireShow();
+  $$("[data-wasp]").forEach(b => b.onclick = () => { wssiAsp = b.dataset.wasp === "1"; renderPage(); });
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
   $("#copy").onclick = copyTable; wireExport();
 }

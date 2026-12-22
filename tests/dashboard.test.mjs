@@ -1864,7 +1864,7 @@ test("Category report and WSSI: Sell Thru % for LY, BD, CP and TY between Sales 
   for (const id of ["category", "wssi"]) {
     await tab(page, id); await page.waitForTimeout(500);
     const grps = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent.trim()).filter(Boolean));
-    assert.match(grps[0], /^Sales \$/); assert.deepEqual(grps.slice(1, 4), ["Sales units", "Sell Thru %", id === "wssi" ? "ASP $ inc GST" : "Markdown %"], `${id}: ${grps}`);
+    assert.match(grps[0], /^Sales \$/); assert.deepEqual(grps.slice(1, 4), ["Sales units", "Sell Thru %", id === "wssi" ? "Wholesale ASP $ inc GST" : "Markdown %"], `${id}: ${grps}`);
     if (await page.$('[data-unit="$"]')) { await page.click('[data-unit="$"]'); await page.waitForTimeout(300); }
     // every column as "group|label", and the figures of the total row and the first few rows
     const T = await page.$eval("#main table", t => {
@@ -1890,7 +1890,7 @@ test("Category report and WSSI: Sell Thru % for LY, BD, CP and TY between Sales 
   assert.deepEqual(errors, []);
 });
 
-test("WSSI: ASP LY and TY after Sell Thru %, sales over units inc GST, with a Show / Hide toggle", async () => {
+test("WSSI: wholesale ASP LY and TY after Sell Thru %, sales over units inc GST, with a Show / Hide toggle", async () => {
   await tab(page, "wssi"); await page.waitForTimeout(500);
   if (await page.$('[data-unit="$"]')) { await page.click('[data-unit="$"]'); await page.waitForTimeout(300); }
   await page.click('[data-mval="ly"]'); await page.waitForTimeout(300); // LY sales and units, to check ASP LY
@@ -1902,21 +1902,37 @@ test("WSSI: ASP LY and TY after Sell Thru %, sales over units inc GST, with a Sh
     return { ids: ids.map((g, i) => g + "|" + labs[i]), rows: [...t.querySelectorAll("tbody tr")].map(tr => [...tr.querySelectorAll("td:not(.first)")].map(num)) };
   });
   const T = await read(), at = k => T.ids.indexOf(k), sales = T.ids[0].split("|")[0];
-  assert.deepEqual(T.ids.slice(at("Sell Thru %|TY") + 1, at("Sell Thru %|TY") + 3), ["ASP $ inc GST|LY", "ASP $ inc GST|TY"], `${T.ids}`);
+  assert.deepEqual(T.ids.slice(at("Sell Thru %|TY") + 1, at("Sell Thru %|TY") + 3), ["Wholesale ASP $ inc GST|LY", "Wholesale ASP $ inc GST|TY"], `${T.ids}`);
   let n = 0;
-  for (const r of T.rows) for (const v of ["LY", "TY"]) { // every week, subtotal and total row: its own sales over its own units
+  for (const r of T.rows) for (const v of ["LY", "TY"]) { // every week, subtotal and total row
     const u = r[at("Sales units|" + v)]; if (!u) continue;
-    const want = r[at(`${sales}|${v}`)] / u * 1.1, got = r[at("ASP $ inc GST|" + v)];
-    assert.ok(Math.abs(got - want) < 0.006 + want / u, `${v}: ${got} vs ${want}`); n++;
+    // the fixture's wholesale sells at $45 a unit and its concessions at $20: the ASP is the wholesale one, 45 x 1.1
+    const all = r[at(`${sales}|${v}`)] / u * 1.1, got = r[at("Wholesale ASP $ inc GST|" + v)];
+    assert.ok(Math.abs(got - 49.5) < 0.05, `${v}: ${got}`); assert.ok(all < 45, `concessions are in the sales and units columns: ${all}`); n++;
   }
   assert.ok(n > 20);
   await page.click('[data-mval="ly"]'); await page.click('[data-wasp="0"]'); await page.waitForTimeout(300);
-  assert.ok(!(await read()).ids.some(i => i.startsWith("ASP")), "hidden");
+  assert.ok(!(await read()).ids.some(i => i.startsWith("Wholesale ASP")), "hidden");
   await page.click('[data-wasp="1"]'); await page.waitForTimeout(300);
-  assert.equal((await read()).ids.filter(i => i.startsWith("ASP")).length, 2, "shown again");
+  assert.equal((await read()).ids.filter(i => i.startsWith("Wholesale ASP")).length, 2, "shown again");
   await tab(page, "category"); await page.waitForTimeout(300);
   assert.equal(await page.$("[data-wasp]"), null, "WSSI only");
   assert.deepEqual(errors, []);
+});
+
+test("WSSI: wholesale ASP is blank when only concessions are picked", async () => {
+  const p = await browser.newPage(); await p.goto(`file://${process.cwd()}/${OUT}/plain.html`); await p.waitForSelector("#email", { timeout: 60000 });
+  await tab(p, "wssi"); await p.waitForTimeout(500);
+  await p.click('.fbtn[data-f="mix"]'); await p.waitForSelector("#popList li");
+  await p.$$eval("#popList li", ls => ls.find(l => /Concession/.test(l.textContent)).querySelector(".only").click()); await p.waitForTimeout(500);
+  const v = await p.$eval("#main table.wssi", t => {
+    const g = []; for (const th of t.querySelectorAll("thead tr.g th:not(.first)")) for (let i = 0; i < (+th.getAttribute("colspan") || 1); i++) g.push(th.textContent.trim());
+    const k = g.indexOf("Wholesale ASP $ inc GST"), u = g.indexOf("Sales units");
+    return [...t.querySelectorAll("tbody tr")].map(tr => { const c = [...tr.querySelectorAll("td:not(.first)")].map(x => x.textContent.trim()); return [c[u], c[k], c[k + 1]]; });
+  });
+  assert.ok(v.some(x => x[0] !== "–" && x[0] !== "0"), "concessions have units");
+  assert.ok(v.every(x => x[1] === "–" && x[2] === "–"), JSON.stringify(v.slice(0, 5)));
+  await p.context().close();
 });
 
 test("Category report and WSSI: sales units after Sales $, stock units after stock at cost, then 13 week forward cover", async () => {
@@ -1937,9 +1953,9 @@ test("Category report and WSSI: sales units after Sales $, stock units after sto
     // units are TY and LY only: the variance to LY, none to Budget or CP
     assert.deepEqual(T.ids.filter(i => i.startsWith("Sales units|")), ["Sales units|TY", "Sales units|Var vs LY", "Sales units|Var % vs LY"]);
     const at = k => T.ids.indexOf(k);
-    // the fixture's units are sales / 45 and stock at cost / 30
+    // the fixture's units are sales / 45 (concessions / 20) and stock at cost / 30
     const r = T.rows.find(x => x[at("Stock at cost|TY")] > 0), sales = T.ids.find(i => /^Sales \$/.test(i) && i.endsWith("|TY"));
-    assert.ok(Math.abs(r[at("Sales units|TY")] / (r[at(sales)] / 45) - 1) < 0.01, `${id}: units`);
+    const per = r[at(sales)] / r[at("Sales units|TY")]; assert.ok(per > 20 * 0.99 && per < 45 * 1.01, `${id}: units, ${per} a unit`);
     assert.ok(Math.abs(r[at("Stock units|TY")] / (r[at("Stock at cost|TY")] / 30) - 1) < 0.01, `${id}: stock units`);
     assert.ok(T.rows.some(x => x[at("Forward cover (13 wks)|TY")] > 0), `${id}: forward cover`);
     assert.deepEqual(T.ids.filter(i => i.startsWith("Forward cover")), ["Forward cover (13 wks)|LY", "Forward cover (13 wks)|TY"], `${id}: LY and TY cover`);

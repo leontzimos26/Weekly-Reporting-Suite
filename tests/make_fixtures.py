@@ -168,7 +168,8 @@ def mfp_upload(cgs, asat_week=18):
                 stock = base * 6
                 vals = [ty, ly, bd, cp, gp(ty), gp(ly), gp(bd), gp(cp), 0, 0, 0, 0, ty * 0.1, ly * 0.1, cp * 0.1, bd * 0.1,
                         base * 0.5, ly * 0.5, cp * 0.5, bd * 0.5, stock, stock * 1.05, stock * 0.98, stock * 1.02]
-                vals += [ty / 45, ly / 45, stock / 30, stock * 1.05 / 30] + [SC_RATE * (vals[k] - vals[k + 4] + vals[k + 8]) for k in range(4)]
+                per = 20 if cg.get("mix") == "Merchandise Concession" else 45  # concessions sell cheaper units, so an ASP that counts them shows
+                vals += [ty / per, ly / per, stock / 30, stock * 1.05 / 30] + [SC_RATE * (vals[k] - vals[k + 4] + vals[k + 8]) for k in range(4)]
                 # the real extract formats some cells as "1,234" text
                 vals = [f"{v:,.0f}" if j % 5 == 1 else round(v) for j, v in enumerate(vals)]
                 rows.append([f"{h} Wk{w:02d}" if first else None, f"{cg['id']} {cg['desc']}" if rc == "Regular" else None, rc] + vals)

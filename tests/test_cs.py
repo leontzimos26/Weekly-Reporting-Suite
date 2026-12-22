@@ -49,6 +49,16 @@ class ReadCs(unittest.TestCase):
         _, out, _ = self.read(sheet(True).drop(columns=["Parent Brand"]))
         self.assertNotIn("bn", out); self.assertNotIn("b", out)
 
+    def test_sales(self):
+        df = sheet(True); df["Sales $"] = [100.0, 40.0, None] * len(DAYS)  # a blank counts as 0
+        _, out, _ = self.read(df)
+        self.assertEqual(len(out["sl"]), len(out["d"]))
+        self.assertEqual(sum(out["sl"]), 140 * len(DAYS))
+        # no Sales $ column: the measure is left out, everything else reads the same
+        _, bare, _ = self.read(df.drop(columns=["Sales $"]))
+        self.assertNotIn("sl", bare)
+        self.assertEqual(bare, {k: v for k, v in out.items() if k != "sl"})
+
 
 if __name__ == "__main__":
     unittest.main()

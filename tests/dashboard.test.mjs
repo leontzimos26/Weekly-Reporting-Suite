@@ -670,7 +670,7 @@ test("Consumer Spend: season to date, latest week open, LY on retail week and we
   // LY is the same weekday, 52 weeks back
   for (const x of r.slice(2, 9)) assert.equal(x.td[0].slice(0, 3), x.td[1].slice(0, 3));
   const h = await page.$$eval("#main thead tr.g th", t => t.map(x => x.textContent));
-  assert.deepEqual(h.filter(x => x.trim()).map(x => x.replace(/ \(\$000\)/, "")), ["Consumer spend", "B&M", "Online"]);
+  assert.deepEqual(h.filter(x => x.trim()).map(x => x.replace(/ \(\$000\)/, "").replace(/\$000$/, "$")), ["Consumer spend", "B&M", "Online", "Sales $"]);
   // weeks add up to the season total
   const n = s => +s.replace(/[$,]/g, "");
   await page.click("#csAll"); await page.waitForTimeout(300);
@@ -761,6 +761,40 @@ test("Consumer Spend Days out: 7-day slots to a date, LFL LY, days forward, merc
   await page.selectOption("#csDoP", "xmas"); await page.selectOption("#csDoN", "4"); await page.click('[data-csdod="out"]');
   await page.click('[data-csv="week"]'); await page.waitForTimeout(300);
   assert.doesNotMatch(await mainText(), /NaN|undefined|Infinity/);
+  assert.deepEqual(errors, []);
+});
+
+test("Consumer Spend Sales $: TY, LY and variances in all three views and the export; left out when the report has no such column", async () => {
+  // the fixture's Sales $ is spend / 1.25 on every row, so every total can be checked against the spend beside it
+  const n = s => +s.replace(/[$,]/g, ""), near = (a, b, m) => assert.ok(Math.abs(a - b) <= Math.max(3, Math.abs(b) * 1e-4), `${m}: ${a} vs ${b}`);
+  const check = async (sel, off, m) => {
+    const rows = await page.$$eval(sel, t => t.filter(x => x.cells.length > 1).map(x => [...x.cells].map(c => c.textContent.trim()))); // not the "more rows" line
+    assert.ok(rows.length, m);
+    for (const r of rows) {
+      const c = r.slice(off); assert.equal(c.length, 16, m);
+      if (c[0] !== "–") near(n(c[12]), n(c[0]) / 1.25, m + " TY " + r[0]); else assert.equal(c[12], "–", m + " TY to come");
+      near(n(c[13]), n(c[1]) / 1.25, m + " LY " + r[0]);
+      if (c[0] !== "–") near(n(c[14]), n(c[12]) - n(c[13]), m + " Var $ " + r[0]);
+    }
+  };
+  await tab(page, "consumer-spend"); await page.waitForTimeout(400);
+  const unit = await page.$eval("[data-unit][aria-pressed=true]", b => b.dataset.unit); await page.click('[data-unit="$"]');
+  await check("#main tbody tr", 2, "week");
+  await page.click('[data-csv="merch"]'); await page.waitForTimeout(400);
+  await check("#main tbody tr", 1, "merch");
+  await page.click('[data-csv="days"]'); await page.waitForTimeout(400);
+  await check("#main section:first-child tbody tr", 2, "days"); await check("#csDoMerch tbody tr", 1, "days merch");
+  await page.click('[data-csv="week"]'); await page.waitForTimeout(300);
+  const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
+  assert.match(execFileSync("python3", ["-c", "import openpyxl, sys\nfor r in openpyxl.load_workbook(open(sys.argv[1], \"rb\")).worksheets[0].iter_rows(values_only=True): print(r)", await d.path()], { encoding: "utf8", maxBuffer: 1 << 26 }), /'Sales \$/);
+  await page.click(`[data-unit="${unit}"]`);
+  // the plan build's report has no Sales $ column: three measures, and the note says how to add it
+  const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.goto(`file://${process.cwd()}/${OUT}/plan.html`); await p.waitForSelector("#tabs a", { timeout: 60000 }); await tab(p, "consumer-spend"); await p.waitForTimeout(500);
+  const h = await p.$$eval("#main thead tr.g th", t => t.map(x => x.textContent).filter(x => x.trim()));
+  assert.equal(h.length, 3, h.join("|"));
+  assert.match(await p.$eval("#main", e => e.innerText), /no Sales \$ column: add one headed Sales \$/);
+  assert.deepEqual(errs, []); await p.close();
   assert.deepEqual(errors, []);
 });
 
@@ -1627,7 +1661,7 @@ for c in ws[3]:
     if c.value == "Sales $": c.value = "Sales $ "
 wb.save(out + "/bad-location.xlsx")
 wb = openpyxl.load_workbook(src + "/STYLE INFO.xlsx"); ws = wb.active; ws.delete_rows(1, 1); wb.save(out + "/bad-style.xlsx")
-wb = openpyxl.load_workbook(src + "/Customer Spend Report.xlsx"); ws = wb.active; ws.delete_cols(7); ws.delete_rows(50, ws.max_row); wb.save(out + "/cs-no-brand.xlsx")
+wb = openpyxl.load_workbook(src + "/Customer Spend Report.xlsx"); ws = wb.active; ws.delete_cols(7, 2); ws.delete_rows(50, ws.max_row); wb.save(out + "/cs-no-brand.xlsx")
 `, `${OUT}/fixtures`, OUT]);
   const p = await browser.newPage(); const errs = []; p.on("pageerror", e => errs.push(e.message));
   const html = readFileSync(`${OUT}/locked.html`, "utf8");
@@ -1672,10 +1706,10 @@ wb = openpyxl.load_workbook(src + "/Customer Spend Report.xlsx"); ws = wb.active
   // Customer Spend Report in the cube layout: Parent Brand after Weekday; without it, only a warning
   await p.setInputFiles('[data-rfin="cs"]', `${OUT}/fixtures/Customer Spend Report.xlsx`); await settle();
   txt = await card("cs");
-  assert.match(txt, /All 6 headings found/); assert.match(txt, /"Parent Brand" found\./);
+  assert.match(txt, /All 6 headings found/); assert.match(txt, /"Parent Brand" found\./); assert.match(txt, /"Sales \$" found\./);
   await p.setInputFiles('[data-rfin="cs"]', `${OUT}/cs-no-brand.xlsx`); await settle();
-  assert.match(await card("cs"), /No "Parent Brand" column: /);
-  assert.equal(await p.$eval("#rfGo", b => b.disabled), false, "a missing Parent Brand doesn't block");
+  assert.match(await card("cs"), /No "Parent Brand" column: /); assert.match(await card("cs"), /No "Sales \$" column: /);
+  assert.equal(await p.$eval("#rfGo", b => b.disabled), false, "a missing Parent Brand or Sales $ doesn't block");
   await p.setInputFiles('[data-rfin="cs"]', `${OUT}/fixtures/Customer Spend Report.xlsx`); await settle();
   // the BigQuery view layouts (headings on row 1, IDs only, style colour) pass too
   await p.setInputFiles('[data-rfin="location"]', `${OUT}/plan/LOCATION INFO.xlsx`); await settle();

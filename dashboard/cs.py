@@ -1,7 +1,7 @@
 """Customer Spend Report -> compact JSON for the Consumer Spend page.
 
 One row per day x class group (x parent brand, when the report has a Parent Brand column): Customer Spend $, B&M and
-Online Spend. Two layouts are read: the original (Class Group Name, B&M, Online Spend) and the cube export
+Online Spend, plus Sales $ when the report has that column. Two layouts are read: the original (Class Group Name, B&M, Online Spend) and the cube export
 "Consumer Spend for Dashboard" (class group name in the unheaded column after Class Group, Day as "Sun 27/07/25",
 Customer Spend $ POS = B&M and Customer Spend $ ORDERS = online, Parent Brand after Weekday). The day is what places
 each row; the season / year labels are not used to decide which year is current. The latest date in the file
@@ -28,6 +28,9 @@ ALT = {"bm": ("Customer Spend $ POS",), "on": ("Customer Spend $ ORDERS",)}
 # The export carries it as Parent Brand, right after Weekday (read by name, so position doesn't matter); the
 # dashboard's Brand is the parent brand
 BRAND_COLS = ("Parent Brand", "Brand", "Brand Name", "Brand DESC", "Brand Desc", "Brand Description")
+
+# optional: sales beside the spend, as the dashboard's Sales $ columns; left off when the report has no such heading
+SALES_COL = "Sales $"
 
 
 def _days(s):
@@ -62,8 +65,11 @@ def read_cs(path, cgs):
     d["_c"] = pd.to_numeric(d[COLS["cg"]], errors="coerce")
     d = d[d["_d"].notna() & d["_c"].notna()].copy()
     d["_d"] = d["_d"].astype(int); d["_c"] = d["_c"].astype(int)
-    for k in ("cs", "bm", "on"):
-        d[k] = pd.to_numeric(d[COLS[k]], errors="coerce").fillna(0.0)
+    vals = {k: COLS[k] for k in ("cs", "bm", "on")}
+    if SALES_COL in d.columns:
+        vals["sl"] = SALES_COL
+    for k, c in vals.items():
+        d[k] = pd.to_numeric(d[c], errors="coerce").fillna(0.0)
     known = {c["id"]: i for i, c in enumerate(cgs)}
     names = d.groupby("_c")[COLS["desc"]].first()
     for cid, desc in names.items():
@@ -81,7 +87,7 @@ def read_cs(path, cgs):
             keys.append("_b")
         else:
             bn = None
-    g = d.groupby(keys)[["cs", "bm", "on"]].sum().reset_index()
+    g = d.groupby(keys)[list(vals)].sum().reset_index()
     last = int(d["_d"].max())
     wk = d.loc[d["_d"] == last, COLS["week"]].astype(str).map(lambda s: re.search(r"\d+", s)).dropna()
     wk = int(wk.iloc[0].group()) if len(wk) else 1
@@ -97,7 +103,7 @@ def read_cs(path, cgs):
         half = h.iloc[0] if len(h) else ""
     out = {"last": last, "s0": s0, "ly0": ly0, "wk": wk, "half": half,
            "d": g["_d"].tolist(), "c": g["_ci"].tolist(),
-           **{k: np.round(g[k].to_numpy()).astype(int).tolist() for k in ("cs", "bm", "on")}}
+           **{k: np.round(g[k].to_numpy()).astype(int).tolist() for k in vals}}
     if bn:  # brand index per row (-1 = no brand given) and the brand names
         out["b"] = g["_b"].tolist(); out["bn"] = bn
     return cgs, out, len(d)

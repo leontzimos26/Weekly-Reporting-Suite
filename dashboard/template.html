@@ -50,6 +50,35 @@ table.wssi tr.act td { background: var(--surface-2); color: var(--muted) }
 table.wssi tr.act td.first { color: var(--muted) }
 table.wssi tr.cur td { border-bottom: 2px solid var(--accent) }
 table.wssi tr.wsum td { font-style: italic; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line) }
+/* Merchandise KPI check: laid out as the monthly Total Merchandise sheet */
+.kwrap, table.kpit { --kg: #3a7d22; --kc: #8c8c8c; --kh: #d9d9d9; --kb: #ecebe0; --kv: #f3f3f3; --kr: #e00000; --kx: #8c8c8c }
+.kmiss, .klegend i.kmiss { background: #ffd966 !important; color: #5c4300 !important }
+table.kpit { border-collapse: separate; border-spacing: 0; font: 13px/1.25 var(--font); font-variant-numeric: tabular-nums; width: 100%; min-width: 1240px; padding: 10px 12px }
+table.kpit th, table.kpit td { padding: 0 6px; height: 23px; text-align: right; white-space: nowrap }
+table.kpit thead th { background: var(--kg); color: #fff; font-size: 15px; font-weight: 700; text-align: center; border: 1px solid #1d1d1d; height: 28px }
+table.kpit thead tr.c th { background: var(--kc); font-size: 12px; border-width: 0 0 1px; height: 26px }
+table.kpit .gap { border-left: 6px solid var(--surface) !important }
+table.kpit td.first, table.kpit th.first { position: sticky; left: 0; z-index: 1; text-align: left; border: 1px solid #1d1d1d; border-width: 0 1px }
+table.kpit th.first { text-align: center; border-width: 1px }
+table.kpit td.first { background: var(--surface); min-width: 215px } table.kpit td.kin { padding-left: 22px }
+table.kpit tr.khd td { font-weight: 700; border-top: 2px solid var(--kh); border-bottom: 2px solid var(--kh) }
+table.kpit tr.khd td.first { background: var(--kh); border: 1px solid #1d1d1d }
+table.kpit tr:has(+ tr.ksp) td.first, table.kpit tbody tr:last-child td.first { border-bottom: 1px solid #1d1d1d }
+table.kpit tr.ksp td { height: 9px; padding: 0 }
+table.kpit td.kbud { background: var(--kb) } table.kpit td.kvar { background: var(--kv) } table.kpit td.kbad { color: var(--kr) }
+table.kpit td.kmiss { font-size: 11px; font-weight: 600; text-align: center; box-shadow: inset 0 0 0 1px var(--surface) }
+.khat { background: repeating-linear-gradient(135deg, var(--kx, #8c8c8c) 0 1px, transparent 1px 4px) }
+.klegend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted) } .klegend i { width: 22px; height: 13px; border: 1px solid var(--line) }
+.kwarn { margin: 10px 12px 0; padding: 8px 12px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); font-size: 13px }
+.tscroll.kwrap { max-height: none }
+.kbr h3 { font-size: 14px; margin: 0; padding: 12px 12px 6px } .kbr h3 .note { font-weight: 400; margin-left: 8px }
+.kbr .tscroll { max-height: none } table.t.kpib td.kmiss { text-align: center; font-size: 11px; font-weight: 600 }
+table.t.kpib tr.total td { position: static } table.t.kpib tr.total td.first { position: sticky }
+.kgaps { margin: 0; padding: 4px 16px 14px 30px; font-size: 13px } .kgaps li { margin: 5px 0 } .kgaps li::marker { color: #d9a400 }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.kwrap, table.kpit) { --kc: #55605f; --kh: #2f3a40; --kb: #26291f; --kv: #1b252b; --kr: #ff8277; --kx: #56646c } }
+:root[data-theme="dark"] :is(.kwrap, table.kpit) { --kc: #55605f; --kh: #2f3a40; --kb: #26291f; --kv: #1b252b; --kr: #ff8277; --kx: #56646c }
+@media print { table.kpit { font-size: 9px; min-width: 0; padding: 0 } table.kpit th, table.kpit td { height: auto; padding: 1px 3px } table.kpit thead th { font-size: 10px } table.kpit thead tr.c th { font-size: 9px } table.kpit td.first { min-width: 0; position: static }
+  table.kpit, .kmiss { print-color-adjust: exact; -webkit-print-color-adjust: exact } }
 table.t.fc td, table.t.fc th { white-space: nowrap }
 .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 16px; padding: 8px 16px }
 .charts.boxed { gap: 12px; padding: 12px 16px }
@@ -1231,6 +1260,248 @@ function renderWssi(page, st, main) {
   wireShow();
   $$("[data-wasp]").forEach(b => b.onclick = () => { wssiAsp = b.dataset.wasp === "1"; renderPage(); });
   $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
+  $("#copy").onclick = copyTable; wireExport();
+}
+
+// ---------- Merchandise KPI check ----------
+// The monthly "Total Merchandise" KPI sheet: MTD, YTD and full year by merchandise stream (MEB, NB, Concession), from the
+// MFP, then the top 10 brands of each stream for a TPC, season to date, from the location data. A figure that none of the
+// uploads hold is left out: its cell is highlighted and the list under the table says what would fill it.
+let kpiA = null, kpiTpc = null; // month picked (its last week; null = the as-at week) and TPC for the top 10s (null = all)
+const KPI_STREAMS = [["MEB", "MEBs", c => c.mix === "MEBs"], ["NB", "National Brands", c => c.mix === "National Brand"],
+  ["Concession", "Concessions", c => /concession/i.test(c.mix)]]; // merchandise, marketplace and service concessions
+const KPI_ST = Int8Array.from(CGS, c => { const k = KPI_STREAMS.findIndex(s => s[2](c)); return k < 0 ? 3 : k; }); // 3 = no stream (unmapped)
+const kpiStream = c => KPI_ST[c];
+const KPI_NONE = "No data";
+function kpiWeeks(A) { // the year's weeks, and month and year to date at week A
+  const W = MF.weeks, a = W[A], fy = [], mtd = [], ytd = [];
+  W.forEach((w, i) => { if (w.fy !== a.fy) return; fy.push(i); if (i <= A) { ytd.push(i); if (w.month === a.month) mtd.push(i); } });
+  return { fy, mtd, ytd };
+}
+function kpiMonths() { // [last week, label] of each month of this year up to the as-at week
+  const { ytd } = kpiWeeks(MF_A), out = [];
+  for (const i of ytd) { const m = MF.weeks[i].month, l = out[out.length - 1]; if (l && l[1] === m) l[0] = i; else out.push([i, m]); }
+  return out;
+}
+// Online sales for a period, or null when it isn't held: the location data has the week just finished and the half to
+// date only. Each class group's online share there is applied to its MFP sales, so the split adds up to the sheet's sales
+// (and equals the online stores' sales where the two files agree). off = the TPCs whose sales differ by over 2%.
+const KPI_CG = { lookup: () => null, names: () => CGS.map(c => c.desc) };
+function kpiOnline(weeks, A) {
+  if (A !== MF_A || !weeks.length) return null;
+  const std = mfWeeks("std"), k = weeks.length === 1 ? "wk" : weeks.length === std.length && weeks[0] === std[0] ? "htd" : null;
+  if (!k || !LOCS.some((l, i) => ONLINE_LOC[i])) return null;
+  return memo("kpiOnline|" + k, () => {
+    const run = () => { const o = new Map(); for (const r of aggregate({ dim: "cg" }, KPI_CG).rows) o.set(r.g, r.a); return o; };
+    const all = run(), on = withOnline(run), inW = new Uint8Array(256); weeks.forEach(w => inW[w] = 1);
+    const out = {}, tpc = new Map();
+    for (const [v, key] of [["ty", PK[k].s], ["ly", PK[k].s_ly]]) {
+      const m = MFD.mets[MF.measures.indexOf("s_" + v)], sales = new Float64Array(CGS.length);
+      for (let i = 0; i < MFD.n; i++) if (inW[MFD.wk[i]] && masks.cg[MFD.cg[i]]) sales[MFD.cg[i]] += m[i];
+      let t = 0, o = 0; for (const [g, a] of all) { t += a[key]; o += on.has(g) ? on.get(g)[key] : 0; }
+      if (!(t > 0)) return null;
+      out[v] = 0;
+      sales.forEach((x, g) => {
+        const a = all.has(g) ? all.get(g)[key] : 0;
+        if (x) out[v] += x * (a > 0 ? (on.has(g) ? on.get(g)[key] : 0) / a : o / t);
+        if (v === "ty" && masks.cg[g]) { const p = tpc.get(CGS[g].tpc) || [0, 0]; p[0] += x; p[1] += a; tpc.set(CGS[g].tpc, p); }
+      });
+    }
+    out.off = [...tpc].filter(([, [x, a]]) => Math.abs(x - a) > 0.02 * Math.max(Math.abs(x), Math.abs(a)) && Math.abs(x - a) > 50000).sort((x, y) => COLLATE.compare(x[0], y[0]));
+    return out;
+  });
+}
+// the whole sheet: rows of cells { v, t, bad } | { miss: why } | { hatch: 1 } | {}, in the column order of KPI_COLS
+const KPI_COLS = [["MTD", "Actual"], ["MTD", "Budget"], ["MTD", "LY"], ["MTD", "vs Bud $"], ["MTD", "vs Bud %"], ["MTD", "vs LY $"], ["MTD", "vs LY %"],
+  ["YTD", "Actual"], ["YTD", "Budget"], ["YTD", "LY"], ["YTD", "vs Bud $"], ["YTD", "vs Bud %"], ["YTD", "vs LY $"], ["YTD", "vs LY %"],
+  ["FY Target", "Forecast"], ["FY Target", "Budget"], ["FY Target", "vs Bud %"]];
+function kpiSheet() {
+  const A = kpiA === null ? MF_A : kpiA, { fy, mtd, ytd } = kpiWeeks(A), nW = MF.weeks.length;
+  const cubes = { all: mfCube(kpiStream, 4, "all"), reg: mfCube(kpiStream, 4, "reg"), clr: mfCube(kpiStream, 4, "clr") };
+  const P = [mtd, ytd, fy].map(ws => Object.fromEntries(Object.entries(cubes).map(([sc, cube]) => [sc, [0, 1, 2, 3].map(g => mfVal(cube, g, ws))])));
+  const V = [["ty", "bd", "ly"], ["ty", "bd", "ly"], ["cp", "bd"]];
+  const all4 = [0, 1, 2, 3];
+  const sum = (p, m, v, gs, sc = "all") => gs.reduce((t, g) => t + (P[p][sc][g][m + "_" + v] || 0), 0);
+  // the full year needs the whole year in the MFP; a part-year upload would read as a small full year
+  const at = (cube, w, k, gs) => { const j = MFK.indexOf(k); return j < 0 ? 0 : gs.reduce((t, g) => t + cube[(g * nW + w) * MFN + j], 0); };
+  const anyWk = memo("kpiWks", () => ["cp", "bd", "ly"].reduce((o, v) => { const j = MFK.indexOf("s_" + v); o[v] = new Set(); for (let i = 0; i < MFD.n; i++) if (MFD.mets[j][i]) o[v].add(MFD.wk[i]); return o; }, {}));
+  const gapsIn = v => fy.filter((w, k) => k < 52 && !anyWk[v].has(w)).length;
+  const fyShort = fy.length < 52 || gapsIn("cp") || gapsIn("bd") ? "fy" : null;
+  // rolling 52 weeks: cost of sales and 2nd GP of the stock-holding streams over the average weekly closing stock at cost
+  const WS = [0, 1];
+  const roll = list => { // list = [[week, version]] x 52
+    let cs = 0, gp = 0, st = 0;
+    for (const [w, v] of list) { const s = at(cubes.all, w, "st_" + v, WS); if (!(s > 0)) return null; st += s; cs += at(cubes.all, w, "cs_" + v, WS); gp += at(cubes.all, w, "gp_" + v, WS); }
+    return st > 0 ? { turn: cs / (st / 52), gmroi: gp / (st / 52) } : null;
+  };
+  // the year to date plus the same weeks of last year not yet reached this year = the last 52 weeks of actuals
+  const n = ytd.length, act = n >= 52 ? ytd.slice(-52).map(w => [w, "ty"]) : fy.length >= 52 ? [...ytd.map(w => [w, "ty"]), ...fy.slice(n, 52).map(w => [w, "ly"])] : null;
+  const rAct = act && roll(act), rFy = fyShort ? {} : { cp: roll(fy.slice(-52).map(w => [w, "cp"])), bd: roll(fy.slice(-52).map(w => [w, "bd"])) };
+  const hasStock = sum(0, "st", "ty", WS) || sum(0, "st", "ly", WS);
+  const rows = [], seen = new Map();
+  const miss = k => { seen.set(k, 1); return { miss: k }; }, H = { hatch: 1 };
+  // up = 1: lower is worse (sales); -1: higher is worse (markdown, stock); 0: no colour (mixes)
+  const isBad = (d, up, dp) => up && d !== null && +(Math.abs(d)).toFixed(dp) > 0 && d * up < 0 ? 1 : 0;
+  const cell = (v, t, bad = 0) => v && v.miss !== undefined ? v : v === null || v === undefined || !isFinite(v) ? {} : { v, t, bad };
+  // vals[p] = [actual, budget, ly] (forecast, budget for the full year); "hatch" where the sheet has no figure
+  function row(label, o, vals) {
+    const cells = [];
+    vals.forEach((x, p) => {
+      const w = V[p].length;
+      if (x === "hatch" || x === "blank") { for (let k = 0; k < (p < 2 ? 7 : 3); k++) cells.push(x === "hatch" ? H : {}); return; }
+      const c = Array.from({ length: w }, (_, k) => x[k] === "hatch" ? H : cell(x[k], o.t)); cells.push(...c);
+      const pair = k => { // variance of the first column to column k: [$, %]
+        if (o.novar) return [{}, {}];
+        const a = c[0], b = c[k];
+        const dol = o.pts ? (o.head ? {} : H) : null;
+        if (a.hatch || b.hatch) return [H, H];
+        if (a.miss || b.miss) { const m = { miss: a.miss || b.miss }; return [dol || m, m]; }
+        if (a.v === undefined || b.v === undefined) return [dol || {}, {}];
+        const d = a.v - b.v;
+        if (o.pts) return [dol, cell(d, "pct", isBad(d, o.up, 3))];
+        const bad = isBad(o.t === "m1" ? d / 1e6 : d, o.up, o.t === "m1" ? 1 : 2);
+        return [cell(d, o.t === "x2" && o.d1 ? "x1" : o.t, bad), cell(varp(a.v, b.v), "pct", bad)];
+      };
+      if (p < 2) cells.push(...pair(1), ...pair(2)); else cells.push(pair(1)[1]);
+    });
+    rows.push({ label, head: !!o.head, ind: o.ind || 0, cells, sec: o.sec });
+  }
+  const fyv = x => fyShort ? [miss("fy"), miss("fy")] : x;
+  const flow = (label, o, m, gs, sc) => row(label, { t: "m1", ...o }, V.map((vs, p) => { const x = vs.map(v => sum(p, m, v, gs, sc)); return p < 2 ? x : fyv(x); }));
+  const ratio = (label, o, num, den) => row(label, { t: "pct", pts: 1, ...o }, V.map((vs, p) => { const x = vs.map(v => div(num(p, v), den(p, v))); return p < 2 ? x : fyv(x); }));
+  const S = KPI_STREAMS.map(s => s[0]), un = V.some((vs, p) => vs.some(v => sum(p, "s", v, [3])));
+  const streams = un ? [...S, "Unmapped"] : S;
+  flow("Total Sales $'M", { head: 1, up: 1 }, "s", all4); streams.forEach((l, g) => flow(l, { up: 1 }, "s", [g]));
+  flow("GP2 $'M", { head: 1, up: 1 }, "gp", all4); streams.forEach((l, g) => flow(l, { up: 1 }, "gp", [g]));
+  const gpp = gs => [(p, v) => sum(p, "gp", v, gs), (p, v) => sum(p, "s", v, gs)];
+  ratio("GP2 %", { head: 1, up: 1 }, ...gpp(all4)); streams.forEach((l, g) => ratio(l, { up: 1 }, ...gpp([g])));
+  flow("Total Markdowns", { head: 1, up: -1 }, "md", all4); flow("Reg & Promo Markdowns", { up: -1 }, "md", all4, "reg"); flow("Clr Markdowns", { up: -1 }, "md", all4, "clr");
+  const stock = (label, o, gs, sc) => row(label, { t: "m1", up: -1, ...o }, [V[0].map(v => sum(0, "st", v, gs, sc)), o.head ? "blank" : "hatch", fyv(V[2].map(v => sum(2, "st", v, gs, sc)))]);
+  stock("Total Closing SOH (Cost) $'M", { head: 1 }, all4);
+  for (const [l, sc] of [["Regular", "reg"], ["Clearance", "clr"]]) { stock(l, {}, all4, sc); stock(`MEB - ${l}`, { ind: 1 }, [0], sc); stock(`NB - ${l}`, { ind: 1 }, [1], sc); }
+  flow("Total Intake $'M", { head: 1, up: -1 }, "in", all4); flow("MEB", { up: -1 }, "in", [0]); flow("NB", { up: -1 }, "in", [1]);
+  row("Stock Health", { head: 1, sec: 1 }, ["blank", "blank", "blank"]);
+  const none = !hasStock; // concessions only: no stock, so nothing to turn (not a gap)
+  const rl = k => none ? [[null, null, null], "hatch", [null, null]] : [[rAct ? rAct[k] : miss("roll"), miss("rollBd"), miss("rollLy")], "hatch", fyShort ? [miss("fy"), miss("fy")] : ["cp", "bd"].map(v => rFy[v] ? rFy[v][k] : miss("fy"))];
+  row("Stockturn p.a. (rolling 52 weeks)", { t: "x2", up: 1 }, rl("turn"));
+  const cov = v => { const s = sum(0, "st", v, WS), f = sum(0, "fs", v, WS); return f > 0 ? s / (f / MF_FC) : null; };
+  row("Weeks cover (13 weeks forward)", { t: "x2", d1: 1, up: -1 }, [V[0].map(cov), "hatch", "hatch"]);
+  row("GMROI (rolling 52 weeks)", { t: "x2", up: 1 }, rl("gmroi"));
+  ratio("Stream Mix", { head: 1, novar: 1 }, (p, v) => sum(p, "s", v, all4), (p, v) => sum(p, "s", v, all4));
+  streams.forEach((l, g) => ratio(`${l} Mix`, {}, (p, v) => sum(p, "s", v, [g]), (p, v) => sum(p, "s", v, all4)));
+  // channel: online from the location data's online share; B&M is the rest of the MFP's sales
+  const on = [kpiOnline(mtd, A), kpiOnline(ytd, A)];
+  flow("Channel Mix", { head: 1 }, "s", all4);
+  const ch = f => V.map((vs, p) => p < 2 ? vs.map(v => v === "bd" ? miss("onBd") : on[p] ? f(on[p][v], sum(p, "s", v, all4)) : miss(p ? "onYtd" : "onMtd")) : ["hatch", miss("onBd")]);
+  row("Online Sales $'M", { t: "m1" }, ch(o => o)); row("B&M Sales $'M", { t: "m1" }, ch((o, t) => t - o));
+  row("Online Sales Mix %", { t: "pct", pts: 1 }, ch((o, t) => div(o, t))); row("B&M Sales Mix %", { t: "pct", pts: 1 }, ch((o, t) => div(t - o, t)));
+  // TPCs whose sales differ between the MFP and the location data: the sheet's totals are short (or over) for them
+  const off = on[1] ? on[1].off : [];
+  return { A, mtd, ytd, fy, rows, gaps: [...seen.keys()], off, un };
+}
+const KPI_GAPS = {
+  onMtd: ["Online and B&M sales, MTD actual and LY", "The location data holds the latest week and the half to date only, so a month is covered only in its first week. An MFP with online sales by week, or month to date online columns in the location upload, would fill it."],
+  onYtd: ["Online and B&M sales, YTD actual and LY", "The location data's to-date columns are for the current half, as at the latest week. They equal YTD in the first half only, and there is no history for an earlier month."],
+  onBd: ["Online and B&M budget, MTD, YTD and full year", "No upload has a sales budget by channel. An online budget by week and class group would fill it."],
+  roll: ["Stockturn and GMROI, MTD actual", "The MFP upload doesn't hold stock for all of the last 52 weeks."],
+  rollBd: ["Stockturn and GMROI, MTD budget", "A rolling 52 weeks runs back into last financial year, and the MFP upload has this year's budget only. Last year's weekly budget would fill it."],
+  rollLy: ["Stockturn and GMROI, MTD LY", "This needs weekly sales, 2nd GP and stock from the year before last. The MFP upload goes back one year."],
+  fy: ["FY target: forecast and budget", "The MFP upload doesn't hold every week of the financial year."],
+  brandBd: ["Top 10 brands: sales budget", "The MFP is by class group, so there is no budget or forecast by brand."],
+  brandYtd: ["Top 10 brands: full YTD", "The brand figures are for the current half only, so the first half of the year isn't in them."],
+};
+const kpiNum = (v, d) => { const s = Math.abs(v).toLocaleString("en-AU", { minimumFractionDigits: d, maximumFractionDigits: d }); return v < 0 && /[1-9]/.test(s) ? `(${s})` : s; };
+const kpiFmt = (v, t) => t === "m1" ? kpiNum(v / 1e6, 1) : t === "pct" ? (s => s.endsWith(")") ? s.slice(0, -1) + "%)" : s + "%")(kpiNum(v * 100, 1)) : kpiNum(v, t === "x1" ? 1 : 2);
+const kpiText = c => c.miss ? KPI_NONE : c.v === undefined ? "" : kpiFmt(c.v, c.t);
+
+// ----- top 10 brands by stream, season to date -----
+const kpiMaskMemo = new WeakMap(); // the page's masks narrowed to one TPC and stream, kept so aggregate() can reuse its results
+function kpiBrandMasks(tpc, stream) {
+  let m = kpiMaskMemo.get(masks); if (!m) kpiMaskMemo.set(masks, m = new Map());
+  const k = tpc + "|" + stream;
+  if (!m.has(k)) m.set(k, { ...masks, cg: Uint8Array.from(masks.cg, (x, i) => x && KPI_ST[i] === stream && (!tpc || CGS[i].tpc === tpc) ? 1 : 0) });
+  return m.get(k);
+}
+function kpiBrands(tpc, stream) {
+  const keep = masks; masks = kpiBrandMasks(tpc, stream);
+  try {
+    const { rows, total } = aggregate({ dim: "brand" }, SUM_BR), on = withOnline(() => aggregate({ dim: "brand" }, SUM_BR)), ag = agedBy("brand");
+    const byG = new Map(on.rows.map(r => [r.g, r.a])), put = (a, o, aged, awac) => ({ ...a, on: o ? o.sh : 0, on_ly: o ? o.sh_ly : 0, aged, awac });
+    const all = rows.map(r => ({ label: r.label, a: put(r.a, byG.get(r.g), ag[r.g * 2], ag[r.g * 2 + 1]) }));
+    let ta = 0, tw = 0; for (let i = 0; i < ag.length; i += 2) { ta += ag[i]; tw += ag[i + 1]; }
+    const tot = put(total, on.total, ta, tw);
+    const top = all.filter(r => r.a.sh > 0 && !HIDE_SUB_BRAND.test(r.label)).sort((a, b) => b.a.sh - a.a.sh).slice(0, 10);
+    const t10 = {}; top.forEach(r => addInto(t10, r.a));
+    [tot, t10, ...top.map(r => r.a)].forEach(a => { a.st_s = tot.sh; a.st_sly = tot.sh_ly; });
+    return { top, t10, tot, n: all.filter(r => r.a.sh > 0).length };
+  } finally { masks = keep; }
+}
+function kpiBrandCols(stream, tot) {
+  const G = (grp, id, label, f, t, c) => ({ grp, id, label, f, t, c }), st = (u, h) => div(u, u + h);
+  const pair = (grp, id, ty, ly, t, c) => [G(grp, id, "TY", ty, t), G(grp, id + "_ly", "LY", ly, t), G(grp, id + "_vp", "Var %", a => varp(ty(a), ly(a)), "pct", c)];
+  const pts = (grp, id, ty, ly, c) => [G(grp, id, "TY", ty, "pct"), G(grp, id + "_ly", "LY", ly, "pct"), G(grp, id + "_v", "Var", a => dif(ty(a), ly(a)), "pts", c)];
+  const asp = (s, u) => a => { const v = div(a[s], a[u]); return v === null ? null : v * GST; };
+  const cols = [G("Sales $", "s", "TY", a => a.sh, "$"), G("Sales $", "s_ly", "LY", a => a.sh_ly, "$"), G("Sales $", "s_v", "Var $", a => a.sh - a.sh_ly, "$", 1), G("Sales $", "s_vp", "Var %", a => varp(a.sh, a.sh_ly), "pct", 1),
+    { grp: "Sales $", id: "s_bd", label: "Budget", f: () => KPI_NONE, t: "txt", cl: () => "kmiss" },
+    G("Share of stream", "mix", "TY", a => div(a.sh, a.st_s), "pct"), G("Share of stream", "mix_ly", "LY", a => div(a.sh_ly, a.st_sly), "pct"),
+    ...pair("Sales units", "su", a => a.su_h, a => a.su_h_ly, "int", 1), ...pair("ASP $ inc GST", "asp", asp("sh", "su_h"), asp("sh_ly", "su_h_ly"), "$2", 1),
+    ...pts("Online mix", "on", a => div(a.on, a.sh), a => div(a.on_ly, a.sh_ly), 1), ...(tot.mdh || tot.mdh_ly ? pts("Markdown %", "md", a => div(a.mdh, a.sh), a => div(a.mdh_ly, a.sh_ly), -1) : []),
+    ...pair("GP2 $", "gp", a => a.gp_h, a => a.gp_h_ly, "$", 1), ...pts("GP2 %", "gpp", a => div(a.gp_h, a.sh), a => div(a.gp_h_ly, a.sh_ly), 1)];
+  if (stream < 2) cols.push(...pts("Sell-thru %", "str", a => st(a.w_su_h, a.w_sohu), a => st(a.w_su_h_ly, a.w_sohu_ly), 1), ...pair("SOH at cost", "wac", a => a.wac, a => a.wac_ly, "$"),
+    G("Aged stock > 6 mths", "aged", "SOH cost", a => a.aged, "$"), G("Aged stock > 6 mths", "agedp", "% of SOH cost", a => div(a.aged, a.awac), "pct"));
+  return cols;
+}
+function renderKpi(page, st, main) {
+  if (!MFD || MF_A === null) return mfMissing(main);
+  const months = kpiMonths(); if (kpiA !== null && !months.some(m => m[0] === kpiA)) kpiA = null;
+  const K = kpiSheet(), W = MF.weeks, mName = W[K.A].month;
+  const PC = [[0, 7], [7, 14], [14, 17]];
+  const td = (c, j) => { const f = PC.some(p => p[0] === j) || j === 3 || j === 10 || j === 16, bud = [1, 8, 15].includes(j), v = [3, 4, 5, 6, 10, 11, 12, 13, 16].includes(j);
+    return `<td class="${[f ? "gap" : "", c.hatch ? "khat" : c.miss ? "kmiss" : bud ? "kbud" : v ? "kvar" : "", c.bad ? "kbad" : "", "txt"].filter(Boolean).join(" ")}"${c.miss ? ` title="${esc(KPI_GAPS[c.miss][1])}"` : ""}>${kpiText(c)}</td>`; };
+  const body = K.rows.map((r, i) => `${r.head && i ? `<tr class="ksp"><td class="txt" colspan="18"></td></tr>` : ""}<tr class="${r.head ? "khd" : ""}"><td class="first${r.ind ? " kin" : ""}">${esc(r.label)}</td>${r.cells.map(td).join("")}</tr>`).join("");
+  // brands
+  const tpcs = [...new Set(CGS.filter((c, i) => masks.cg[i]).map(c => c.tpc))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  if (kpiTpc !== null && !tpcs.includes(kpiTpc)) kpiTpc = null;
+  const std = mfWeeks("std"), { ytd: yNow } = kpiWeeks(MF_A), isYtd = std.length === yNow.length, perTxt = `${isYtd ? "YTD" : "Half to date"} (${mfRange(std)})`;
+  const B = [1, 0, 2].map(g => { const s = KPI_STREAMS[g], b = kpiBrands(kpiTpc, g); return { name: s[1], cols: kpiBrandCols(g, b.tot), ...b }; });
+  const bTbl = b => `<section class="kbr"><h3>Top 10 ${esc(b.name)}<span class="note">${b.n ? `${b.n > 10 ? "of " : ""}${nf0.format(b.n)} brand${b.n === 1 ? "" : "s"} with sales, ranked by sales $` : ""}</span></h3>${b.top.length ? `<div class="tscroll"><table class="t kpib">${headerHtml(b.cols, "Brand", { sort: "", dir: -1 })}<tbody>
+      ${b.top.map((r, i) => `<tr><td class="first" title="${esc(r.label)}"><span class="cnt">${i + 1}</span> ${esc(r.label)}</td>${cellsHtml(b.cols, r.a)}</tr>`).join("")}
+      <tr class="total"><td class="first">Top ${b.top.length}</td>${cellsHtml(b.cols, b.t10)}</tr><tr class="total"><td class="first">All ${esc(b.name)}</td>${cellsHtml(b.cols, b.tot)}</tr></tbody></table></div>`
+    : `<div class="empty">No ${esc(b.name)} sales in ${esc(kpiTpc || "these filters")}.</div>`}</section>`;
+  const gaps = [...K.gaps, "brandBd", ...(isYtd ? [] : ["brandYtd"])].map(k => KPI_GAPS[k]);
+  const notes = [`From the MFP: Actual is the working plan's actuals to ${esc(mfWeekLabel(K.A))}, Budget is BD, and Forecast is CP (the current plan). Dollar values are $M, ex GST.`,
+    `Red is unfavourable: sales, GP, stockturn or GMROI down; markdowns, stock, intake or cover up. GP2 % and mix variances are percentage points.`,
+    `Concession is merchandise, marketplace and service concessions together.${K.un ? " Unmapped is class groups missing from the Class Group Index; they are in the totals." : ""}`,
+    `Stockturn is cost of sales ÷ average weekly closing stock at cost, and GMROI is 2nd GP ÷ the same stock, both for MEB and NB only (concessions hold no stock). The rolling 52 weeks is this year to date plus the rest of last year.`,
+    `Online is each class group's online share in the location data applied to its MFP sales, and B&amp;M is the rest.`];
+  const warn = K.off.length ? `<p class="kwarn"><b>Check the MFP upload:</b> its YTD sales don't match the location data for ${K.off.map(([t, [m, l]]) => `${esc(t)} (${fmtBig(m, "$")} in the MFP, ${fmtBig(l, "$")} in the location data)`).join(", ")}. The sheet uses the MFP, so its totals are out by the difference.</p>` : "";
+  main.innerHTML = `<section class="card">
+    <div class="toolbar"><h2>Merchandise KPI check</h2><label class="note" for="kpiM">Month</label><select id="kpiM">${months.map(([w, m]) => `<option value="${w}"${w === K.A ? " selected" : ""}>${esc(m)}${w === MF_A ? " (to date)" : ""}</option>`).reverse().join("")}</select>
+      <span class="note">MTD ${esc(mName)} ${esc(mfRange(K.mtd))}. YTD ${esc(mfRange(K.ytd))}.</span><span class="spacer"></span><span class="klegend"><i class="kmiss"></i>Not in the data</span><span class="klegend"><i class="khat"></i>Not reported</span>${exportBtns(true)}</div>
+    ${warn}<div class="tscroll kwrap"><table class="kpit"><thead><tr><th class="first" rowspan="2">Total Merchandise</th><th colspan="7" class="gap">MTD</th><th colspan="7" class="gap">YTD</th><th colspan="3" class="gap">FY Target</th></tr>
+      <tr class="c">${KPI_COLS.map((c, j) => `<th class="${[0, 3, 7, 10, 14, 16].includes(j) ? "gap" : ""}">${c[1]}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
+    <p class="note" style="padding:8px 12px 12px">${notes.join(" ")}</p></section>
+  <section class="card"><div class="toolbar"><h2>Top 10 brands · ${esc(perTxt)}</h2><label class="note" for="kpiT">TPC</label><select id="kpiT"><option value="">All TPCs</option>${tpcs.map(t => `<option value="${esc(t)}"${t === kpiTpc ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>
+      <span class="spacer"></span>${unitSeg()}</div>${B.map(bTbl).join("")}
+    <p class="note" style="padding:8px 12px 12px">From the location data, ${isYtd ? "season to date, which is the year to date in the first half" : "half to date"}, as at the latest week whatever month is picked above. Sell-thru is units sold ÷ (units sold + closing units). Aged stock is national, from the style data. Concessions hold no stock, so they have no stock columns, and markdown shows only where the data has it.</p></section>
+  <section class="card" id="kpiGaps"><div class="toolbar"><h2>Information not in the data</h2><span class="note">Each is highlighted above.</span></div>
+    <ul class="kgaps">${gaps.map(([a, b]) => `<li><b>${esc(a)}.</b> ${esc(b)}</li>`).join("")}</ul></section>`;
+  $("#kpiM").onchange = e => { const w = +e.target.value; kpiA = w === MF_A ? null : w; renderPage(); };
+  $("#kpiT").onchange = e => { kpiTpc = e.target.value || null; renderPage(); };
+  $$("[data-unit]").forEach(b => b.onclick = () => { unit = b.dataset.unit; renderPage(); });
+  const xv = c => c.miss ? KPI_NONE : c.v === undefined ? null : c.t === "m1" ? c.v / 1e6 : c.v;
+  lastTable = { cols: KPI_COLS.map(([grp, label]) => ({ grp, label, t: "dec" })), first: "Total Merchandise", rows: K.rows.map(r => [(r.ind ? "  " : "") + r.label, ...r.cells.map(xv)]), total: ["", ...KPI_COLS.map(() => "")] };
+  xArea("KPI check", () => lastTable, { sheet: (rows, C) => {
+    rows.push([C(`MTD ${mName} ${mfRange(K.mtd)} · YTD ${mfRange(K.ytd)} · $M`, "txt", "note")], []);
+    const r0 = rows.length + 1;
+    rows.push([C("Total Merchandise", "txt", "kg"), ...KPI_COLS.map(([g], j) => C(PC.some(p => p[0] === j) ? g : "", "txt", "kg"))], [C("", "txt", "kg"), ...KPI_COLS.map(c => C(c[1], "txt", "kc"))]);
+    K.rows.forEach((r, i) => { if (r.head && i) rows.push([]);
+      rows.push([{ ...C(r.label, "txt", r.head ? "khead" : "kl"), ind: r.ind }, ...r.cells.map((c, j) => C(xv(c), c.miss ? "txt" : c.t === "pct" ? "pctp" : c.t || "txt", c.miss ? "kmiss" : c.hatch ? "khat" : `k${r.head ? "B" : ""}${[1, 8, 15].includes(j) ? "u" : ""}${c.bad ? "r" : ""}`))]); });
+    rows.push([], [C("Information not in the data (highlighted)", "txt", "sec")], ...gaps.map(([a, b]) => [C(`${a}. ${b}`)]));
+    return { widths: [34, ...KPI_COLS.map(() => 10.5)], freezeRow: r0 + 1, freezeCol: 1, merges: [`A${r0}:A${r0 + 1}`, ...PC.map(([a, b]) => `${xcol(a + 1)}${r0}:${xcol(b)}${r0}`)] };
+  } });
+  B.forEach(b => { if (b.top.length) xArea(`Top 10 ${b.name}`, { cols: b.cols, first: `Brand · ${kpiTpc || "All TPCs"} · ${perTxt}`, rows: [...b.top, { label: `Top ${b.top.length}`, a: b.t10 }].map(r => [r.label, ...b.cols.map(c => c.f(r.a))]),
+    total: [`All ${b.name}`, ...b.cols.map(c => c.f(b.tot))], kinds: [...b.top.map(() => ""), "sub0"] }); });
   $("#copy").onclick = copyTable; wireExport();
 }
 
@@ -3760,6 +4031,7 @@ function remitView(dimNames, label, sub) {
 }
 const PAGES = [
   { id: "summary", label: "Executive summary", summary: true },
+  { id: "kpi-check", label: "Merchandise KPI check", mfp: "kpi", hidden: !MF },
   { id: "category", label: "Category report", mfp: "cat", views: MF_VIEWS, hidden: !MF },
   { id: "wssi", label: "WSSI", mfp: "wssi", hidden: !MF },
   { id: "merchandise", label: "Merchandise", dim: "cg", views: ["cg:Class group", "gmd:GM Department", "tpc:TPC", "mcat:Major category", "cat:Category", "mix:Merchandise mix", ...(REMIT_ON ? ["remit:Remit"] : [])].map(s => {
@@ -4944,13 +5216,18 @@ function activeFilterText() {
   return fs.length ? fs.join(" | ") : "No filters (all data)";
 }
 // Real .xlsx export (no library): builds the Office Open XML parts and zips them (stored, with CRC32).
-const XNUM = { "$": '"$"#,##0;[Red]-"$"#,##0', "$2": '"$"#,##0.00;[Red]-"$"#,##0.00', "$k": '#,##0,;[Red]-#,##0,', int: "#,##0;[Red]-#,##0", dec: "#,##0.0;[Red]-#,##0.0", pct: "0.0%;[Red]-0.0%", pts: '+0.0" pts";[Red]-0.0" pts";0.0" pts"', wc: '0.0" wks"' };
+const XNUM = { "$": '"$"#,##0;[Red]-"$"#,##0', "$2": '"$"#,##0.00;[Red]-"$"#,##0.00', "$k": '#,##0,;[Red]-#,##0,', int: "#,##0;[Red]-#,##0", dec: "#,##0.0;[Red]-#,##0.0", pct: "0.0%;[Red]-0.0%", pts: '+0.0" pts";[Red]-0.0" pts";0.0" pts"', wc: '0.0" wks"',
+  m1: "#,##0.0;(#,##0.0)", x1: "#,##0.0;(#,##0.0)", x2: "#,##0.00;(#,##0.00)", pctp: "0.0%;(0.0%)" };
 const XROLE = { // font bold/size/colour, fill, border
   "": {}, title: { b: 1, sz: 14 }, note: { col: "FF5A6975" }, sec: { b: 1, sz: 11, fill: "FFDCEFED" },
   h: { b: 1, col: "FFFFFFFF", fill: "FF0B6E69", bd: 1, wrap: 1 }, hg: { b: 1, col: "FFFFFFFF", fill: "FF0B6E69", bd: 1, center: 1 },
   tot: { b: 1, fill: "FFE7F0EF", bd: 1 }, sub0: { b: 1, fill: "FFE3EEEC", bd: 1 }, sub1: { b: 1, fill: "FFF0F5F4", bd: 1 }, sub2: { fill: "FFF7F9F9", bd: 1 },
   body: { bd: 1 }, up: { col: "FF1B7A3D", bd: 1 }, down: { col: "FFB4342B", bd: 1 }, act: { col: "FF5A6975", fill: "FFF3F5F6", bd: 1 }, wsum: { b: 1, i: 1, fill: "FFE3EEEC", bd: 1 }, high: { b: 1, col: "FF8A1F17", fill: "FFF6D5D2", bd: 1 }, med: { b: 1, col: "FF7A5200", fill: "FFFBECCB", bd: 1 },
 };
+// Merchandise KPI check: header green and grey, then k + B (bold) + u (budget column) + r (unfavourable)
+Object.assign(XROLE, { kg: { b: 1, sz: 12, col: "FFFFFFFF", fill: "FF3A7D22", bd: 1, center: 1 }, kc: { b: 1, col: "FFFFFFFF", fill: "FF8C8C8C", bd: 1, center: 1 }, khead: { b: 1, fill: "FFD9D9D9", bd: 1 }, kl: { bd: 1 },
+  kmiss: { b: 1, col: "FF5C4300", fill: "FFFFD966", bd: 1, center: 1 }, khat: { fill: "FFBFBFBF", bd: 1 } });
+for (const b of ["", "B"]) for (const u of ["", "u"]) for (const r of ["", "r"]) XROLE["k" + b + u + r] = { ...(b && { b: 1 }), ...(u && { fill: "FFECEBE0" }), ...(r && { col: "FFE00000" }), bd: 1 };
 const xesc = s => String(s).replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "");
 const xcol = i => { let s = ""; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; };
 // xlsxBlob(sheets): sheets = [{ name, rows, widths, freezeRow, freezeCol, merges }], one worksheet each, sharing one style sheet.
@@ -5151,7 +5428,7 @@ function tableSheet(T, rows, C) {
 // builds and downloads one workbook: a sheet for each area picked. useAll: the longer version where an area has one.
 function exportNow(areas, useAll = false) {
   if (framed) toast("Downloads may be blocked in the preview. If nothing downloads, use the Netlify site or the HTML file.");
-  const page = current, perLabel = per === "wk" ? "Week" : "HTD";
+  const page = current, perLabel = page.mfp === "kpi" ? "Month and year to date" : per === "wk" ? "Week" : "HTD";
   const C = (v, t = "txt", r = "") => ({ v, t, r });
   const sheets = areas.map(ar => {
     const all = useAll && ar.all, name = all ? `All ${ar.noun || "rows"}` : ar.name;
@@ -5293,13 +5570,13 @@ function swatchFor(name) { const c = String(name).split("-").pop().trim(); const
 // ---------- rendering ----------
 // The pages, grouped by topic into menus. A group with one page is a plain tab; a page in no group gets its own tab.
 const NAV = [
-  ["Overview", ["summary"]],
+  ["Overview", ["summary", "kpi-check"]],
   ["Plan & trade", ["category", "wssi", "swing", "forward"]],
   ["Product", ["merchandise", "brand", "product-type", "newness", "ncv", "top-styles", "top-10"]],
   ["Stock", ["asr", "aged-health", "location"]],
   ["Customer & marketing", ["consumer-spend", "promotions", "marketing-calendar"]],
 ];
-const NAV_NOTE = { category: "Week, MTD, STD and YTD vs LY and plan", wssi: "Weekly sales, stock and intake", swing: "Last 4 vs next 4 weeks, BTA risk",
+const NAV_NOTE = { "kpi-check": "MTD, YTD and full year, top 10 brands", category: "Week, MTD, STD and YTD vs LY and plan", wssi: "Weekly sales, stock and intake", swing: "Last 4 vs next 4 weeks, BTA risk",
   forward: "Cover and stock-outs ahead", merchandise: "Class group, TPC, category, mix", newness: "4 and 8 weeks new", ncv: "Full price vs clearance",
   asr: "Replenishment, out of stock, cover", "aged-health": "Aged stock by class group", location: "Stores, regions, clusters",
   "consumer-spend": "Day by day, TY vs LY", promotions: "Offers live vs LY", "marketing-calendar": "Season and week views of events" };
@@ -5563,6 +5840,7 @@ function renderPage() {
   if (page.cs) return renderCs(page, st, main);
   if (page.mfp === "cat") return renderCategory(page, st, main);
   if (page.mfp === "wssi") return renderWssi(page, st, main);
+  if (page.mfp === "kpi") return renderKpi(page, st, main);
   if (page.mfp === "swing") return renderSwing(page, st, main);
   if (page.mfp === "fwd") return renderFwd(page, st, main);
   if (page.top10) return renderTop10(page, st, main);

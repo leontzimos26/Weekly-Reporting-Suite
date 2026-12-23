@@ -1145,7 +1145,8 @@ test("Excel exports style the label column like the rest of its row (fill, borde
   let checked = 0;
   for (const id of pages) {
     await tab(page, id); await page.waitForTimeout(300);
-    if (id === "summary" || !(await page.$("#xls"))) continue; // the summary's alert rows colour the severity cell on purpose
+    // the summary's alert rows colour the severity cell on purpose; the KPI check's grey labels are its sheet's own format
+    if (id === "summary" || id === "kpi-check" || !(await page.$("#xls"))) continue;
     const [d] = await Promise.all([page.waitForEvent("download"), xlsClick(page)]);
     const s = readFileSync(await d.path()).toString("latin1");
     const xfs = [...s.slice(s.indexOf("<cellXfs")).matchAll(/<xf [^>]*fontId="(\d+)" fillId="(\d+)" borderId="(\d+)"/g)].map(m => m.slice(1, 4).join("/"));
@@ -2204,4 +2205,54 @@ test("columns resize by dragging a heading's right edge; the width holds across 
   await page.evaluate(() => [...document.querySelectorAll("#main table.t thead tr.c th")].find(t => t.textContent.trim() === "Brand").click());
   assert.equal((await w())[0], thW);
   await page.evaluate(() => localStorage.removeItem("wtdColW"));
+});
+
+test("Merchandise KPI check: sheet layout, gaps highlighted, top 10 brands by TPC, Excel export", async () => {
+  const p = await browser.newPage({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true }), errs = []; p.on("pageerror", e => errs.push(e.message));
+  await p.goto(`file://${process.cwd()}/${OUT}/kpi.html`); await p.waitForSelector("#email", { timeout: 60000 });
+  await tab(p, "kpi-check"); await p.waitForSelector("table.kpit");
+  const read = () => p.$$eval("table.kpit tbody tr:not(.ksp)", rs => rs.map(r => [...r.cells].map(c => c.classList.contains("khat") ? "//" : c.textContent.trim())));
+  const num = s => { const v = parseFloat(s.replace(/[(),%]/g, "")); return s.startsWith("(") ? -v : v; };
+  let R = await read(); const at = (rows, l, n = 0) => rows.filter(r => r[0] === l)[n];
+  assert.deepEqual(R.filter(r => /^(Total|GP2|Stock Health|Stream Mix$|Channel)/.test(r[0])).map(r => r[0]), ["Total Sales $'M", "GP2 $'M", "GP2 %", "Total Markdowns", "Total Closing SOH (Cost) $'M", "Total Intake $'M", "Stock Health", "Stream Mix", "Channel Mix"]);
+  assert.ok(R.every(r => r.length === 18));
+  // streams add up to the total and the variances follow from the figures shown
+  const T = at(R, "Total Sales $'M");
+  for (const j of [1, 2, 3, 8, 9, 10, 15, 16]) {
+    const parts = ["MEB", "NB", "Concession"].map(l => num(at(R, l)[j])).reduce((a, b) => a + b, 0) + (at(R, "Unmapped") ? num(at(R, "Unmapped")[j]) : 0);
+    assert.ok(Math.abs(parts - num(T[j])) < 0.25, `column ${j}: ${parts} vs ${T[j]}`);
+  }
+  assert.ok(Math.abs(num(T[8]) - num(T[9]) - num(T[11])) < 0.11);
+  // the same sales as the Category report, YTD
+  await tab(p, "category"); await p.waitForTimeout(300); await tap(p, '[data-mper="ytd"]'); await p.waitForTimeout(300);
+  const cat = num(await p.$eval("#main tr.total td:nth-child(2)", e => e.textContent)) / 1000; // Sales $000, TY
+  await tab(p, "kpi-check"); await p.waitForSelector("table.kpit");
+  assert.ok(Math.abs(cat - num(T[8])) < 0.06);
+  // what the uploads can't give is highlighted, not blank or zero
+  assert.equal(at(R, "Stockturn p.a. (rolling 52 weeks)")[2], "No data"); assert.ok(num(at(R, "Stockturn p.a. (rolling 52 weeks)")[1]) > 0); assert.ok(num(at(R, "GMROI (rolling 52 weeks)")[15]) > 0);
+  const onl = at(R, "Online Sales $'M"), bm = at(R, "B&M Sales $'M");
+  assert.equal(onl[9], "No data"); assert.ok(Math.abs(num(onl[8]) + num(bm[8]) - num(T[8])) < 0.11);
+  assert.match(await p.$eval("#kpiGaps", e => e.innerText), /budget by channel[\s\S]*no budget or forecast by brand/);
+  // an earlier month: a full month, with no online history
+  const opts = await p.$$eval("#kpiM option", o => o.map(x => x.value)); assert.ok(opts.length > 2);
+  await p.selectOption("#kpiM", opts[1]); await p.waitForTimeout(300); R = await read();
+  assert.equal(at(R, "Online Sales $'M")[8], "No data"); assert.ok(num(at(R, "Total Sales $'M")[8]) < num(T[8]));
+  await p.selectOption("#kpiM", opts[0]); await p.waitForTimeout(300);
+  // brands: three streams, ranked, narrowed by the TPC picked
+  const brands = () => p.$$eval(".kbr", ss => ss.map(s => ({ h: s.querySelector("h3").firstChild.textContent, v: [...s.querySelectorAll("tbody tr:not(.total)")].map(r => +r.cells[1].textContent.replace(/[$,]/g, "")), all: +[...s.querySelectorAll("tr.total")].pop().cells[1].textContent.replace(/[$,]/g, "") })));
+  const b0 = await brands(); assert.deepEqual(b0.map(b => b.h), ["Top 10 National Brands", "Top 10 MEBs", "Top 10 Concessions"]);
+  for (const b of b0) { assert.ok(b.v.length > 0 && b.v.length <= 10); assert.deepEqual(b.v, [...b.v].sort((x, y) => y - x)); }
+  await p.selectOption("#kpiT", { index: 1 }); await p.waitForTimeout(300);
+  const b1 = await brands(); assert.ok(b1.every((b, i) => b.all < b0[i].all));
+  await tap(p, "#xls"); const [d] = await Promise.all([p.waitForEvent("download"), p.click("#xlsGo")]);
+  const x = readFileSync(await d.path()); assert.ok(isXlsx(x)); const s = x.toString("latin1");
+  assert.match(s, /Top 10 National Brands/); assert.match(s, /FFFFD966/); assert.match(s, /No data/);
+  assert.doesNotMatch(await mainTextOf(p), /NaN|undefined|Infinity/); assert.deepEqual(errs, []);
+  await p.context().close();
+});
+
+test("Merchandise KPI check: a part-year MFP doesn't pass as a full year target", async () => {
+  await tab(page, "kpi-check"); await page.waitForSelector("table.kpit");
+  const r = await page.$eval("table.kpit tbody tr", r => [...r.cells].map(c => c.textContent.trim()));
+  assert.deepEqual(r.slice(15), ["No data", "No data", "No data"]); assert.notEqual(r[1], "No data");
 });

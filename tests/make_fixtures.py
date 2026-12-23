@@ -154,16 +154,16 @@ def mfp_index():
     return pd.DataFrame(rows, columns=range(width))
 
 
-def mfp_upload(cgs, asat_week=18):
+def mfp_upload(cgs, asat_week=18, weeks=26):
     rows = [["Australia"] + [None] * (len(MFP_COLS) + 2), ["Label|Label"] * 3 + MFP_COLS]
     extra = [{"id": 9001, "desc": "NB MFP ONLY GROUP"}]  # only in the MFP: bridged by nearest class group
-    for h, season, w in week_codes()[:26]:
+    for k, (h, season, w) in enumerate(week_codes()[:weeks]):
         first = True
         for cg in cgs + extra:
             for rc in ("Regular", "Clearance"):
                 base = R.uniform(20000, 90000) * (0.25 if rc == "Clearance" else 1)
                 ly, bd, cp = base * R.uniform(0.85, 1.15), base * R.uniform(0.9, 1.1), base * R.uniform(0.9, 1.1)
-                ty = base if w <= asat_week else cp
+                ty = base if k < asat_week else cp
                 gp = lambda v: v * R.uniform(0.3, 0.42)
                 stock = base * 6
                 vals = [ty, ly, bd, cp, gp(ty), gp(ly), gp(bd), gp(cp), 0, 0, 0, 0, ty * 0.1, ly * 0.1, cp * 0.1, bd * 0.1,
@@ -322,6 +322,7 @@ def main(out):
     w(oos_location(cgs, sts), "MYER OOS LOCATION.xlsx", False)
     w(promo(), "Promo.xlsx", True)
     customer_spend(cgs).to_excel(out / "Customer Spend Report.xlsx", index=False, sheet_name="Data CUBE DNCG_Brand_ProdType_")
+    w(mfp_upload(cgs, weeks=53), "MFP Upload year.xlsx", False)  # the whole year (last, so the files above don't change)
     print("fixtures written to", out)
 
 
